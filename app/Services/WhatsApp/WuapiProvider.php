@@ -88,6 +88,33 @@ class WuapiProvider implements WhatsAppProvider
         ]))['items'] ?? [];
     }
 
+    /** @return list<array<string, mixed>> the organization's webhook endpoints (at most 5) */
+    public function webhookEndpoints(): array
+    {
+        return $this->request('GET', '/v1/webhook-endpoints')['items'] ?? [];
+    }
+
+    /**
+     * @param list<string> $events
+     * @return array<string, mixed> the endpoint, with its signing "secret" (returned only here and on rotation)
+     */
+    public function createWebhookEndpoint(string $url, array $events): array
+    {
+        return $this->request('POST', '/v1/webhook-endpoints', ['url' => $url, 'events' => $events]);
+    }
+
+    /** @param list<string> $events */
+    public function updateWebhookEndpoint(string $endpointId, array $events): array
+    {
+        return $this->request('PATCH', "/v1/webhook-endpoints/{$endpointId}", ['events' => $events, 'active' => true]);
+    }
+
+    /** @return array<string, mixed> the endpoint with its new "secret"; the old one stops working */
+    public function rotateWebhookSecret(string $endpointId): array
+    {
+        return $this->request('POST', "/v1/webhook-endpoints/{$endpointId}/rotate-secret");
+    }
+
     /** @param array<string, string> $metadata */
     private function send(array $body, array $metadata, ?string $idempotencyKey): array
     {
