@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\NewMessageReceived;
 use App\Jobs\AutoRespondJob;
 use App\Jobs\ProcessInboundMessageJob;
 use App\Models\Conversation;
@@ -13,11 +14,14 @@ use App\Models\OutreachDraft;
 use App\Models\SequenceEnrollment;
 use App\Models\WhatsAppChannel;
 use App\Services\Costs\UsageMeter;
+use App\Services\Prospecting\OutreachService;
+use App\Support\Phone;
 use Illuminate\Support\Facades\Log;
 
 /**
- * What follows an inbound WhatsApp message, off the webhook so Twilio gets its answer at once:
- * the opt-out check (the fast model reads ambiguous messages), its confirmation, and the bot.
+ * An inbound WhatsApp message: the webhook stores it, and what follows runs off the webhook so it
+ * answers at once: the opt-out check (the fast model reads ambiguous messages), its confirmation,
+ * and the bot.
  */
 class InboundMessageService
 {
@@ -26,7 +30,62 @@ class InboundMessageService
         private readonly WhatsAppService $whatsApp,
         private readonly ChannelHealthService $health,
         private readonly UsageMeter $meter,
+        private readonly OutreachService $outreach,
     ) {}
+
+    /**
+     * Saves what $contact wrote to $channel's number: its conversation (opened if new), the chat
+     * update, the reply credit on prospecting, then the background processing.
+     *
+     * @param string $contact E.164, or "lid:<digits>" when WhatsApp hides the number
+     */
+    public function store(WhatsAppChannel $channel, string $contact, string $text, ?string $providerMessageId, ?string $profileName): Message
+    {
+        $empresa = $channel->empresa;
+        $hidden = Phone::isLid($contact);
+
+        $conversation = Conversation::firstOrCreate(
+            ['empresa_id' => $empresa->id, ...($hidden ? ['telefone' => $contact] : ['telefone_e164' => $contact])],
+            [
+                'telefone'            => $contact,
+                'nome_contato'        => $profileName,
+                'whatsapp_channel_id' => $channel->id,
+                'status'              => 'active',
+            ]
+        );
+
+        // Replies leave through the number the contact wrote to when theirs can't send anymore.
+        if (!$conversation->whatsappChannel?->canSend() && $conversation->whatsapp_channel_id !== $channel->id) {
+            $conversation->update(['whatsapp_channel_id' => $channel->id]);
+        }
+
+        $message = Message::create([
+            'conversation_id'     => $conversation->id,
+            'sender'              => 'lead',
+            'message'             => $text,
+            'type'                => 'text',
+            'status'              => 'delivered',
+            'provider_message_id' => $providerMessageId,
+        ]);
+
+        $conversation->update([
+            'last_message'    => $text,
+            'last_message_at' => now(),
+            'last_inbound_at' => now(),
+            'unread_count'    => $conversation->unread_count + 1,
+        ]);
+
+        broadcast(new NewMessageReceived($message, $conversation));
+
+        // A hidden number can't be matched to a lead.
+        if (!$hidden) {
+            $this->outreach->markReplied($empresa->id, $contact);
+        }
+
+        $this->received($message);
+
+        return $message;
+    }
 
     /** The webhook saved $message: the rest runs in the background. */
     public function received(Message $message): void

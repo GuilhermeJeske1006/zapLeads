@@ -31,6 +31,12 @@ Route::post('/webhook/twilio', [WebhookController::class, 'twilio'])
     ->middleware('twilio.signature')
     ->name('webhook.twilio');
 
+// wuapi: inbound messages, delivery status and number link events (no CSRF, no auth — signed)
+Route::post('/webhook/wuapi', [WebhookController::class, 'wuapi'])
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
+    ->middleware('wuapi.signature')
+    ->name('webhook.wuapi');
+
 Route::post('/webhook/stripe', '\Laravel\Cashier\Http\Controllers\WebhookController@handleWebhook')
     ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
     ->name('webhook.stripe');

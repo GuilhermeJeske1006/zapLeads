@@ -3,23 +3,52 @@
 namespace App\Http\Controllers;
 
 use App\Events\MessageStatusUpdated;
-use App\Events\NewMessageReceived;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\WhatsAppChannel;
 use App\Services\InboundMessageService;
-use App\Services\Prospecting\OutreachService;
+use App\Services\WhatsApp\WuapiEventHandler;
 use App\Support\Phone;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class WebhookController extends Controller
 {
     public function __construct(
-        private readonly OutreachService $outreach,
         private readonly InboundMessageService $inbound,
     ) {}
+
+    /**
+     * wuapi events, signed (ValidateWuapiSignature). Deliveries repeat and arrive out of order:
+     * each event id is handled once; a failure forgets it so wuapi's retry runs it again.
+     */
+    public function wuapi(Request $request, WuapiEventHandler $handler): Response
+    {
+        $id = (string) $request->json('id', '');
+        $type = (string) $request->json('type', '');
+        $object = $request->json('data.object');
+
+        if ($id === '' || !is_array($object)) {
+            Log::warning('wuapi webhook without id or object', ['type' => $type]);
+            return response('', 204);
+        }
+
+        $key = "wuapi-evt:{$id}";
+        if (!Cache::add($key, 1, now()->addDay())) {
+            return response('', 204);
+        }
+
+        try {
+            $handler->handle($type, $object);
+        } catch (\Throwable $e) {
+            Cache::forget($key);
+            throw $e;
+        }
+
+        return response('', 204);
+    }
 
     public function twilio(Request $request): Response
     {
@@ -66,45 +95,8 @@ class WebhookController extends Controller
             return;
         }
 
-        $empresa = $channel->empresa;
-
-        $conversation = Conversation::firstOrCreate(
-            ['empresa_id' => $empresa->id, 'telefone_e164' => $phone],
-            [
-                'telefone'            => $phone,
-                'nome_contato'        => $profileName,
-                'whatsapp_channel_id' => $channel->id,
-                'status'              => 'active',
-            ]
-        );
-
-        if ($conversation->whatsapp_channel_id === null) {
-            $conversation->update(['whatsapp_channel_id' => $channel->id]);
-        }
-
-        $message = Message::create([
-            'conversation_id'    => $conversation->id,
-            'sender'             => 'lead',
-            'message'            => $text,
-            'type'               => 'text',
-            'status'             => 'delivered',
-            'provider_message_id' => $messageSid,
-        ]);
-
-        // last_inbound_at opens the 24h window for free-text replies.
-        $conversation->update([
-            'last_message'    => $text,
-            'last_message_at' => now(),
-            'last_inbound_at' => now(),
-            'unread_count'    => $conversation->unread_count + 1,
-        ]);
-
-        broadcast(new NewMessageReceived($message, $conversation));
-
-        $this->outreach->markReplied($empresa->id, $phone);
-
         // Opt-out (which may ask the AI) and the bot run in the background: Twilio waits on this answer.
-        $this->inbound->received($message);
+        $this->inbound->store($channel, $phone, $text, $messageSid, $profileName);
     }
 
     /**

@@ -26,8 +26,11 @@ class Conversation extends Model
     protected static function booted(): void
     {
         static::saving(function (Conversation $conversation) {
+            // A hidden number ("lid:...") has no E.164: the conversation is found by telefone.
             if ($conversation->isDirty('telefone') && !$conversation->isDirty('telefone_e164')) {
-                $conversation->telefone_e164 = Phone::canonical($conversation->telefone, $conversation->empresa?->country ?? 'BR');
+                $conversation->telefone_e164 = Phone::isLid($conversation->telefone)
+                    ? null
+                    : Phone::canonical($conversation->telefone, $conversation->empresa?->country ?? 'BR');
             }
         });
     }
