@@ -5,15 +5,18 @@ namespace App\Services;
 use App\Models\OutreachAttempt;
 use App\Models\WhatsAppChannel;
 use App\Notifications\ProspectingPaused;
+use App\Services\WhatsApp\Contracts\WhatsAppProvider;
+use App\Services\WhatsApp\WuapiException;
 use App\Support\Phone;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Keeps prospecting from burning a number. Reads each channel's quality rating, messaging limit and
- * status from Twilio (Meta's numbers) and pauses cold outreach on the channel when the quality drops
- * to LOW, the number goes offline, or too many recent API prospects opted out. Only prospecting
- * stops: replies and chat go on. The user resumes it; it pauses again only on a new drop.
+ * Keeps prospecting from burning a number. Keeps each channel's link state from wuapi (connected,
+ * disconnected and why) and pauses cold outreach on the channel when WhatsApp bans it for a while
+ * or too many recent API prospects opted out. Legacy Twilio numbers: quality LOW or offline.
+ * Only prospecting stops: replies and chat go on. The user resumes it; it pauses again only on a new drop.
  */
 class ChannelHealthService
 {
@@ -24,7 +27,71 @@ class ChannelHealthService
     private const OPT_OUT_MIN_LEADS = 20;
     private const OPT_OUT_MAX_RATE = 0.10;
 
-    public const PAUSE_REASONS = ['quality_low', 'sender_offline', 'opt_out_rate'];
+    public const PAUSE_REASONS = ['quality_low', 'sender_offline', 'opt_out_rate', 'temporary_ban'];
+
+    public function __construct(
+        private readonly WhatsAppProvider $provider,
+    ) {}
+
+    /**
+     * The wuapi account as last seen (webhook, polling or sync) on its channel. Events arrive late
+     * and out of order: a snapshot older than the one applied is ignored. A temporary ban pauses
+     * prospecting: the number was sending like a machine.
+     *
+     * @param array<string, mixed> $account
+     * @return bool whether it was applied
+     */
+    public function applyAccount(WhatsAppChannel $channel, array $account): bool
+    {
+        $updatedAt = !empty($account['updatedAt']) ? Carbon::parse($account['updatedAt']) : null;
+        if ($updatedAt && $channel->wuapi_updated_at && $updatedAt->lt($channel->wuapi_updated_at)) {
+            return false;
+        }
+
+        $channel->fill([
+            'status'            => isset($account['status']) ? mb_substr((string) $account['status'], 0, 20) : $channel->status,
+            'disconnect_reason' => isset($account['disconnectReason']) ? mb_substr((string) $account['disconnectReason'], 0, 40) : null,
+            'wuapi_updated_at'  => $updatedAt ?? $channel->wuapi_updated_at,
+        ]);
+        if (!empty($account['phone'])) {
+            $channel->numero = Phone::canonical((string) $account['phone']) ?? (string) $account['phone'];
+        }
+        if (!empty($account['lastConnectedAt'])) {
+            $channel->last_connected_at = Carbon::parse($account['lastConnectedAt']);
+        }
+        $channel->save();
+
+        if ($channel->disconnect_reason === 'temporary_ban') {
+            $this->pause($channel, 'temporary_ban');
+        }
+
+        return true;
+    }
+
+    /**
+     * Reads every linked channel's account, in case a webhook was missed.
+     *
+     * @return ?int channels read, null without an API key
+     */
+    public function syncFromWuapi(): ?int
+    {
+        if (!config('services.wuapi.key')) {
+            return null;
+        }
+
+        $read = 0;
+        WhatsAppChannel::where('provider', WhatsAppChannel::PROVIDER_WUAPI)->whereNotNull('wuapi_account_id')
+            ->each(function (WhatsAppChannel $channel) use (&$read) {
+                try {
+                    $this->applyAccount($channel, $this->provider->getAccount($channel->wuapi_account_id));
+                    $read++;
+                } catch (WuapiException $e) {
+                    Log::warning('wuapi account not read', ['whatsapp_channel_id' => $channel->id, 'code' => $e->errorCode]);
+                }
+            });
+
+        return $read;
+    }
 
     /**
      * Updates every channel that is a sender of the platform's Twilio account. Numbers that aren't

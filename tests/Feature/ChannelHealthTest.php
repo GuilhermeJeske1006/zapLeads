@@ -210,14 +210,29 @@ class ChannelHealthTest extends TestCase
         $this->assertStringNotContainsString('Regards', $html);
     }
 
-    public function test_hourly_command_syncs_and_checks_every_active_channel(): void
+    public function test_hourly_command_syncs_every_linked_number_from_wuapi(): void
     {
-        $this->fakeSenders('LOW');
+        Notification::fake();
+        $this->fakeWuapi(['api.wuapi.dev/v1/accounts/acc_vendas' => Http::response([
+            'object' => 'account', 'id' => 'acc_vendas', 'status' => 'disconnected', 'disconnectReason' => 'temporary_ban',
+            'phone' => '+5547900000001', 'updatedAt' => now()->toIso8601String(),
+        ])]);
 
         $this->artisan('whatsapp:check-channels')
-            ->expectsOutputToContain('Channels synced from Twilio: 1.')
+            ->expectsOutputToContain('Channels synced from wuapi: 1.')
             ->expectsOutputToContain('Channels with prospecting paused: 1.')
             ->assertSuccessful();
+
+        $this->channel->refresh();
+        $this->assertSame(['disconnected', 'temporary_ban', 'temporary_ban'], [$this->channel->status, $this->channel->disconnect_reason, $this->channel->pausa_motivo]);
+    }
+
+    public function test_an_account_wuapi_cannot_read_is_skipped(): void
+    {
+        $this->fakeWuapi(['api.wuapi.dev/v1/accounts/*' => Http::response(['code' => 'not_found', 'message' => 'No such account.'], 404)]);
+
+        $this->assertSame(0, app(ChannelHealthService::class)->syncFromWuapi());
+        $this->assertNull($this->channel->fresh()->status);
     }
 
     /** @return list<Lead> leads this channel reached through the API */
