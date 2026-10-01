@@ -28,9 +28,35 @@ class Message extends Model
         '63049' => 'messages.error_63049',
     ];
 
+    /** Delivery only moves forward; "failed" is ranked below everything, so a late "sent" still wins. */
+    private const STATUS_RANK = ['failed' => -1, 'sending' => 0, 'sent' => 1, 'delivered' => 2, 'read' => 3];
+
     public function conversation(): BelongsTo
     {
         return $this->belongsTo(Conversation::class);
+    }
+
+    /**
+     * Status updates arrive late and out of order (the send's answer, then webhooks that may repeat):
+     * never go back from read to delivered, and fail only what hasn't been delivered.
+     *
+     * @return bool whether the status changed
+     */
+    public function advanceStatus(string $status, ?string $errorCode = null): bool
+    {
+        $current = self::STATUS_RANK[$this->status] ?? 0;
+
+        $moves = $status === 'failed'
+            ? $current <= self::STATUS_RANK['sent'] && $this->status !== 'failed'
+            : isset(self::STATUS_RANK[$status]) && self::STATUS_RANK[$status] > $current;
+
+        if (!$moves) {
+            return false;
+        }
+
+        $this->update(array_filter(['status' => $status, 'error_code' => $errorCode], fn ($value) => $value !== null));
+
+        return true;
     }
 
     /** Why a failed message didn't arrive, for the chat. */
