@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Models\WhatsAppChannel;
 use App\Notifications\ProspectingPaused;
 use App\Services\ChannelHealthService;
+use App\Services\WhatsApp\ChannelLinker;
 use App\Services\InboundMessageService;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
@@ -231,7 +232,7 @@ class ChannelHealthTest extends TestCase
     {
         $this->fakeWuapi(['api.wuapi.dev/v1/accounts/*' => Http::response(['code' => 'not_found', 'message' => 'No such account.'], 404)]);
 
-        $this->assertSame(0, app(ChannelHealthService::class)->syncFromWuapi());
+        $this->assertSame(0, app(ChannelLinker::class)->syncAll());
         $this->assertNull($this->channel->fresh()->status);
     }
 

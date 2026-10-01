@@ -31,8 +31,8 @@ abstract class TestCase extends BaseTestCase
     }
 
     /**
-     * wuapi accepts every send ("queued", 202). Stubs given here (url pattern => response) are
-     * matched first, e.g. a 429 or an account.
+     * wuapi accepts every send ("queued", 202) and answers any other call with an empty 200, so no
+     * test reaches the real API. Stubs given here (url pattern => response) are matched first.
      *
      * @param array<string, mixed> $stubs
      */
@@ -40,6 +40,7 @@ abstract class TestCase extends BaseTestCase
     {
         Http::fake($stubs + [
             'api.wuapi.dev/v1/messages' => Http::response(['object' => 'message', 'id' => 'wmsg_1', 'status' => 'queued'], 202),
+            'api.wuapi.dev/*'           => Http::response([], 200),
         ]);
     }
 }

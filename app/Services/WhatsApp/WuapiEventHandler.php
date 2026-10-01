@@ -5,7 +5,6 @@ namespace App\Services\WhatsApp;
 use App\Events\MessageStatusUpdated;
 use App\Models\Message;
 use App\Models\WhatsAppChannel;
-use App\Services\ChannelHealthService;
 use App\Services\InboundMessageService;
 use App\Support\Phone;
 use Illuminate\Support\Facades\Log;
@@ -27,7 +26,7 @@ class WuapiEventHandler
 
     public function __construct(
         private readonly InboundMessageService $inbound,
-        private readonly ChannelHealthService $health,
+        private readonly ChannelLinker $linker,
     ) {}
 
     /** @param array<string, mixed> $object the event's data.object (a message or an account) */
@@ -113,7 +112,7 @@ class WuapiEventHandler
             return;
         }
 
-        $this->health->applyAccount($channel, $account);
+        $this->linker->apply($channel, $account);
     }
 
     private function channelOf(mixed $accountId): ?WhatsAppChannel
