@@ -1,297 +1,219 @@
 <div class="space-y-5">
+    @php
+        // Why a number dropped, in words; reasons it reconnects from on its own read as "instability".
+        $reasonLabel = function (?string $reason): ?string {
+            if (!$reason) {
+                return null;
+            }
+            $key = 'messages.whatsapp_reason_' . $reason;
+
+            return __($key) !== $key ? __($key) : __('messages.whatsapp_reason_other');
+        };
+    @endphp
 
     {{-- Flash messages --}}
     @if (session('success'))
-        <div class="bg-green-900/50 border border-green-700 text-green-300 rounded-lg px-4 py-3 text-sm flex items-start gap-2">
-            <svg class="w-4 h-4 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+        <div role="status" class="bg-green-900/50 border border-green-700 text-green-300 rounded-lg px-4 py-3 text-sm flex items-start gap-2">
+            <svg class="w-4 h-4 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
             {{ session('success') }}
         </div>
     @endif
-    @if (session('warning'))
-        <div class="bg-yellow-900/50 border border-yellow-700 text-yellow-300 rounded-lg px-4 py-3 text-sm flex items-start gap-2">
-            <svg class="w-4 h-4 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M12 4a8 8 0 100 16A8 8 0 0012 4z"/></svg>
-            {{ session('warning') }}
+    @if (session('error'))
+        <div role="alert" class="bg-red-900/50 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm flex items-start gap-2">
+            <svg class="w-4 h-4 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M12 4a8 8 0 100 16A8 8 0 0012 4z"/></svg>
+            {{ session('error') }}
         </div>
     @endif
 
-    {{-- ── TELA DE SELEÇÃO ── --}}
-    @if ($mode === null)
-        <p class="text-sm text-gray-400">
-            Para enviar e receber mensagens pelo WhatsApp, você precisa conectar ao menos um número.
-            Existem duas formas de fazer isso — escolha a que se encaixa no seu momento:
-        </p>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-
-            {{-- Card: Número de Teste --}}
-            <div class="flex flex-col border border-gray-700 rounded-xl p-5 bg-gray-800/40 hover:border-gray-600 transition-colors">
-                <div class="flex items-center gap-2 mb-3">
-                    <span class="text-xl">🧪</span>
-                    <h3 class="font-semibold text-white">Número de Teste (Sandbox)</h3>
+    {{-- ── VÍNCULO EM ANDAMENTO (QR / código) ── --}}
+    @if ($linking)
+        <div class="border border-green-800/60 rounded-xl p-5 bg-green-950/20"
+             @if ($linkState === 'waiting') wire:poll.3s="refreshLink" @endif>
+            <div class="flex items-start justify-between gap-4 mb-4">
+                <div>
+                    <h3 class="font-semibold text-white">{{ __('messages.whatsapp_connect_scan_title') }}</h3>
+                    <p class="text-xs text-gray-400 mt-0.5">{{ $linking->nome }}</p>
                 </div>
-                <p class="text-sm text-gray-400 mb-4 flex-1">
-                    Use o número compartilhado da Twilio para testar o envio e recebimento de mensagens
-                    sem precisar configurar nada no Meta.
-                </p>
-
-                <div class="space-y-1.5 mb-5">
-                    <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">O que você precisa</p>
-                    <div class="flex items-start gap-2 text-sm text-gray-300">
-                        <svg class="w-4 h-4 text-green-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                        Conta Twilio (gratuita para testes)
-                    </div>
-                    <div class="flex items-start gap-2 text-sm text-gray-300">
-                        <svg class="w-4 h-4 text-green-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                        Entrar no sandbox enviando <code class="bg-gray-900 px-1 rounded text-xs">join &lt;palavra&gt;</code> para o número da Twilio
-                    </div>
-                    <div class="flex items-start gap-2 text-sm text-gray-400">
-                        <svg class="w-4 h-4 text-red-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                        Não é seu número — não usar em produção
-                    </div>
-                </div>
-
-                <div class="flex items-center gap-2 text-xs text-gray-500 mb-5 bg-gray-900/60 rounded-lg px-3 py-2">
-                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                    Pronto em minutos — ideal para desenvolvimento e testes
-                </div>
-
-                <button wire:click="selectMode('manual')"
-                    class="w-full px-4 py-2.5 bg-gray-700 hover:bg-gray-600 text-white text-sm font-medium rounded-lg transition-colors">
-                    Usar número de teste
+                <button type="button" wire:click="fecharVinculo"
+                    class="text-sm text-gray-400 hover:text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 rounded">
+                    {{ __('messages.whatsapp_connect_close') }}
                 </button>
             </div>
 
-            {{-- Card: Meu Número (BYOP) --}}
-            <div class="flex flex-col border border-green-800/60 rounded-xl p-5 bg-green-950/20 hover:border-green-700 transition-colors">
-                <div class="flex items-center gap-2 mb-3">
-                    <span class="text-xl">📱</span>
-                    <h3 class="font-semibold text-white">Meu Número (Produção)</h3>
-                    <span class="ml-auto text-xs bg-green-900/60 text-green-400 border border-green-800 px-2 py-0.5 rounded-full">Recomendado</span>
-                </div>
-                <p class="text-sm text-gray-400 mb-4 flex-1">
-                    Registre seu próprio número WhatsApp Business para uso profissional.
-                    As mensagens chegam no seu número, com o nome da sua empresa.
-                </p>
-
-                <div class="space-y-1.5 mb-5">
-                    <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">O que você precisa</p>
-                    <div class="flex items-start gap-2 text-sm text-gray-300">
-                        <svg class="w-4 h-4 text-green-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                        <span>Conta <strong>Meta Business Manager</strong> verificada</span>
-                    </div>
-                    <div class="flex items-start gap-2 text-sm text-gray-300">
-                        <svg class="w-4 h-4 text-green-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                        <span>WhatsApp Business Account (WABA) criada no Meta — o <strong>WABA ID</strong> será pedido no formulário</span>
-                    </div>
-                    <div class="flex items-start gap-2 text-sm text-gray-300">
-                        <svg class="w-4 h-4 text-green-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                        Conta Twilio conectada ao Meta Business Manager
-                    </div>
-                    <div class="flex items-start gap-2 text-sm text-gray-300">
-                        <svg class="w-4 h-4 text-green-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                        Número de telefone ainda não cadastrado no WhatsApp
-                    </div>
-                </div>
-
-                <div class="flex items-center gap-2 text-xs text-gray-500 mb-5 bg-gray-900/60 rounded-lg px-3 py-2">
-                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                    Aprovação pelo Meta pode levar de algumas horas a 7 dias
-                </div>
-
-                <button wire:click="selectMode('byop')"
-                    class="w-full px-4 py-2.5 bg-green-600 hover:bg-green-500 text-white text-sm font-medium rounded-lg transition-colors">
-                    Registrar meu número
-                </button>
-            </div>
-        </div>
-    @endif
-
-    {{-- ── MODO MANUAL (SANDBOX / TWILIO JÁ CONFIGURADO) ── --}}
-    @if ($mode === 'manual')
-        <div>
-            <button wire:click="backToSelection" class="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-300 transition-colors mb-5">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
-                Voltar
-            </button>
-
-            <div class="flex items-center gap-2 mb-1">
-                <span class="text-lg">🧪</span>
-                <h3 class="font-semibold text-white">{{ $editingId ? 'Editar canal' : 'Adicionar número de teste' }}</h3>
-            </div>
-
-            @if (!$editingId)
-                <div class="bg-blue-950/40 border border-blue-800/60 rounded-lg px-4 py-3 text-xs text-blue-300 space-y-2 mb-5 mt-3">
-                    <p class="font-semibold text-blue-200">Como entrar no sandbox da Twilio:</p>
-                    <ol class="list-decimal list-inside space-y-1 text-blue-300">
-                        <li>Acesse o <a href="https://console.twilio.com/us1/develop/sms/try-it-out/whatsapp-learn" target="_blank" class="underline hover:text-blue-100">Console Twilio → WhatsApp Sandbox</a></li>
-                        <li>Anote o número do sandbox (ex: <code class="bg-blue-900/40 px-1 rounded">+1 415 523 8886</code>)</li>
-                        <li>No seu WhatsApp, envie a mensagem indicada (ex: <code class="bg-blue-900/40 px-1 rounded">join &lt;palavra&gt;</code>) para esse número</li>
-                        <li>Após o WhatsApp confirmar, cole o número abaixo no formato <code class="bg-blue-900/40 px-1 rounded">whatsapp:+14155238886</code></li>
-                    </ol>
-                    <p class="text-blue-400">
-                        O número sandbox do seu plano Twilio pode ser diferente do exemplo acima.
-                        Verifique no console.
+            <div aria-live="polite">
+                @if ($linkState === 'expired' || $linkState === 'lost')
+                    <p class="text-sm text-amber-300 mb-3">
+                        {{ $linkState === 'expired'
+                            ? __('messages.whatsapp_connect_expired')
+                            : __('messages.whatsapp_connect_lost', ['reason' => $reasonLabel($linking->disconnect_reason ?? 'other')]) }}
                     </p>
-                </div>
-            @endif
+                    <button type="button" wire:click="gerarNovoQr" wire:loading.attr="disabled"
+                        class="px-4 py-2.5 bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-green-300">
+                        {{ __('messages.whatsapp_connect_new_qr') }}
+                    </button>
+                @elseif ($pairingCode)
+                    <p class="text-sm text-gray-300 mb-3">{{ __('messages.whatsapp_connect_code_steps') }}</p>
+                    <p class="font-mono text-3xl tracking-[0.3em] text-white select-all">{{ $pairingCode }}</p>
+                    @if ($codeExpiresAt)
+                        <p class="text-xs text-gray-400 mt-2">{{ __('messages.whatsapp_connect_code_expires', ['time' => $codeExpiresAt->format('H:i')]) }}</p>
+                    @endif
+                @elseif ($qrCodeUrl)
+                    <div class="flex flex-col sm:flex-row gap-5 items-start">
+                        <img src="{{ $qrCodeUrl }}" alt="{{ __('messages.whatsapp_connect_qr_alt') }}"
+                             class="w-56 h-56 rounded-lg bg-white p-2 shrink-0">
+                        <div class="space-y-4 text-sm">
+                            <p class="text-gray-300">{{ __('messages.whatsapp_connect_scan_steps') }}</p>
 
-            <form wire:submit="save" class="space-y-4">
+                            <form wire:submit="pedirCodigo" class="space-y-2">
+                                <label for="pairing-phone-link" class="block text-xs font-medium text-gray-400">{{ __('messages.whatsapp_connect_use_code') }}</label>
+                                <div class="flex gap-2">
+                                    <input id="pairing-phone-link" wire:model="pairingPhone" type="tel" inputmode="tel" placeholder="(47) 99999-0000"
+                                        class="flex-1 min-w-0 bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+                                    <button type="submit"
+                                        class="px-3 py-2 bg-gray-700 hover:bg-gray-600 text-white text-sm rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500">
+                                        {{ __('messages.whatsapp_connect_submit_code') }}
+                                    </button>
+                                </div>
+                                @error('pairingPhone') <span class="text-red-400 text-xs block">{{ $message }}</span> @enderror
+                            </form>
+                        </div>
+                    </div>
+                @else
+                    <p class="flex items-center gap-2 text-sm text-gray-300">
+                        <svg class="w-4 h-4 animate-spin text-green-400" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+                        {{ $linking->status === 'authenticating' ? __('messages.whatsapp_connect_confirming') : __('messages.whatsapp_connect_starting') }}
+                    </p>
+                @endif
+            </div>
+        </div>
+    @endif
+
+    {{-- ── CONECTAR / EDITAR ── --}}
+    @if ($showForm)
+        <div class="border border-gray-700 rounded-xl p-5 bg-gray-800/40">
+            <h3 class="font-semibold text-white mb-1">{{ $editingId ? __('messages.whatsapp_edit_title') : __('messages.whatsapp_connect_title') }}</h3>
+            @unless ($editingId)
+                <p class="text-sm text-gray-400 mb-4">{{ __('messages.whatsapp_connect_intro') }}</p>
+            @endunless
+
+            <form wire:submit="{{ $editingId ? 'salvar' : 'conectar' }}" class="space-y-4">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-xs font-medium text-gray-400 mb-1.5">
-                            Nome do canal
-                            <span class="text-gray-600 font-normal ml-1">— para identificar internamente</span>
-                        </label>
-                        <input wire:model="nome" type="text" placeholder="Ex: Sandbox de Testes"
+                        <label for="channel-name" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.channel_name') }}</label>
+                        <input id="channel-name" wire:model="nome" type="text" maxlength="100" placeholder="{{ __('messages.whatsapp_connect_name_hint') }}"
                             class="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-colors">
                         @error('nome') <span class="text-red-400 text-xs mt-1 block">{{ $message }}</span> @enderror
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-gray-400 mb-1.5">
-                            Número Twilio
-                            <span class="text-gray-600 font-normal ml-1">— com prefixo <code class="bg-gray-700 px-1 rounded">whatsapp:</code></span>
-                        </label>
-                        <input wire:model="numero" type="text" placeholder="whatsapp:+14155238886"
-                            class="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-green-500 transition-colors">
-                        @error('numero') <span class="text-red-400 text-xs mt-1 block">{{ $message }}</span> @enderror
+                        <label for="channel-daily-limit" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.daily_prospecting_limit') }}</label>
+                        <input id="channel-daily-limit" wire:model="limiteDiario" type="number" min="1" max="1000"
+                            class="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-colors">
+                        <p class="text-xs text-gray-400 mt-1">{{ __('messages.daily_prospecting_limit_hint') }}</p>
+                        @error('limiteDiario') <span class="text-red-400 text-xs mt-1 block">{{ $message }}</span> @enderror
                     </div>
                 </div>
 
-                <div class="max-w-xs">
-                    <label for="channel-daily-limit" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.daily_prospecting_limit') }}</label>
-                    <input id="channel-daily-limit" wire:model="limiteDiario" type="number" min="1" max="1000"
-                        class="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-colors">
-                    <p class="text-xs text-gray-400 mt-1">{{ __('messages.daily_prospecting_limit_hint') }}</p>
-                    @error('limiteDiario') <span class="text-red-400 text-xs mt-1 block">{{ $message }}</span> @enderror
-                </div>
+                <label class="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
+                    <input wire:model="isDefault" type="checkbox" class="rounded border-gray-600 bg-gray-800 text-green-500 focus:ring-green-500">
+                    {{ __('messages.channel_default') }}
+                </label>
 
-                <div class="flex items-center gap-5">
-                    <label class="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
-                        <input wire:model="isDefault" type="checkbox" class="rounded border-gray-600 bg-gray-800 text-green-500 focus:ring-green-500">
-                        Canal padrão
-                        <span class="text-xs text-gray-600">(usado quando nenhum outro for especificado)</span>
-                    </label>
-                    <label class="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
-                        <input wire:model="ativo" type="checkbox" class="rounded border-gray-600 bg-gray-800 text-green-500 focus:ring-green-500">
-                        Ativo
-                    </label>
-                </div>
+                @unless ($editingId)
+                    <div>
+                        <label class="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
+                            <input wire:model.live="usePairingCode" type="checkbox" class="rounded border-gray-600 bg-gray-800 text-green-500 focus:ring-green-500">
+                            {{ __('messages.whatsapp_connect_use_code') }}
+                        </label>
+                        @if ($usePairingCode)
+                            <div class="mt-3 max-w-xs">
+                                <label for="pairing-phone" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.whatsapp_connect_pairing_phone') }}</label>
+                                <input id="pairing-phone" wire:model="pairingPhone" type="tel" inputmode="tel" placeholder="(47) 99999-0000"
+                                    class="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-colors">
+                                @error('pairingPhone') <span class="text-red-400 text-xs mt-1 block">{{ $message }}</span> @enderror
+                            </div>
+                        @endif
+                    </div>
+                @endunless
 
                 <div class="flex gap-2">
-                    <button type="submit"
-                        class="px-5 py-2.5 bg-green-600 hover:bg-green-500 text-white text-sm font-medium rounded-lg transition-colors">
-                        {{ $editingId ? 'Salvar alterações' : 'Adicionar canal' }}
+                    <button type="submit" wire:loading.attr="disabled"
+                        class="px-5 py-2.5 bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-green-300">
+                        {{ $editingId ? __('messages.whatsapp_save') : ($usePairingCode ? __('messages.whatsapp_connect_submit_code') : __('messages.whatsapp_connect_submit')) }}
                     </button>
-                    <button type="button" wire:click="cancelEdit"
-                        class="px-5 py-2.5 bg-gray-700 hover:bg-gray-600 text-white text-sm rounded-lg transition-colors">
-                        Cancelar
+                    <button type="button" wire:click="cancelar"
+                        class="px-5 py-2.5 bg-gray-700 hover:bg-gray-600 text-white text-sm rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400">
+                        {{ __('messages.whatsapp_cancel') }}
                     </button>
                 </div>
             </form>
         </div>
-    @endif
-
-    {{-- ── MODO BYOP (REGISTRO DE NÚMERO PRÓPRIO) ── --}}
-    @if ($mode === 'byop')
-        <div>
-            <button wire:click="backToSelection" class="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-300 transition-colors mb-5">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
-                Voltar
+    @elseif (!$linking)
+        <div class="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+            <p class="text-sm text-gray-400 max-w-xl">{{ __('messages.whatsapp_connect_intro') }}</p>
+            <button type="button" wire:click="abrirConexao"
+                class="shrink-0 px-4 py-2.5 bg-green-600 hover:bg-green-500 text-white text-sm font-medium rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-green-300">
+                {{ __('messages.whatsapp_connect_button') }}
             </button>
-
-            <div class="flex items-center gap-2 mb-3">
-                <span class="text-lg">📱</span>
-                <h3 class="font-semibold text-white">Registrar meu número WhatsApp</h3>
-            </div>
-
-            <div class="bg-amber-950/40 border border-amber-800/60 rounded-lg px-4 py-3 text-xs text-amber-300 space-y-2 mb-5">
-                <p class="font-semibold text-amber-200">Antes de começar — verifique os pré-requisitos:</p>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-2">
-                    <div class="bg-gray-900/50 rounded-lg p-3 space-y-1">
-                        <p class="font-medium text-amber-200">1. Meta Business Manager</p>
-                        <p class="text-amber-400">Sua empresa precisa ter uma conta verificada no Meta Business Manager.</p>
-                        <a href="https://business.facebook.com" target="_blank" class="text-blue-400 hover:underline inline-flex items-center gap-1">
-                            Abrir Meta Business
-                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
-                        </a>
-                    </div>
-                    <div class="bg-gray-900/50 rounded-lg p-3 space-y-1">
-                        <p class="font-medium text-amber-200">2. WABA ID</p>
-                        <p class="text-amber-400">No Meta Business Manager, crie um <strong>WhatsApp Business Account (WABA)</strong> e copie o ID — você vai precisar dele no formulário.</p>
-                    </div>
-                    <div class="bg-gray-900/50 rounded-lg p-3 space-y-1">
-                        <p class="font-medium text-amber-200">3. Twilio conectado ao Meta</p>
-                        <p class="text-amber-400">No console Twilio, vá em <em>Messaging → Senders → WhatsApp</em> e conecte sua conta ao Meta Business Manager.</p>
-                        <a href="https://console.twilio.com/us1/develop/sms/senders/whatsapp-senders" target="_blank" class="text-blue-400 hover:underline inline-flex items-center gap-1">
-                            Console Twilio
-                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-            @livewire('whats-app-sender-wizard', ['empresaId' => $empresaId], key('sender-wizard-'.$empresaId))
         </div>
     @endif
 
     {{-- ── LISTA DE CANAIS ── --}}
-    @if($channels->isNotEmpty())
+    @if ($channels->isNotEmpty())
         <div class="border-t border-gray-800 pt-5 space-y-3">
-            <div class="flex items-center justify-between">
-                <h4 class="text-sm font-medium text-gray-300">Canais conectados</h4>
-                @if ($mode !== null)
-                    {{-- não mostrar botão se já está em algum modo --}}
-                @else
-                    <button wire:click="selectMode('manual')"
-                        class="text-xs text-green-500 hover:text-green-400 transition-colors">
-                        + Adicionar canal
-                    </button>
-                @endif
-            </div>
+            <h4 class="text-sm font-medium text-gray-300">{{ __('messages.whatsapp_channels_list') }}</h4>
 
             <div class="overflow-x-auto">
                 <table class="w-full text-sm text-left text-gray-300">
                     <thead>
                         <tr class="text-gray-500 border-b border-gray-800 text-xs uppercase">
-                            <th class="pb-2 pr-4">Nome</th>
-                            <th class="pb-2 pr-4">Número</th>
-                            <th class="pb-2 pr-4">Status</th>
-                            <th class="pb-2"></th>
+                            <th class="pb-2 pr-4">{{ __('messages.whatsapp_col_name') }}</th>
+                            <th class="pb-2 pr-4">{{ __('messages.whatsapp_col_number') }}</th>
+                            <th class="pb-2 pr-4">{{ __('messages.whatsapp_col_status') }}</th>
+                            <th class="pb-2"><span class="sr-only">{{ __('messages.actions') }}</span></th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-800">
-                        @foreach($channels as $channel)
-                            <tr class="hover:bg-gray-800/30">
+                        @foreach ($channels as $channel)
+                            @php
+                                $legacy = $channel->provider !== \App\Models\WhatsAppChannel::PROVIDER_WUAPI;
+                                $status = $channel->status ?: 'unknown';
+                                $statusClass = match ($status) {
+                                    'ready'                                       => 'bg-green-900/40 text-green-300 border-green-800',
+                                    'qr_ready', 'initializing', 'authenticating' => 'bg-blue-900/40 text-blue-300 border-blue-800',
+                                    'disconnected', 'failed'                      => 'bg-red-900/40 text-red-300 border-red-800',
+                                    default                                       => 'bg-gray-800 text-gray-300 border-gray-700',
+                                };
+                                $reason = $reasonLabel($channel->disconnect_reason);
+                            @endphp
+                            <tr class="hover:bg-gray-800/30 align-top">
                                 <td class="py-2.5 pr-4">
                                     <span class="font-medium text-white">{{ $channel->nome }}</span>
-                                    @if($channel->is_default)
-                                        <span class="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-green-900/50 text-green-400 border border-green-800">padrão</span>
+                                    @if ($channel->is_default && !$legacy)
+                                        <span class="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-green-900/50 text-green-400 border border-green-800">{{ __('messages.whatsapp_default_badge') }}</span>
                                     @endif
                                 </td>
-                                <td class="py-2.5 pr-4 font-mono text-xs text-gray-400">
-                                    {{ $channel->numero }}
-                                    <span class="block font-sans text-gray-400">{{ __('messages.daily_limit_short', ['limit' => $channel->limite_diario_prospeccao]) }}</span>
-                                    @if ($channel->qualidade)
-                                        @php
-                                            $qualityClass = match ($channel->qualidade) {
-                                                'HIGH'   => 'bg-green-900/40 text-green-300 border-green-800',
-                                                'MEDIUM' => 'bg-yellow-900/40 text-yellow-300 border-yellow-800',
-                                                'LOW'    => 'bg-red-900/40 text-red-300 border-red-800',
-                                                default  => 'bg-gray-800 text-gray-300 border-gray-700',
-                                            };
-                                        @endphp
-                                        <span class="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-sans {{ $qualityClass }}"
-                                              title="{{ __('messages.channel_quality_checked', ['when' => $channel->saude_verificada_em?->diffForHumans() ?? '—']) }}">
-                                            {{ __('messages.channel_quality_' . strtolower($channel->qualidade)) }}
-                                        </span>
-                                        @if ($channel->limite_mensagens)
-                                            <span class="block font-sans text-gray-400">{{ __('messages.channel_messaging_limit', ['limit' => $channel->limite_mensagens]) }}</span>
-                                        @endif
+                                <td class="py-2.5 pr-4 text-xs text-gray-400">
+                                    @if ($channel->numero)
+                                        <span class="font-mono whitespace-nowrap">{{ \App\Support\Phone::display($channel->numero, $country) }}</span>
+                                    @else
+                                        <span class="italic">{{ __('messages.whatsapp_number_pending') }}</span>
                                     @endif
+                                    <span class="block text-gray-400">{{ __('messages.daily_limit_short', ['limit' => $channel->limite_diario_prospeccao]) }}</span>
                                 </td>
                                 <td class="py-2.5 pr-4">
+                                    @if ($legacy)
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded border text-xs bg-gray-800 text-gray-400 border-gray-700"
+                                              title="{{ __('messages.whatsapp_legacy_twilio_hint') }}">{{ __('messages.whatsapp_legacy_twilio') }}</span>
+                                        <span class="block mt-1 text-xs text-gray-500 max-w-xs">{{ __('messages.whatsapp_legacy_twilio_hint') }}</span>
+                                    @else
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded border text-xs {{ $statusClass }}">{{ __('messages.whatsapp_status_' . $status) }}</span>
+                                        @if ($reason && $status !== 'ready')
+                                            <span class="block mt-1 text-xs text-gray-400 max-w-xs">{{ $reason }}</span>
+                                        @endif
+                                    @endif
+
                                     @if ($channel->isProspectingPaused())
-                                        <div class="mb-1.5 text-xs text-amber-300">
+                                        <div class="mt-1.5 text-xs text-amber-300">
                                             {{ __('messages.channel_prospecting_paused', ['motivo' => __('messages.channel_pause_reason_' . $channel->pausa_motivo)]) }}
                                             <button wire:click="retomarProspeccao({{ $channel->id }})"
                                                 wire:confirm="{{ __('messages.channel_resume_confirm') }}"
@@ -300,28 +222,45 @@
                                             </button>
                                         </div>
                                     @endif
-                                    <button wire:click="toggleAtivo({{ $channel->id }})"
-                                        class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium transition-colors
-                                            {{ $channel->ativo ? 'bg-green-900/40 text-green-400 hover:bg-green-900/60' : 'bg-gray-700 text-gray-400 hover:bg-gray-600' }}">
-                                        {{ $channel->ativo ? 'ativo' : 'inativo' }}
-                                    </button>
+
+                                    @unless ($legacy)
+                                        <button wire:click="toggleAtivo({{ $channel->id }})"
+                                            class="mt-1.5 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500
+                                                {{ $channel->ativo ? 'bg-green-900/40 text-green-400 hover:bg-green-900/60' : 'bg-gray-700 text-gray-400 hover:bg-gray-600' }}">
+                                            {{ $channel->ativo ? __('messages.whatsapp_active') : __('messages.whatsapp_inactive') }}
+                                        </button>
+                                    @endunless
                                 </td>
                                 <td class="py-2.5">
-                                    <div class="flex items-center gap-3 justify-end">
-                                        @if(!$channel->is_default)
-                                            <button wire:click="setDefault({{ $channel->id }})"
-                                                class="text-xs text-gray-500 hover:text-green-400 transition-colors">
-                                                Tornar padrão
+                                    <div class="flex flex-wrap items-center gap-3 justify-end">
+                                        @unless ($legacy)
+                                            @if (!$channel->is_default)
+                                                <button wire:click="setDefault({{ $channel->id }})"
+                                                    class="text-xs text-gray-400 hover:text-green-400 transition-colors focus:outline-none focus-visible:underline">
+                                                    {{ __('messages.whatsapp_set_default') }}
+                                                </button>
+                                            @endif
+                                            <button wire:click="editar({{ $channel->id }})"
+                                                class="text-xs text-gray-400 hover:text-blue-400 transition-colors focus:outline-none focus-visible:underline">
+                                                {{ __('messages.whatsapp_edit') }}
                                             </button>
-                                        @endif
-                                        <button wire:click="edit({{ $channel->id }})"
-                                            class="text-xs text-gray-500 hover:text-blue-400 transition-colors">
-                                            Editar
-                                        </button>
-                                        <button wire:click="delete({{ $channel->id }})"
-                                            wire:confirm="Remover este canal? As mensagens existentes não serão afetadas."
-                                            class="text-xs text-gray-500 hover:text-red-400 transition-colors">
-                                            Remover
+                                            @if ($status === 'ready')
+                                                <button wire:click="desconectar({{ $channel->id }})"
+                                                    wire:confirm="{{ __('messages.whatsapp_disconnect_confirm') }}"
+                                                    class="text-xs text-gray-400 hover:text-amber-400 transition-colors focus:outline-none focus-visible:underline">
+                                                    {{ __('messages.whatsapp_disconnect') }}
+                                                </button>
+                                            @else
+                                                <button wire:click="reconectar({{ $channel->id }})"
+                                                    class="text-xs text-green-500 hover:text-green-400 transition-colors focus:outline-none focus-visible:underline">
+                                                    {{ __('messages.whatsapp_reconnect') }}
+                                                </button>
+                                            @endif
+                                        @endunless
+                                        <button wire:click="remover({{ $channel->id }})"
+                                            wire:confirm="{{ __('messages.whatsapp_remove_confirm') }}"
+                                            class="text-xs text-gray-400 hover:text-red-400 transition-colors focus:outline-none focus-visible:underline">
+                                            {{ __('messages.whatsapp_remove') }}
                                         </button>
                                     </div>
                                 </td>
@@ -331,8 +270,8 @@
                 </table>
             </div>
         </div>
-    @elseif ($mode === null)
-        <p class="text-xs text-gray-600 text-center py-2">Nenhum canal conectado ainda.</p>
+    @elseif (!$showForm && !$linking)
+        <p class="text-xs text-gray-500 text-center py-2">{{ __('messages.whatsapp_no_channels') }}</p>
     @endif
 
 </div>

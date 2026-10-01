@@ -54,6 +54,16 @@ class LivewireTenantIsolationTest extends TestCase
         Livewire::test(WhatsAppChannels::class, ['empresaId' => $empresa->id])->set('empresaId', $other->id);
     }
 
+    public function test_qr_code_panel_cannot_be_pointed_at_another_channel_from_the_browser(): void
+    {
+        [, $empresa] = $this->userWithEmpresa();
+        [, $other] = $this->userWithEmpresa();
+        $foreign = WhatsAppChannel::create(['empresa_id' => $other->id, 'wuapi_account_id' => 'acc_foreign', 'nome' => 'Vendas', 'ativo' => true]);
+
+        $this->expectException(CannotUpdateLockedPropertyException::class);
+        Livewire::test(WhatsAppChannels::class, ['empresaId' => $empresa->id])->set('linkingId', $foreign->id);
+    }
+
     public function test_sender_wizard_empresa_cannot_be_swapped_from_the_browser(): void
     {
         [, $empresa] = $this->userWithEmpresa();
