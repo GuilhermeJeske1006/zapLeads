@@ -12,6 +12,7 @@ use App\Services\Geo\Distance;
 use App\Services\Geo\GeocodingService;
 use App\Services\Prospecting\Providers\GooglePlacesProvider;
 use App\Services\Prospecting\Providers\MapboxPlacesProvider;
+use App\Services\Prospecting\Providers\PlacesProviderException;
 use App\Services\Prospecting\Providers\PlacesProviderInterface;
 use App\Services\Scoring\LeadScoringService;
 use Illuminate\Support\Facades\Log;
@@ -129,6 +130,10 @@ class ProspectingService
             $search->broadcastProgress();
 
             return $search;
+        } catch (PlacesProviderException $e) {
+            // Without this the search would end "done" with 0 results and no hint why.
+            Log::error('ProspectingService places key refused', ['empresa_id' => $empresa->id, 'provider' => $this->places->name(), 'error' => $e->getMessage()]);
+            return $this->fail($search, 'messages.search_error_places_denied');
         } catch (\Throwable $e) {
             Log::error('ProspectingService run failed', ['empresa_id' => $empresa->id, 'error' => $e->getMessage()]);
             return $this->fail($search, 'messages.search_failed_generic');

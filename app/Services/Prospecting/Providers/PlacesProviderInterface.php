@@ -25,6 +25,8 @@ interface PlacesProviderInterface
      *   }>,
      *   next_page_token: string|null,
      * }
+     *
+     * @throws PlacesProviderException when the provider refuses the key; other failures return no places
      */
     public function nearbySearch(float $lat, float $lng, int $radiusMeters, string $keyword, ?string $pageToken = null): array;
 }

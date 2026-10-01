@@ -45,6 +45,12 @@ class GooglePlacesProvider implements PlacesProviderInterface
                     'status'  => $resp->status(),
                     'error'   => $resp->json('error.message'),
                 ]);
+
+                // Key blocked for the Places API, invalid or without billing: every call will fail the same way.
+                if (in_array($resp->status(), [401, 403], true)) {
+                    throw new PlacesProviderException((string) ($resp->json('error.message') ?: "HTTP {$resp->status()}"));
+                }
+
                 return $empty;
             }
 
@@ -84,6 +90,8 @@ class GooglePlacesProvider implements PlacesProviderInterface
             ]);
 
             return ['places' => $out, 'next_page_token' => $resp->json('nextPageToken') ?: null];
+        } catch (PlacesProviderException $e) {
+            throw $e;
         } catch (\Throwable $e) {
             Log::warning('GooglePlacesProvider nearbySearch failed', [
                 'keyword' => $keyword,

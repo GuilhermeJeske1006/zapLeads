@@ -481,6 +481,7 @@ return [
     'progress_state_active' => 'em andamento',
     'progress_state_idle' => 'aguardando',
     'search_error_no_provider' => 'A busca precisa de uma chave do Google Places ou do Mapbox. Peça ao administrador para configurar GOOGLE_PLACES_API_KEY.',
+    'search_error_places_denied' => 'O serviço de mapas recusou a chave de API, então a busca não encontrou empresas. Peça ao administrador para liberar a Places API (New) na chave GOOGLE_PLACES_API_KEY no Google Cloud.',
     'search_error_no_address' => 'Não encontramos o endereço da sua empresa no mapa. Confira o endereço em Minha Empresa ou busque em "Outro local".',
     'search_failed_generic' => 'A busca falhou por um erro inesperado. Tente de novo em alguns minutos.',
 

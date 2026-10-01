@@ -158,6 +158,37 @@ class ProspectingServiceTest extends TestCase
         $this->assertEqualsWithDelta(3 * 0.035, $search->custos['total_usd'], 1e-9);
     }
 
+    public function test_search_fails_with_a_reason_when_google_refuses_the_key(): void
+    {
+        $this->keywords(['padaria', 'confeitaria']);
+        Http::fake(['places.googleapis.com/*' => Http::response(['error' => [
+            'code'    => 403,
+            'message' => 'Requests to this API places.googleapis.com method google.maps.places.v1.Places.SearchText are blocked.',
+            'status'  => 'PERMISSION_DENIED',
+        ]], 403)]);
+
+        $search = $this->runSearch();
+
+        $this->assertSame('failed', $search->status);
+        $this->assertSame('messages.search_error_places_denied', $search->error);
+        // The key is refused for every keyword: stop at the first call.
+        Http::assertSentCount(1);
+        $this->assertSame(0, Lead::count());
+    }
+
+    public function test_a_keyword_that_fails_for_another_reason_does_not_stop_the_search(): void
+    {
+        $this->keywords(['padaria', 'confeitaria']);
+        Http::fake(['places.googleapis.com/*' => fn (Request $request) => $request->data()['textQuery'] === 'padaria'
+            ? Http::response(['error' => ['code' => 500, 'message' => 'Internal error']], 500)
+            : Http::response(['places' => [$this->place('C1', 0.01)]])]);
+
+        $search = $this->runSearch();
+
+        $this->assertSame('done', $search->status);
+        $this->assertSame(['C1'], Lead::pluck('external_id')->all());
+    }
+
     private function runSearch(float $radiusKm = 5, int $maxResults = 60): ProspectingSearch
     {
         $search = ProspectingSearch::create([
