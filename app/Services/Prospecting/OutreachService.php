@@ -161,7 +161,7 @@ class OutreachService
 
         $this->assertReachableByApi($draft->lead);
         $channel = $this->channelFor($draft);
-        $this->templateFor($draft);
+        $this->templateFor($draft, $channel);
 
         $slot = $this->scheduler->nextSlot($channel, $draft->lead->horario_funcionamento);
 
@@ -190,7 +190,7 @@ class OutreachService
         $lead = $draft->lead;
         $this->assertReachableByApi($lead);
         $channel = $this->channelFor($draft);
-        $template = $this->templateFor($draft);
+        $template = $this->templateFor($draft, $channel);
         $text = $template ? $template['template']->render($template['variables']) : $draft->texto_final;
 
         $conversation = Conversation::firstOrCreate(
@@ -326,8 +326,7 @@ class OutreachService
     {
         try {
             $this->assertReachableByApi($draft->lead);
-            $this->channelFor($draft);
-            $template = $this->templateFor($draft);
+            $template = $this->templateFor($draft, $this->channelFor($draft));
         } catch (OutreachException $e) {
             return ['mode' => 'blocked', 'reason' => $e->messageKey()];
         }
@@ -353,7 +352,7 @@ class OutreachService
         ];
 
         foreach ($candidates as $channel) {
-            if ($channel && $channel->ativo && (int) $channel->empresa_id === (int) $draft->empresa_id) {
+            if ($channel && $channel->canSend() && (int) $channel->empresa_id === (int) $draft->empresa_id) {
                 if ($channel->isProspectingPaused()) {
                     throw new OutreachException('channel_paused');
                 }
@@ -366,15 +365,16 @@ class OutreachService
     }
 
     /**
-     * Null inside the 24h session (free text goes); outside it, the first approved template of the
-     * empresa whose variables this lead and message fill.
+     * Null when free text goes: always on a linked device, inside the 24h session on the official
+     * API. Outside it, the first approved template of the empresa whose variables this lead and
+     * message fill.
      *
      * @return array{template: WhatsAppTemplate, variables: array<string, string>}|null
      * @throws OutreachException
      */
-    private function templateFor(OutreachDraft $draft): ?array
+    private function templateFor(OutreachDraft $draft, WhatsAppChannel $channel): ?array
     {
-        if ($this->conversationOf($draft)?->isSessionOpen()) {
+        if (!$channel->hasSessionWindow() || $this->conversationOf($draft)?->isSessionOpen()) {
             return null;
         }
 

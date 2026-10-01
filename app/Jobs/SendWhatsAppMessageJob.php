@@ -16,7 +16,8 @@ class SendWhatsAppMessageJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 3;
+    /** Transient refusals (rate limit, provider hiccups) are released back; the Idempotency-Key keeps retries from sending twice. */
+    public int $tries = 5;
     public int $backoff = 60;
 
     public function __construct(
@@ -31,20 +32,21 @@ class SendWhatsAppMessageJob implements ShouldQueue
         $channel      = $conversation->whatsappChannel;
 
         $result = match (true) {
-            $this->message->isTemplate() => $whatsApp->sendContentTemplate($phone, $this->message->content_sid, $this->message->content_variables ?? [], $empresaId, $channel),
-            $this->message->type === 'image' => $whatsApp->sendImageMessage($phone, $this->message->media_url, $this->message->message, $empresaId, $channel),
-            default => $whatsApp->sendTextMessage($phone, $this->message->message, $empresaId, $channel),
+            $this->message->isTemplate() => $whatsApp->sendContentTemplate($phone, $this->message->content_sid, $this->message->content_variables ?? [], $empresaId, $channel, $this->message),
+            $this->message->type === 'image' => $whatsApp->sendImageMessage($phone, $this->message->media_url, $this->message->message, $empresaId, $channel, $this->message),
+            default => $whatsApp->sendTextMessage($phone, $this->message->message, $empresaId, $channel, $this->message),
         };
 
-        $status = $result['success'] ? 'sent' : 'failed';
-
-        $this->message->update([
-            'status'             => $status,
-            'twilio_message_sid' => $result['data']['sid'] ?? null,
-            'error_code'         => $result['code'] ?? null,
-        ]);
+        if (!$result['success'] && ($result['retry_after'] ?? null) !== null && $this->attempts() < $this->tries) {
+            Log::info('WhatsApp send deferred', ['message_id' => $this->message->id, 'code' => $result['code'] ?? null, 'retry_after' => $result['retry_after']]);
+            $this->release($result['retry_after']);
+            return;
+        }
 
         if ($result['success']) {
+            $this->message->update(['twilio_message_sid' => $result['data']['sid'] ?: null]);
+            $this->message->advanceStatus(WhatsAppService::localStatus($result['data']['status']));
+
             $lead = $conversation->lead_id
                 ? $conversation->lead
                 : ($conversation->telefone_e164
@@ -52,11 +54,17 @@ class SendWhatsAppMessageJob implements ShouldQueue
                     : null);
 
             $lead?->markApproached();
+            return;
         }
 
-        if (!$result['success']) {
-            Log::warning('WhatsApp message failed', ['message_id' => $this->message->id]);
-            $this->fail('WhatsApp API returned failure');
-        }
+        $this->message->advanceStatus('failed', $result['code'] ?? null);
+        Log::warning('WhatsApp message failed', ['message_id' => $this->message->id, 'error' => $result['error'] ?? null]);
+        $this->fail('WhatsApp API returned failure');
+    }
+
+    /** Out of attempts (or crashed): the message must not stay "sending" forever. */
+    public function failed(?\Throwable $exception): void
+    {
+        $this->message->refresh()->advanceStatus('failed');
     }
 }

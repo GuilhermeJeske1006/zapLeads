@@ -17,7 +17,6 @@ use App\Services\ChannelHealthService;
 use App\Services\InboundMessageService;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
-use App\Services\WhatsAppService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -25,7 +24,6 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
-use Mockery;
 use Tests\TestCase;
 
 /** Prospecting stops on a number whose quality drops, so the empresa doesn't lose it. */
@@ -46,7 +44,7 @@ class ChannelHealthTest extends TestCase
         Queue::fake();
         config(['twilio.sid' => 'AC' . str_repeat('0', 32), 'twilio.token' => 'token']);
         $this->empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Agenda Fácil']);
-        $this->channel = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'nome' => 'Vendas', 'numero' => self::NUMBER, 'is_default' => true, 'ativo' => true]);
+        $this->channel = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'wuapi_account_id' => 'acc_vendas', 'nome' => 'Vendas', 'numero' => self::NUMBER, 'is_default' => true, 'ativo' => true]);
     }
 
     public function test_twilio_sync_reads_quality_and_pauses_when_it_drops_to_low(): void
@@ -131,9 +129,7 @@ class ChannelHealthTest extends TestCase
     public function test_opt_out_received_by_webhook_checks_the_channels_that_approached_the_lead(): void
     {
         config(['twilio.webhook_validate' => false]);
-        $whatsApp = Mockery::mock(WhatsAppService::class)->makePartial()->shouldAllowMockingProtectedMethods();
-        $whatsApp->shouldReceive('createMessage')->andReturn(['sid' => 'SMconfirm', 'status' => 'queued']);
-        $this->app->instance(WhatsAppService::class, $whatsApp);
+        $this->fakeWuapi();
         $leads = $this->approachedLeads(20);
         $leads[0]->update(['opted_out_at' => now()]);
 

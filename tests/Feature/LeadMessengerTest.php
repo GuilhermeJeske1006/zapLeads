@@ -19,7 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
-/** Catalog follow-ups and lead_capture sequences only go out the way WhatsApp delivers them. */
+/** Catalog follow-ups and lead_capture sequences go through the empresa's linked number, free text anytime. */
 class LeadMessengerTest extends TestCase
 {
     use RefreshDatabase;
@@ -34,7 +34,7 @@ class LeadMessengerTest extends TestCase
 
         Queue::fake();
         $this->empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Doce Lar']);
-        $this->channel = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'nome' => 'Loja', 'numero' => 'whatsapp:+5547900000001', 'is_default' => true, 'ativo' => true]);
+        $this->channel = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'wuapi_account_id' => 'acc_loja', 'nome' => 'Loja', 'numero' => '+5547900000001', 'is_default' => true, 'ativo' => true]);
         $this->lead = Lead::create(['empresa_id' => $this->empresa->id, 'nome' => 'Carla', 'telefone' => '(47) 99280-1006', 'source' => 'internal']);
     }
 
@@ -51,29 +51,28 @@ class LeadMessengerTest extends TestCase
         Queue::assertPushed(SendWhatsAppMessageJob::class);
     }
 
-    public function test_outside_the_session_the_first_template_the_text_fills_goes_without_the_image(): void
+    public function test_a_linked_number_sends_free_text_days_after_the_last_message_even_with_templates(): void
     {
-        $this->template('com_contato', ['1' => 'contato_nome', '2' => 'mensagem_sem_saudacao']); // catalog leads have no decision maker
         $this->template('sem_nome', ['1' => 'mensagem_sem_saudacao'], 'Olá! {{1}}');
-
-        $outcome = $this->messenger()->send($this->lead, 'Oi Carla! Viu o catálogo? Posso ajudar?', 'https://loja.test/storage/bolo.jpg');
-
-        $this->assertSame(LeadMessenger::TEMPLATE, $outcome);
-        $message = Message::sole();
-        $this->assertSame('Olá! Viu o catálogo? Posso ajudar?', $message->message);
-        $this->assertSame(['text', null, ['1' => 'Viu o catálogo? Posso ajudar?']], [$message->type, $message->media_url, $message->content_variables]);
-        $this->assertTrue($message->isTemplate());
-        $this->assertSame($this->channel->id, $message->conversation->whatsapp_channel_id);
-    }
-
-    public function test_outside_the_session_without_a_template_nothing_is_sent(): void
-    {
         $this->conversation(lastInbound: now()->subDays(3));
 
-        $this->assertSame(LeadMessenger::NO_TEMPLATE, $this->messenger()->send($this->lead, 'Oi!'));
+        $outcome = $this->messenger()->send($this->lead, 'Oi Carla! Viu o catálogo?', 'https://loja.test/storage/bolo.jpg');
 
-        $this->assertDatabaseCount('messages', 0);
-        Queue::assertNothingPushed();
+        $this->assertSame(LeadMessenger::SENT, $outcome);
+        $message = Message::sole();
+        $this->assertSame(['Oi Carla! Viu o catálogo?', 'image', 'https://loja.test/storage/bolo.jpg'], [$message->message, $message->type, $message->media_url]);
+        $this->assertFalse($message->isTemplate());
+        Queue::assertPushed(SendWhatsAppMessageJob::class);
+    }
+
+    public function test_a_conversation_on_a_legacy_twilio_number_moves_to_the_linked_channel(): void
+    {
+        $legacy = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'provider' => 'twilio', 'nome' => 'Antigo', 'numero' => 'whatsapp:+5547900000009', 'ativo' => true]);
+        $this->conversation(lastInbound: now()->subDays(3))->update(['whatsapp_channel_id' => $legacy->id]);
+
+        $this->assertSame(LeadMessenger::SENT, $this->messenger()->send($this->lead, 'Oi!'));
+
+        $this->assertSame($this->channel->id, Message::sole()->conversation->whatsapp_channel_id);
     }
 
     public function test_opted_out_blocked_or_unreachable_leads_get_nothing(): void
@@ -93,9 +92,8 @@ class LeadMessengerTest extends TestCase
 
     public function test_catalog_follow_up_goes_in_the_empresa_language_unless_the_conversation_moved(): void
     {
-        // A day later and nobody wrote: the session is closed, so the follow-up is always a template.
+        // A day later and nobody wrote: a linked number still sends the follow-up as free text.
         $this->empresa->update(['locale' => 'es']);
-        $this->template('texto', ['1' => 'mensagem'], '{{1}}');
         $this->conversation(lastInbound: now()->subHours(25));
 
         (new FollowUpWhatsAppJob($this->lead->fresh()))->handle($this->messenger());
@@ -111,20 +109,27 @@ class LeadMessengerTest extends TestCase
         $this->assertDatabaseCount('messages', 0);
     }
 
-    public function test_sequence_step_without_a_way_to_deliver_moves_on_and_an_opt_out_ends_it(): void
+    public function test_sequence_step_goes_out_a_step_without_a_way_to_deliver_moves_on_and_an_opt_out_ends_it(): void
     {
         $sequence = Sequence::create(['empresa_id' => $this->empresa->id, 'nome' => 'Boas-vindas', 'trigger' => 'lead_capture', 'status' => 'active']);
         $sequence->steps()->create(['ordem' => 1, 'tipo' => 'text', 'mensagem' => 'Oi {nome}, aqui é da {loja}!', 'delay_hours' => 0]);
         $sequence->steps()->create(['ordem' => 2, 'tipo' => 'text', 'mensagem' => 'Ainda precisa de algo?', 'delay_hours' => 24]);
+        $sequence->steps()->create(['ordem' => 3, 'tipo' => 'text', 'mensagem' => 'Última chamada!', 'delay_hours' => 24]);
         $enrollment = SequenceEnrollment::create(['sequence_id' => $sequence->id, 'lead_id' => $this->lead->id, 'current_step' => 0, 'status' => 'active', 'next_send_at' => now()]);
 
         (new ProcessSequenceStepJob($enrollment))->handle($this->messenger());
 
-        $this->assertDatabaseCount('messages', 0); // no session, no template
+        $this->assertSame('Oi Carla, aqui é da Doce Lar!', Message::sole()->message);
         $this->assertSame([1, 'active'], [$enrollment->fresh()->current_step, $enrollment->fresh()->status]);
         Queue::assertPushed(ProcessSequenceStepJob::class);
 
-        $this->conversation(lastInbound: now(), status: 'blocked');
+        $this->channel->update(['ativo' => false]);
+        (new ProcessSequenceStepJob($enrollment->fresh()))->handle($this->messenger());
+
+        $this->assertDatabaseCount('messages', 1); // no channel: skipped
+        $this->assertSame([2, 'active'], [$enrollment->fresh()->current_step, $enrollment->fresh()->status]);
+
+        Conversation::query()->update(['status' => 'blocked']);
         (new ProcessSequenceStepJob($enrollment->fresh()))->handle($this->messenger());
         $this->assertSame('opted_out', $enrollment->fresh()->status);
     }

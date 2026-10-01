@@ -10,7 +10,7 @@ use App\Models\OutreachAttempt;
 use App\Models\OutreachDraft;
 use App\Models\User;
 use App\Models\WhatsAppChannel;
-use App\Models\WhatsAppTemplate;
+use App\Services\ChannelHealthService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -71,13 +71,13 @@ class OutreachQueueTest extends TestCase
 
     public function test_card_explains_why_the_api_cannot_send(): void
     {
-        $this->channel();
+        app(ChannelHealthService::class)->pause($this->channel(), 'opt_out_rate');
         $draft = $this->draft($this->lead('Studio Bella', '(47) 99280-1006'));
 
         Livewire::test(OutreachQueue::class, ['empresa' => $this->empresa])
-            ->assertSee(__('messages.outreach_session_closed'))
+            ->assertSee(__('messages.outreach_channel_paused'))
             ->call('enviarPelaApi', $draft->id, 'Oi!')
-            ->assertDispatched('toast', type: 'error', message: __('messages.outreach_session_closed'));
+            ->assertDispatched('toast', type: 'error', message: __('messages.outreach_channel_paused'));
 
         $this->assertSame('draft', $draft->fresh()->status);
     }
@@ -85,7 +85,6 @@ class OutreachQueueTest extends TestCase
     public function test_batch_approval_schedules_what_can_go_through_the_api(): void
     {
         $this->channel();
-        $this->template();
         $ok = $this->draft($this->lead('Studio Bella', '(47) 99280-1006'));
         $optedOut = $this->draft($this->lead('Barbearia X', '(47) 99280-1007'));
         $optedOut->lead->update(['opted_out_at' => now()]);
@@ -154,15 +153,7 @@ class OutreachQueueTest extends TestCase
     private function channel(): WhatsAppChannel
     {
         return WhatsAppChannel::create([
-            'empresa_id' => $this->empresa->id, 'nome' => 'Vendas', 'numero' => 'whatsapp:+5547900000001', 'is_default' => true, 'ativo' => true,
-        ]);
-    }
-
-    private function template(): WhatsAppTemplate
-    {
-        return WhatsAppTemplate::create([
-            'empresa_id' => $this->empresa->id, 'nome' => 'primeiro_contato', 'content_sid' => 'HX' . str_repeat('a', 32),
-            'corpo_preview' => 'Olá {{1}}!', 'variaveis' => ['1' => 'lead_nome'], 'status' => 'approved',
+            'empresa_id' => $this->empresa->id, 'wuapi_account_id' => 'acc_vendas', 'nome' => 'Vendas', 'numero' => '+5547900000001', 'is_default' => true, 'ativo' => true,
         ]);
     }
 

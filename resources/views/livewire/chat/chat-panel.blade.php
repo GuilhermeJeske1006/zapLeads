@@ -212,9 +212,6 @@
 
             {{-- Input --}}
             <div class="px-6 py-4 bg-gray-900 border-t border-gray-800">
-                @if (!$activeConversation->isSessionOpen())
-                    <p class="mb-2 text-xs text-amber-400">{{ __('messages.chat_session_closed') }}</p>
-                @endif
                 @if($channels->count() > 1)
                     <div class="mb-2 flex items-center gap-2">
                         <span class="text-xs text-gray-500">Enviar de:</span>

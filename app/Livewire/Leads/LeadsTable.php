@@ -190,7 +190,7 @@ class LeadsTable extends Component
             return;
         }
 
-        $channels = $this->empresa->whatsappChannels()->where('ativo', true)->get();
+        $channels = $this->empresa->whatsappChannels()->sendable()->get();
 
         if ($channels->count() > 1) {
             $this->pendingLeadId = $leadId;
@@ -210,7 +210,7 @@ class LeadsTable extends Component
             return;
         }
 
-        $channel = $this->empresa->whatsappChannels()->find($this->selectedChannelId);
+        $channel = $this->empresa->whatsappChannels()->sendable()->find($this->selectedChannelId);
         $lead = $this->empresa->leads()->find($this->pendingLeadId);
         if (!$channel || !$lead) {
             return;

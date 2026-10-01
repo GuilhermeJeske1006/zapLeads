@@ -4,46 +4,52 @@ namespace App\Services;
 
 use App\Models\Empresa;
 use App\Models\Lead;
+use App\Models\Message;
 use App\Models\MessageLog;
 use App\Models\WhatsAppChannel;
+use App\Services\WhatsApp\Contracts\WhatsAppProvider;
+use App\Services\WhatsApp\WuapiException;
 use App\Support\Phone;
+use Closure;
 use Illuminate\Support\Facades\Log;
 use Twilio\Rest\Client;
 
 class WhatsAppService
 {
+    /** Wait this long before retrying a transient failure the API gave no Retry-After for. */
+    public const RETRY_AFTER_DEFAULT = 60;
+
+    private ?WhatsAppProvider $provider = null;
+
     private ?Client $client = null;
 
-    public function sendTextMessage(string $phone, string $message, ?int $empresaId = null, ?WhatsAppChannel $channel = null): array
+    /**
+     * @param ?Message $outbound the row being sent: its id makes the send idempotent (Idempotency-Key)
+     *                           and comes back in the status webhooks (metadata.message_id)
+     */
+    public function sendTextMessage(string $phone, string $message, ?int $empresaId = null, ?WhatsAppChannel $channel = null, ?Message $outbound = null): array
     {
-        return $this->deliver($phone, ['body' => $message], $empresaId, $channel, 'text', $message);
+        return $this->deliver($phone, $empresaId, $channel, $outbound, 'text', $message,
+            fn (string $accountId, string $to, array $metadata, ?string $key) => $this->provider()->sendText($accountId, $to, $message, $metadata, $key));
     }
 
-    public function sendImageMessage(string $phone, string $imageUrl, string $caption = '', ?int $empresaId = null, ?WhatsAppChannel $channel = null): array
+    public function sendImageMessage(string $phone, string $imageUrl, string $caption = '', ?int $empresaId = null, ?WhatsAppChannel $channel = null, ?Message $outbound = null): array
     {
-        $params = ['mediaUrl' => [$imageUrl]];
-        if ($caption !== '') {
-            $params['body'] = $caption;
-        }
-
-        return $this->deliver($phone, $params, $empresaId, $channel, 'image', $caption);
+        return $this->deliver($phone, $empresaId, $channel, $outbound, 'image', $caption,
+            fn (string $accountId, string $to, array $metadata, ?string $key) => $this->provider()->sendMedia($accountId, $to, 'image', $imageUrl, $caption, $metadata, $key));
     }
 
     /**
-     * An approved WhatsApp template (Twilio Content). The only way to start a conversation outside
-     * the 24h session; free text there fails with 63016.
+     * Twilio Content templates. A linked device has no templates and no 24h session to open
+     * with one, so nothing is sent. Goes away with the rest of the Twilio code.
      *
-     * @param array<string, string> $variables placeholder => value, e.g. ["1" => "Carla"]
+     * @param array<string, string> $variables
      */
-    public function sendContentTemplate(string $phone, string $contentSid, array $variables, ?int $empresaId = null, ?WhatsAppChannel $channel = null): array
+    public function sendContentTemplate(string $phone, string $contentSid, array $variables, ?int $empresaId = null, ?WhatsAppChannel $channel = null, ?Message $outbound = null): array
     {
-        $params = ['contentSid' => $contentSid];
-        if ($variables !== []) {
-            $params['contentVariables'] = json_encode($variables, JSON_UNESCAPED_UNICODE);
-        }
+        Log::warning('Template send skipped: wuapi has no templates', ['content_sid' => $contentSid, 'empresa_id' => $empresaId, 'message_id' => $outbound?->id]);
 
-        // message_logs.tipo only knows text|image.
-        return $this->deliver($phone, $params, $empresaId, $channel, 'text', "[{$contentSid}] " . ($params['contentVariables'] ?? ''));
+        return ['success' => false, 'error' => 'templates_not_supported'];
     }
 
     /**
@@ -125,66 +131,84 @@ class WhatsAppService
         }
     }
 
-    /** @return array{sid: string, status: string} */
-    protected function createMessage(string $to, array $params): array
+    /** Our message status for the provider's: a queued send is still "sending" until the webhook says sent. */
+    public static function localStatus(?string $providerStatus): string
     {
-        $result = $this->client()->messages->create($to, $params);
-
-        return ['sid' => $result->sid, 'status' => $result->status];
+        return match ($providerStatus) {
+            'sent', 'delivered', 'read', 'failed' => $providerStatus,
+            default                               => 'sending',
+        };
     }
 
     /**
-     * Every send: the empresa's channel, a dialable number, opt-out, and a status callback so
-     * delivery errors (e.g. 63016 outside the 24h session) reach the message.
+     * Every send: the empresa's linked channel, a dialable contact, opt-out, and the message id
+     * so retries never send twice and status webhooks find the row.
+     *
+     * @param Closure(string, string, array<string, string>, ?string): array $send
+     * @return array{success: true, data: array{sid: string, status: string}}|array{success: false, error: string, code?: ?string, retry_after?: ?int}
      */
-    private function deliver(string $phone, array $params, ?int $empresaId, ?WhatsAppChannel $channel, string $tipo, string $logText): array
+    private function deliver(string $phone, ?int $empresaId, ?WhatsAppChannel $channel, ?Message $outbound, string $tipo, string $logText, Closure $send): array
     {
         $channel = $this->resolveChannel($channel, $empresaId);
         if (!$channel) {
             return ['success' => false, 'error' => 'no_channel'];
         }
 
+        if (!$channel->canSend()) {
+            Log::warning('WhatsApp send skipped: channel not linked to wuapi', ['whatsapp_channel_id' => $channel->id, 'provider' => $channel->provider]);
+            return ['success' => false, 'error' => 'channel_not_linked'];
+        }
+
         $empresaId = (int) $channel->empresa_id;
 
-        $phone = $this->dialable($phone, $channel);
-        if ($phone === null) {
+        $to = $this->dialable($phone, $channel);
+        if ($to === null) {
             return ['success' => false, 'error' => 'invalid_phone'];
         }
 
-        if ($this->isOptedOut($phone, $empresaId)) {
-            Log::info('Opted-out lead, skipping send', ['phone' => $phone, 'empresa_id' => $empresaId]);
+        if ($this->isOptedOut($to, $empresaId)) {
+            Log::info('Opted-out lead, skipping send', ['phone' => $to, 'empresa_id' => $empresaId]);
             return ['success' => false, 'error' => 'opted_out'];
         }
 
-        $params = [
-            'from'           => $this->resolveFrom($channel),
-            ...$params,
-            'statusCallback' => route('webhook.twilio'),
-        ];
+        $metadata = ['empresa_id' => (string) $empresaId];
+        if ($outbound?->id) {
+            $metadata['message_id'] = (string) $outbound->id;
+        }
+        $idempotencyKey = $outbound?->id ? "msg-{$outbound->id}" : null;
 
         try {
-            Log::debug('Twilio send', [
-                'tipo' => $tipo,
-                'to' => "whatsapp:{$phone}",
-                'from' => $params['from'],
-                'empresa_id' => $empresaId,
+            Log::debug('WhatsApp send', [
+                'tipo'                => $tipo,
+                'to'                  => $to,
+                'empresa_id'          => $empresaId,
                 'whatsapp_channel_id' => $channel->id,
+                'message_id'          => $outbound?->id,
             ]);
 
-            $result = $this->createMessage("whatsapp:{$phone}", $params);
+            $sent = $send($channel->wuapi_account_id, $to, $metadata, $idempotencyKey);
+            $result = ['sid' => (string) ($sent['id'] ?? ''), 'status' => (string) ($sent['status'] ?? 'queued')];
 
-            $this->log($empresaId, $phone, $logText, $tipo, 'outbound', 'success', $result);
+            $this->log($empresaId, $to, $logText, $tipo, 'outbound', 'success', $result);
 
             return ['success' => true, 'data' => $result];
         } catch (\Throwable $e) {
-            $code = $e instanceof \Twilio\Exceptions\RestException ? (string) $e->getCode() : null;
-            Log::error('WhatsApp send failed', ['tipo' => $tipo, 'phone' => $phone, 'code' => $code, 'error' => $e->getMessage()]);
-            $this->log($empresaId, $phone, $logText, $tipo, 'outbound', 'failed', ['error' => $e->getMessage(), 'code' => $code]);
+            $code = $e instanceof WuapiException ? $e->errorCode : null;
+            $retryAfter = $e instanceof WuapiException && $e->isTransient() ? ($e->retryAfter ?? self::RETRY_AFTER_DEFAULT) : null;
 
-            return ['success' => false, 'error' => $e->getMessage(), 'code' => $code];
+            Log::error('WhatsApp send failed', ['tipo' => $tipo, 'phone' => $to, 'code' => $code, 'error' => $e->getMessage()]);
+            $this->log($empresaId, $to, $logText, $tipo, 'outbound', 'failed', ['error' => $e->getMessage(), 'code' => $code]);
+
+            return ['success' => false, 'error' => $e->getMessage(), 'code' => $code, 'retry_after' => $retryAfter];
         }
     }
 
+    private function provider(): WhatsAppProvider
+    {
+        return $this->provider ??= app(WhatsAppProvider::class);
+    }
+
+    /** Legacy Twilio client, only for template sync and number webhooks until those go. */
     private function client(): Client
     {
         return $this->client ??= new Client(config('twilio.sid'), config('twilio.token'));
@@ -193,17 +217,12 @@ class WhatsAppService
     /**
      * Tenant messages always leave through one of the empresa's own channels. There is no
      * platform-wide fallback sender: a lead must never hear from another tenant's number.
+     * A conversation still on a channel that can't send (a legacy Twilio number, an inactive
+     * one) moves to the empresa's default channel.
      */
     private function resolveChannel(?WhatsAppChannel $channel, ?int $empresaId): ?WhatsAppChannel
     {
-        $channel ??= $empresaId ? Empresa::find($empresaId)?->defaultChannel() : null;
-
-        if (!$channel) {
-            Log::warning('WhatsApp send skipped: no active channel', ['empresa_id' => $empresaId]);
-            return null;
-        }
-
-        if ($empresaId && (int) $channel->empresa_id !== $empresaId) {
+        if ($channel && $empresaId && (int) $channel->empresa_id !== $empresaId) {
             Log::warning('WhatsApp send skipped: channel belongs to another empresa', [
                 'empresa_id' => $empresaId,
                 'whatsapp_channel_id' => $channel->id,
@@ -211,29 +230,26 @@ class WhatsAppService
             return null;
         }
 
+        if (!$channel?->canSend()) {
+            $empresa = $channel?->empresa ?? ($empresaId ? Empresa::find($empresaId) : null);
+            $channel = $empresa?->defaultChannel() ?? $channel;
+        }
+
+        if (!$channel) {
+            Log::warning('WhatsApp send skipped: no active channel', ['empresa_id' => $empresaId]);
+            return null;
+        }
+
         return $channel;
     }
 
-    private function resolveFrom(WhatsAppChannel $channel): string
-    {
-        $from = trim((string) $channel->numero);
-
-        // Twilio WhatsApp requires "whatsapp:+E164" format.
-        if (!str_starts_with($from, 'whatsapp:')) {
-            $from = 'whatsapp:' . $from;
-        }
-
-        $afterPrefix = substr($from, strlen('whatsapp:'));
-        if ($afterPrefix !== '' && !str_starts_with($afterPrefix, '+')) {
-            $from = 'whatsapp:+' . ltrim($afterPrefix, '+');
-        }
-
-        return $from;
-    }
-
-    /** The number in E.164, read with the empresa's country; null when it can't be dialed. */
+    /** E.164 read with the empresa's country, or a hidden-number id kept as is; null when it can't be dialed. */
     private function dialable(string $phone, WhatsAppChannel $channel): ?string
     {
+        if (Phone::isLid($phone)) {
+            return strtolower(trim($phone));
+        }
+
         $e164 = Phone::canonical($phone, $channel->empresa?->country ?? 'BR');
 
         if ($e164 === null) {

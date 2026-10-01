@@ -19,6 +19,8 @@ use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
 use App\Services\WhatsAppService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Mockery;
 use Tests\TestCase;
@@ -110,21 +112,12 @@ class OutreachServiceTest extends TestCase
         $this->assertSame('generation_failed', $draft->fresh()->erro);
     }
 
-    public function test_closed_session_without_template_is_refused(): void
+    public function test_a_linked_number_sends_free_text_without_a_24h_session(): void
     {
-        $this->channel($this->empresa);
-        $draft = $this->draft($this->lead('+55 47 99280-1006'));
-
-        $this->assertRefused('session_closed', fn () => $this->outreach()->approve($draft));
-        $this->assertSame('draft', $draft->fresh()->status);
-        Queue::assertNotPushed(SendOutreachDraftJob::class);
-    }
-
-    public function test_closed_session_goes_out_as_the_approved_template(): void
-    {
-        $channel = $this->channel($this->empresa);
-        $template = $this->template(['1' => 'lead_nome', '2' => 'mensagem']);
+        $channel = $this->channel($this->empresa, accountId: 'acc_vendas');
         $draft = $this->draft($this->lead('+55 47 99280-1006'), "Vocês ainda marcam\nhorário pelo WhatsApp?");
+
+        $this->assertSame(['mode' => 'session'], $this->outreach()->deliveryPlan($draft));
 
         $this->outreach()->approve($draft);
         $this->assertSame('approved', $draft->fresh()->status);
@@ -132,43 +125,43 @@ class OutreachServiceTest extends TestCase
 
         $message = $this->outreach()->send($draft->fresh());
 
-        $this->assertSame('HX' . str_repeat('a', 32), $message->content_sid);
-        $this->assertSame("Olá Studio Bella! Vocês ainda marcam horário pelo WhatsApp?", $message->message);
+        $this->assertNull($message->content_sid);
+        $this->deliver($message, fn (Request $request) => $request['accountId'] === 'acc_vendas'
+            && $request['to'] === '+5547992801006'
+            && $request['text'] === "Vocês ainda marcam\nhorário pelo WhatsApp?");
 
-        $this->deliver($message, fn (array $params) => $params['contentSid'] === 'HX' . str_repeat('a', 32)
-            && json_decode($params['contentVariables'], true) === ['1' => 'Studio Bella', '2' => 'Vocês ainda marcam horário pelo WhatsApp?']
-            && !isset($params['body'])
-            && $params['from'] === $channel->numero);
-
-        // The A/B by template and the channel's health read these.
+        // The A/B by channel and the channel's health read these.
         $attempt = OutreachAttempt::sole();
-        $this->assertSame([$channel->id, $template->id], [$attempt->whatsapp_channel_id, $attempt->whatsapp_template_id]);
+        $this->assertSame([$channel->id, null], [$attempt->whatsapp_channel_id, $attempt->whatsapp_template_id]);
     }
 
-    public function test_uses_the_first_template_the_message_fills(): void
+    public function test_approved_templates_are_not_used_on_a_linked_number(): void
     {
         $this->channel($this->empresa);
-        // Greets by the decision maker's name: this lead has none we trust.
-        WhatsAppTemplate::create([
-            'empresa_id' => $this->empresa->id, 'nome' => 'com_nome', 'content_sid' => 'HX' . str_repeat('b', 32),
-            'corpo_preview' => 'Olá, {{1}}! {{2}}', 'variaveis' => ['1' => 'contato_nome', '2' => 'mensagem_sem_saudacao'], 'status' => 'approved',
-        ]);
-        WhatsAppTemplate::create([
-            'empresa_id' => $this->empresa->id, 'nome' => 'sem_nome', 'content_sid' => 'HX' . str_repeat('c', 32),
-            'corpo_preview' => "Olá! {{1}}\n\n{{2}}", 'variaveis' => ['1' => 'abertura', '2' => 'pergunta'], 'status' => 'approved',
-        ]);
-        $draft = $this->draft($this->lead('+55 47 99280-1006'), 'Oi, tudo bem? Vi que vocês atendem sábado. Seria absurdo eu te mostrar uma ideia?');
+        $this->template(['1' => 'lead_nome', '2' => null]);
+        $draft = $this->draft($this->lead('+55 47 99280-1006'));
 
-        $plan = $this->outreach()->deliveryPlan($draft);
+        $this->outreach()->approve($draft);
+        $this->assertNull($this->outreach()->send($draft->fresh())->content_sid);
+    }
 
-        $this->assertSame(['template', 'sem_nome'], [$plan['mode'], $plan['template']]);
-        $this->assertSame("Olá! Vi que vocês atendem sábado.\n\nSeria absurdo eu te mostrar uma ideia?", $plan['preview']);
+    public function test_a_legacy_twilio_number_is_not_used_for_prospecting(): void
+    {
+        $legacy = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'provider' => 'twilio', 'nome' => 'Antigo', 'numero' => 'whatsapp:+5547900000009', 'is_default' => true, 'ativo' => true]);
+        Conversation::create([
+            'empresa_id' => $this->empresa->id, 'telefone' => '+5547992801006', 'status' => 'active', 'whatsapp_channel_id' => $legacy->id,
+        ]);
+        $draft = $this->draft($this->lead('+55 47 99280-1006'), 'Oi!', $legacy);
+
+        $this->assertRefused('no_channel', fn () => $this->outreach()->approve($draft));
+
+        $linked = $this->channel($this->empresa);
+        $this->assertSame($linked->id, $this->outreach()->approve($draft->fresh())->whatsapp_channel_id);
     }
 
     public function test_open_session_goes_out_as_free_text(): void
     {
         $this->channel($this->empresa);
-        $this->template(['1' => 'lead_nome']);
         $lead = $this->lead('+55 47 99280-1006');
         Conversation::create([
             'empresa_id' => $this->empresa->id, 'telefone' => '+5547992801006', 'status' => 'active', 'last_inbound_at' => now()->subHours(3),
@@ -179,21 +172,11 @@ class OutreachServiceTest extends TestCase
         $message = $this->outreach()->send($draft->fresh());
 
         $this->assertNull($message->content_sid);
-        $this->deliver($message, fn (array $params) => $params['body'] === 'Oi! Posso te mandar um vídeo de 1 minuto?'
-            && !isset($params['contentSid']));
-    }
-
-    public function test_template_with_an_unmapped_placeholder_is_refused(): void
-    {
-        $this->channel($this->empresa);
-        $this->template(['1' => 'lead_nome', '2' => null]);
-
-        $this->assertRefused('template_incomplete', fn () => $this->outreach()->approve($this->draft($this->lead('+55 47 99280-1006'))));
+        $this->deliver($message, fn (Request $request) => $request['type'] === 'text' && $request['text'] === 'Oi! Posso te mandar um vídeo de 1 minuto?');
     }
 
     public function test_approval_needs_an_active_channel(): void
     {
-        $this->template(['1' => 'lead_nome']);
         $this->channel($this->empresa)->update(['ativo' => false]);
 
         $this->assertRefused('no_channel', fn () => $this->outreach()->approve($this->draft($this->lead('+55 47 99280-1006'))));
@@ -201,8 +184,8 @@ class OutreachServiceTest extends TestCase
 
     public function test_send_reuses_the_contact_conversation_and_its_channel(): void
     {
-        $original = $this->channel($this->empresa, 'whatsapp:+5547900000001');
-        $default = $this->channel($this->empresa, 'whatsapp:+5547900000002');
+        $original = $this->channel($this->empresa, '+5547900000001');
+        $default = $this->channel($this->empresa, '+5547900000002');
         $conversation = Conversation::create([
             'empresa_id' => $this->empresa->id, 'telefone' => '554792801006', 'status' => 'active',
             'whatsapp_channel_id' => $original->id, 'last_inbound_at' => now()->subHour(),
@@ -223,7 +206,6 @@ class OutreachServiceTest extends TestCase
     public function test_lead_who_opts_out_after_approval_is_not_messaged(): void
     {
         $this->channel($this->empresa);
-        $this->template(['1' => 'lead_nome']);
         $lead = $this->lead('+55 47 99280-1006');
         $draft = $this->outreach()->approve($this->draft($lead));
 
@@ -238,7 +220,6 @@ class OutreachServiceTest extends TestCase
     public function test_skipped_draft_is_not_sent(): void
     {
         $this->channel($this->empresa);
-        $this->template(['1' => 'lead_nome']);
         $draft = $this->outreach()->approve($this->draft($this->lead('+55 47 99280-1006')));
 
         $this->outreach()->skip($draft);
@@ -288,7 +269,6 @@ class OutreachServiceTest extends TestCase
     public function test_lead_without_probable_whatsapp_is_not_sent_through_the_api(): void
     {
         $this->channel($this->empresa);
-        $this->template(['1' => 'lead_nome']);
         $lead = $this->lead('(47) 3322-1100');
         $lead->update(['enrichment_status' => 'done', 'contact_confidence' => 20]);
 
@@ -302,7 +282,6 @@ class OutreachServiceTest extends TestCase
         $this->ai('Oi! Vocês ainda marcam horário só pelo WhatsApp?');
         $this->empresa->update(['prospeccao_envio_automatico' => true]);
         $this->channel($this->empresa);
-        $this->template(['1' => 'lead_nome']);
         $draft = $this->outreach()->request($this->lead('+55 47 99280-1006'));
 
         (new GenerateOutreachDraftJob($draft->id))->handle($this->outreach());
@@ -311,17 +290,15 @@ class OutreachServiceTest extends TestCase
         Queue::assertPushed(SendOutreachDraftJob::class);
     }
 
-    private function deliver(Message $message, callable $expectedParams): void
+    private function deliver(Message $message, callable $expectedRequest): void
     {
-        $whatsApp = Mockery::mock(WhatsAppService::class)->makePartial()->shouldAllowMockingProtectedMethods();
-        $whatsApp->shouldReceive('createMessage')
-            ->once()
-            ->with('whatsapp:+5547992801006', Mockery::on($expectedParams))
-            ->andReturn(['sid' => 'SM1', 'status' => 'queued']);
+        $this->fakeWuapi();
 
-        (new SendWhatsAppMessageJob($message))->handle($whatsApp);
+        (new SendWhatsAppMessageJob($message))->handle(app(WhatsAppService::class));
 
-        $this->assertSame('sent', $message->fresh()->status);
+        Http::assertSent(fn (Request $request) => $request->url() === 'https://api.wuapi.dev/v1/messages' && $expectedRequest($request));
+        // Queued by wuapi: "sent" comes with the webhook.
+        $this->assertSame(['sending', 'wmsg_1'], [$message->fresh()->status, $message->fresh()->twilio_message_sid]);
     }
 
     private function assertRefused(string $reason, callable $action): void
@@ -385,9 +362,12 @@ class OutreachServiceTest extends TestCase
         ]);
     }
 
-    private function channel(Empresa $empresa, string $numero = 'whatsapp:+5547900000001'): WhatsAppChannel
+    private function channel(Empresa $empresa, string $numero = '+5547900000001', ?string $accountId = null): WhatsAppChannel
     {
-        return WhatsAppChannel::create(['empresa_id' => $empresa->id, 'nome' => 'Vendas', 'numero' => $numero, 'is_default' => true, 'ativo' => true]);
+        return WhatsAppChannel::create([
+            'empresa_id' => $empresa->id, 'wuapi_account_id' => $accountId ?? 'acc_' . uniqid(), 'nome' => 'Vendas',
+            'numero' => $numero, 'is_default' => true, 'ativo' => true,
+        ]);
     }
 
     private function empresa(): Empresa

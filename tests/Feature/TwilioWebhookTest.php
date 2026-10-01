@@ -12,14 +12,14 @@ use App\Models\OutreachAttempt;
 use App\Models\User;
 use App\Models\WhatsAppChannel;
 use App\Services\AIService;
-use App\Services\WhatsAppService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Mockery;
-use Mockery\MockInterface;
 use Tests\TestCase;
 use Twilio\Security\RequestValidator;
 
@@ -29,8 +29,6 @@ class TwilioWebhookTest extends TestCase
 
     private const TOKEN = 'test-auth-token';
 
-    private MockInterface $whatsApp;
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -38,10 +36,8 @@ class TwilioWebhookTest extends TestCase
         config(['twilio.token' => self::TOKEN, 'twilio.webhook_validate' => true]);
         // The inbound processing (opt-out, bot) runs; the bot's reply is only recorded.
         Queue::fake([AutoRespondJob::class]);
-
-        $this->whatsApp = Mockery::mock(WhatsAppService::class)->makePartial()->shouldAllowMockingProtectedMethods();
-        $this->whatsApp->shouldReceive('createMessage')->andReturn(['sid' => 'SMconfirm', 'status' => 'queued'])->byDefault();
-        $this->app->instance(WhatsAppService::class, $this->whatsApp);
+        // Replies leave through wuapi.
+        $this->fakeWuapi();
     }
 
     public function test_rejects_request_without_signature(): void
@@ -153,17 +149,16 @@ class TwilioWebhookTest extends TestCase
         $empresa->update(['bot_ativo' => true]);
         $this->channel($empresa, 'whatsapp:+5547900000001');
         Lead::create(['empresa_id' => $empresa->id, 'nome' => 'Studio Bella', 'telefone' => '+55 47 99280-1006']);
-        $this->whatsApp->shouldReceive('createMessage')
-            ->once()
-            ->with('whatsapp:+5547992801006', Mockery::on(fn (array $params) => $params['body'] === __('messages.opt_out_confirmation')))
-            ->andReturn(['sid' => 'SMconfirm', 'status' => 'queued']);
 
         $this->signedPost($this->inbound('whatsapp:+5547900000001', from: 'whatsapp:+5547992801006', body: 'PARE!'))->assertNoContent();
         $this->signedPost($this->inbound('whatsapp:+5547900000001', from: 'whatsapp:+5547992801006', body: 'Sair'))->assertNoContent();
 
         $confirmation = Message::where('sender', 'user')->sole();
-        $this->assertSame('sent', $confirmation->status);
-        $this->assertSame('SMconfirm', $confirmation->twilio_message_sid);
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request) => $request['to'] === '+5547992801006'
+            && $request['text'] === __('messages.opt_out_confirmation')
+            && $request->hasHeader('Idempotency-Key', "msg-{$confirmation->id}"));
+        $this->assertSame(['sending', 'wmsg_1'], [$confirmation->status, $confirmation->twilio_message_sid]);
         Queue::assertNotPushed(AutoRespondJob::class);
     }
 
@@ -216,9 +211,9 @@ class TwilioWebhookTest extends TestCase
         $ai = Mockery::mock(AIService::class);
         $ai->shouldNotReceive('classificarRespostaProspeccao');
         $this->app->instance(AIService::class, $ai);
-        $this->whatsApp->shouldNotReceive('createMessage');
 
         $this->signedPost($this->inbound('whatsapp:+5547900000001', body: 'Por favor me tira da lista de vocês'))->assertNoContent();
+        Http::assertNothingSent();
 
         $message = Message::sole();
         Queue::assertPushed(ProcessInboundMessageJob::class, fn ($job) => $job->messageId === $message->id);
@@ -267,9 +262,10 @@ class TwilioWebhookTest extends TestCase
     private function channel(Empresa $empresa, string $numero): WhatsAppChannel
     {
         return WhatsAppChannel::create([
-            'empresa_id' => $empresa->id,
-            'nome'       => 'Vendas',
-            'numero'     => $numero,
+            'empresa_id'       => $empresa->id,
+            'wuapi_account_id' => 'acc_' . uniqid(),
+            'nome'             => 'Vendas',
+            'numero'           => $numero,
             'is_default' => true,
             'ativo'      => true,
         ]);

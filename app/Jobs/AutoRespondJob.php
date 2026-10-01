@@ -53,17 +53,17 @@ class AutoRespondJob implements ShouldQueue
             $this->conversation->telefone,
             $aiResponse,
             $this->conversation->empresa_id,
-            $channel
+            $channel,
+            $message,
         );
 
         if ($result['success'] ?? false) {
             $this->conversation->lead?->markApproached();
-        }
 
-        $message->update([
-            'status'             => $result['success'] ? 'sent' : 'failed',
-            'twilio_message_sid' => $result['data']['sid'] ?? null,
-            'error_code'         => $result['code'] ?? null,
-        ]);
+            $message->update(['twilio_message_sid' => $result['data']['sid'] ?: null]);
+            $message->advanceStatus(WhatsAppService::localStatus($result['data']['status']));
+        } else {
+            $message->advanceStatus('failed', $result['code'] ?? null);
+        }
     }
 }

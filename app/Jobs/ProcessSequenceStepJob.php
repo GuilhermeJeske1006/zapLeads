@@ -52,7 +52,7 @@ class ProcessSequenceStepJob implements ShouldQueue
             $step->mensagem
         );
 
-        // Outside the 24h session only an approved template goes; without one the step is skipped.
+        // A step that can't be delivered (no linked channel, unreadable phone) is skipped.
         $outcome = $messenger->send($lead, $text, $step->tipo === 'image' && $step->imagem ? asset('storage/' . $step->imagem) : null);
 
         if ($outcome === LeadMessenger::OPTED_OUT) {

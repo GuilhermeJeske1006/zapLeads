@@ -12,9 +12,9 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Automatic messages to leads outside prospecting: the follow-up a day after a catalog visit and
- * the steps of "lead_capture" sequences. WhatsApp takes free text only within 24h of the contact's
- * last message; outside it the first approved template the text fills goes instead. With neither,
- * nothing is sent (Twilio would refuse it with 63016). What is sent shows in the chat.
+ * the steps of "lead_capture" sequences. A number linked as a device (wuapi) sends free text
+ * anytime. Only a legacy official-API number limits it to 24h after the contact's last message,
+ * with the first approved template the text fills outside it, or nothing. What is sent shows in the chat.
  */
 class LeadMessenger
 {
@@ -48,7 +48,7 @@ class LeadMessenger
         }
 
         $template = null;
-        if (!$conversation?->isSessionOpen()) {
+        if ($channel->hasSessionWindow() && !$conversation?->isSessionOpen()) {
             $template = WhatsAppTemplate::firstFilled($lead->empresa->whatsappTemplates()->usable()->orderBy('id')->get(), $lead, $text);
 
             if ($template === null) {
@@ -92,11 +92,11 @@ class LeadMessenger
         return $template ? self::TEMPLATE : self::SENT;
     }
 
-    /** The number the contact already talks to, or the empresa's default; active channels of the empresa only. */
+    /** The number the contact already talks to, or the empresa's default; channels of the empresa that can send only. */
     private function channelFor(Lead $lead, ?Conversation $conversation): ?WhatsAppChannel
     {
         $current = $conversation?->whatsappChannel;
-        if ($current && $current->ativo && (int) $current->empresa_id === (int) $lead->empresa_id) {
+        if ($current && $current->canSend() && (int) $current->empresa_id === (int) $lead->empresa_id) {
             return $current;
         }
 

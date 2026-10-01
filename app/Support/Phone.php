@@ -52,6 +52,15 @@ class Phone
         return str_starts_with($raw, '+') && $digits !== '' ? '+' . $digits : null;
     }
 
+    /**
+     * A contact whose number WhatsApp hides ("lid:201843727138927"). It is an id, not a number:
+     * keep it as it came and never reduce it to digits.
+     */
+    public static function isLid(?string $raw): bool
+    {
+        return (bool) preg_match('/^lid:\d+$/i', trim((string) $raw));
+    }
+
     /** @return 'mobile'|'fixed'|'fixed_or_mobile'|'toll_free'|'voip'|'unknown' */
     public static function lineType(string $e164): string
     {

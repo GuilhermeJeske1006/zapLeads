@@ -72,6 +72,7 @@ class ChatPanel extends Component
 
         $channel = WhatsAppChannel::where('id', $channelId)
             ->where('empresa_id', $this->empresa->id)
+            ->sendable()
             ->first();
 
         if (!$channel) {
@@ -112,16 +113,16 @@ class ChatPanel extends Component
         $channel   = $this->activeConversation->whatsappChannel;
 
         $result = match ($message->type) {
-            'image' => $this->whatsApp->sendImageMessage($phone, $message->media_url, $message->message, $empresaId, $channel),
-            default => $this->whatsApp->sendTextMessage($phone, $message->message, $empresaId, $channel),
+            'image' => $this->whatsApp->sendImageMessage($phone, $message->media_url, $message->message, $empresaId, $channel, $message),
+            default => $this->whatsApp->sendTextMessage($phone, $message->message, $empresaId, $channel, $message),
         };
 
-        $status = $result['success'] ? 'sent' : 'failed';
-        $message->update([
-            'status'             => $status,
-            'twilio_message_sid' => $result['data']['sid'] ?? null,
-            'error_code'         => $result['code'] ?? null,
-        ]);
+        if ($result['success']) {
+            $message->update(['twilio_message_sid' => $result['data']['sid'] ?: null]);
+            $message->advanceStatus(WhatsAppService::localStatus($result['data']['status']));
+        } else {
+            $message->advanceStatus('failed', $result['code'] ?? null);
+        }
 
         if ($result['success']) {
             $e164 = $this->activeConversation->telefone_e164;
@@ -183,7 +184,7 @@ class ChatPanel extends Component
             : collect();
 
         $channels = WhatsAppChannel::where('empresa_id', $this->empresa->id)
-            ->where('ativo', true)
+            ->sendable()
             ->orderByDesc('is_default')
             ->orderBy('nome')
             ->get();

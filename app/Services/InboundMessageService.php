@@ -94,17 +94,23 @@ class InboundMessageService
     {
         $text = __('messages.opt_out_confirmation', [], $empresa->locale ?: 'pt_BR');
 
-        $result = $this->whatsApp->sendTextMessage($conversation->telefone_e164, $text, $empresa->id, $conversation->whatsappChannel);
-
-        Message::create([
-            'conversation_id'    => $conversation->id,
-            'sender'             => 'user',
-            'message'            => $text,
-            'type'               => 'text',
-            'status'             => $result['success'] ? 'sent' : 'failed',
-            'twilio_message_sid' => $result['data']['sid'] ?? null,
-            'error_code'         => $result['code'] ?? null,
+        // Created first: its id makes the send idempotent and lets the status webhooks find it.
+        $message = Message::create([
+            'conversation_id' => $conversation->id,
+            'sender'          => 'user',
+            'message'         => $text,
+            'type'            => 'text',
+            'status'          => 'sending',
         ]);
+
+        $result = $this->whatsApp->sendTextMessage($conversation->telefone_e164 ?? $conversation->telefone, $text, $empresa->id, $conversation->whatsappChannel, $message);
+
+        if ($result['success']) {
+            $message->update(['twilio_message_sid' => $result['data']['sid'] ?: null]);
+            $message->advanceStatus(WhatsAppService::localStatus($result['data']['status']));
+        } else {
+            $message->advanceStatus('failed', $result['code'] ?? null);
+        }
     }
 
     /** The bot's hours are in the empresa's timezone. */
