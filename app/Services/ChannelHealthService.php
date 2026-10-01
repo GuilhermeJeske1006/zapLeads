@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\OutreachAttempt;
 use App\Models\WhatsAppChannel;
 use App\Notifications\ProspectingPaused;
+use App\Support\Phone;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -118,7 +119,7 @@ class ChannelHealthService
         $channel->update(['prospeccao_pausada_em' => null, 'pausa_motivo' => null, 'prospeccao_retomada_em' => now()]);
     }
 
-    /** @return array<string, array>|null senders by number ("whatsapp:+55..."), null when Twilio couldn't be read */
+    /** @return array<string, array>|null senders by plain number ("+55..."), null when Twilio couldn't be read */
     protected function fetchSenders(): ?array
     {
         $sid = (string) config('twilio.sid');
@@ -146,7 +147,7 @@ class ChannelHealthService
 
             foreach ($response->json($response->json('meta.key') ?: 'senders') ?? [] as $sender) {
                 if (is_array($sender) && !empty($sender['sender_id'])) {
-                    $senders[$sender['sender_id']] = $sender;
+                    $senders[Phone::withoutPrefix($sender['sender_id'])] = $sender;
                 }
             }
 

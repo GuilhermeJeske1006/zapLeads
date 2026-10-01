@@ -37,7 +37,7 @@ class SendWhatsAppMessageJobTest extends TestCase
 
         $this->job()->handle(app(WhatsAppService::class));
 
-        $this->assertSame(['sending', 'wmsg_1', null], [$this->message->fresh()->status, $this->message->fresh()->twilio_message_sid, $this->message->fresh()->error_code]);
+        $this->assertSame(['sending', 'wmsg_1', null], [$this->message->fresh()->status, $this->message->fresh()->provider_message_id, $this->message->fresh()->error_code]);
         $this->assertSame('abordado', Lead::sole()->status);
     }
 

@@ -27,7 +27,7 @@ class DailyLimitTest extends TestCase
 
         $empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Agenda Fácil', 'timezone' => self::TZ]);
         $this->channel = WhatsAppChannel::create([
-            'empresa_id' => $empresa->id, 'nome' => 'Vendas', 'numero' => 'whatsapp:+5547900000001',
+            'empresa_id' => $empresa->id, 'nome' => 'Vendas', 'numero' => '+5547900000001',
             'is_default' => true, 'ativo' => true, 'limite_diario_prospeccao' => 30,
         ]);
         $this->lead = Lead::create(['empresa_id' => $empresa->id, 'nome' => 'Studio Bella', 'telefone' => '+55 47 99280-1006']);

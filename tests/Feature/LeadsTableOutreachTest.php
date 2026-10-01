@@ -41,8 +41,8 @@ class LeadsTableOutreachTest extends TestCase
 
     public function test_with_several_channels_the_user_picks_one(): void
     {
-        $this->channel('whatsapp:+5547900000001', isDefault: true);
-        $other = $this->channel('whatsapp:+5547900000002');
+        $this->channel('+5547900000001', isDefault: true);
+        $other = $this->channel('+5547900000002');
 
         Livewire::test(LeadsTable::class, ['empresa' => $this->empresa])
             ->call('gerarAbordagem', $this->lead->id)

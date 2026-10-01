@@ -88,7 +88,7 @@ class WebhookController extends Controller
             'message'            => $text,
             'type'               => 'text',
             'status'             => 'delivered',
-            'twilio_message_sid' => $messageSid,
+            'provider_message_id' => $messageSid,
         ]);
 
         // last_inbound_at opens the 24h window for free-text replies.
@@ -117,7 +117,8 @@ class WebhookController extends Controller
             return null;
         }
 
-        $channels = WhatsAppChannel::where('numero', $toNumber)->with('empresa')->get();
+        // Channels keep the number plain; Twilio sends "whatsapp:+55...".
+        $channels = WhatsAppChannel::where('numero', Phone::withoutPrefix($toNumber))->with('empresa')->get();
 
         if ($channels->pluck('empresa_id')->unique()->count() <= 1) {
             return $channels->first();
@@ -142,7 +143,7 @@ class WebhookController extends Controller
 
         $finalStatus = $normalized === 'undelivered' ? 'failed' : $normalized;
 
-        $message = Message::where('twilio_message_sid', $messageSid)->first();
+        $message = Message::where('provider_message_id', $messageSid)->first();
         if (!$message) return;
 
         // E.g. 63016: free text outside the 24h session, which needs a template.

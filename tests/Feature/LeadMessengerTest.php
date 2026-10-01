@@ -67,7 +67,7 @@ class LeadMessengerTest extends TestCase
 
     public function test_a_conversation_on_a_legacy_twilio_number_moves_to_the_linked_channel(): void
     {
-        $legacy = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'provider' => 'twilio', 'nome' => 'Antigo', 'numero' => 'whatsapp:+5547900000009', 'ativo' => true]);
+        $legacy = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'provider' => 'twilio', 'nome' => 'Antigo', 'numero' => '+5547900000009', 'ativo' => true]);
         $this->conversation(lastInbound: now()->subDays(3))->update(['whatsapp_channel_id' => $legacy->id]);
 
         $this->assertSame(LeadMessenger::SENT, $this->messenger()->send($this->lead, 'Oi!'));

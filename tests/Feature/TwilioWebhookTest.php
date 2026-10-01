@@ -42,7 +42,7 @@ class TwilioWebhookTest extends TestCase
 
     public function test_rejects_request_without_signature(): void
     {
-        $this->channel($this->empresa(), 'whatsapp:+5547900000001');
+        $this->channel($this->empresa(), '+5547900000001');
 
         $this->post(route('webhook.twilio'), $this->inbound('whatsapp:+5547900000001'))
             ->assertForbidden();
@@ -52,7 +52,7 @@ class TwilioWebhookTest extends TestCase
 
     public function test_rejects_request_with_invalid_signature(): void
     {
-        $this->channel($this->empresa(), 'whatsapp:+5547900000001');
+        $this->channel($this->empresa(), '+5547900000001');
 
         $this->post(route('webhook.twilio'), $this->inbound('whatsapp:+5547900000001'), ['X-Twilio-Signature' => 'forged'])
             ->assertForbidden();
@@ -62,9 +62,9 @@ class TwilioWebhookTest extends TestCase
 
     public function test_signed_message_goes_to_empresa_that_owns_the_number(): void
     {
-        $this->channel($this->empresa(), 'whatsapp:+5547900000001');
+        $this->channel($this->empresa(), '+5547900000001');
         $empresa = $this->empresa();
-        $channel = $this->channel($empresa, 'whatsapp:+5547900000002');
+        $channel = $this->channel($empresa, '+5547900000002');
 
         $this->signedPost($this->inbound('whatsapp:+5547900000002'))->assertNoContent();
 
@@ -76,7 +76,7 @@ class TwilioWebhookTest extends TestCase
 
     public function test_message_to_number_without_channel_is_dropped(): void
     {
-        $this->channel($this->empresa(), 'whatsapp:+5547900000001');
+        $this->channel($this->empresa(), '+5547900000001');
 
         $this->signedPost($this->inbound('whatsapp:+5547900000099'))->assertNoContent();
 
@@ -88,8 +88,8 @@ class TwilioWebhookTest extends TestCase
     {
         $empresaA = $this->empresa();
         $empresaB = $this->empresa();
-        $this->channel($empresaA, 'whatsapp:+14155238886');
-        $this->channel($empresaB, 'whatsapp:+14155238886');
+        $this->channel($empresaA, '+14155238886');
+        $this->channel($empresaB, '+14155238886');
         Conversation::create([
             'empresa_id'      => $empresaB->id,
             'telefone'        => '5547911112222',
@@ -105,8 +105,8 @@ class TwilioWebhookTest extends TestCase
 
     public function test_shared_number_without_prior_conversation_is_dropped(): void
     {
-        $this->channel($this->empresa(), 'whatsapp:+14155238886');
-        $this->channel($this->empresa(), 'whatsapp:+14155238886');
+        $this->channel($this->empresa(), '+14155238886');
+        $this->channel($this->empresa(), '+14155238886');
 
         $this->signedPost($this->inbound('whatsapp:+14155238886'))->assertNoContent();
 
@@ -116,7 +116,7 @@ class TwilioWebhookTest extends TestCase
     public function test_message_without_ninth_digit_joins_existing_conversation(): void
     {
         $empresa = $this->empresa();
-        $channel = $this->channel($empresa, 'whatsapp:+5547900000001');
+        $channel = $this->channel($empresa, '+5547900000001');
         $conversation = Conversation::create([
             'empresa_id'          => $empresa->id,
             'telefone'            => '+55 47 99280-1006',
@@ -133,7 +133,7 @@ class TwilioWebhookTest extends TestCase
     public function test_opt_out_matches_lead_saved_in_another_format(): void
     {
         $empresa = $this->empresa();
-        $this->channel($empresa, 'whatsapp:+5547900000001');
+        $this->channel($empresa, '+5547900000001');
         $lead = Lead::create(['empresa_id' => $empresa->id, 'nome' => 'Studio Bella', 'telefone' => '+55 47 99280-1006']);
 
         $this->signedPost($this->inbound('whatsapp:+5547900000001', from: 'whatsapp:+554792801006', body: 'Sair'))
@@ -147,7 +147,7 @@ class TwilioWebhookTest extends TestCase
     {
         $empresa = $this->empresa();
         $empresa->update(['bot_ativo' => true]);
-        $this->channel($empresa, 'whatsapp:+5547900000001');
+        $this->channel($empresa, '+5547900000001');
         Lead::create(['empresa_id' => $empresa->id, 'nome' => 'Studio Bella', 'telefone' => '+55 47 99280-1006']);
 
         $this->signedPost($this->inbound('whatsapp:+5547900000001', from: 'whatsapp:+5547992801006', body: 'PARE!'))->assertNoContent();
@@ -158,14 +158,14 @@ class TwilioWebhookTest extends TestCase
         Http::assertSent(fn (Request $request) => $request['to'] === '+5547992801006'
             && $request['text'] === __('messages.opt_out_confirmation')
             && $request->hasHeader('Idempotency-Key', "msg-{$confirmation->id}"));
-        $this->assertSame(['sending', 'wmsg_1'], [$confirmation->status, $confirmation->twilio_message_sid]);
+        $this->assertSame(['sending', 'wmsg_1'], [$confirmation->status, $confirmation->provider_message_id]);
         Queue::assertNotPushed(AutoRespondJob::class);
     }
 
     public function test_contact_without_lead_can_opt_out(): void
     {
         $empresa = $this->empresa();
-        $this->channel($empresa, 'whatsapp:+5547900000001');
+        $this->channel($empresa, '+5547900000001');
 
         $this->signedPost($this->inbound('whatsapp:+5547900000001', body: 'Não quero'))->assertNoContent();
 
@@ -175,7 +175,7 @@ class TwilioWebhookTest extends TestCase
     public function test_inbound_message_opens_the_session_and_credits_the_last_outreach(): void
     {
         $empresa = $this->empresa();
-        $this->channel($empresa, 'whatsapp:+5547900000001');
+        $this->channel($empresa, '+5547900000001');
         $lead = Lead::create(['empresa_id' => $empresa->id, 'nome' => 'Studio Bella', 'telefone' => '(47) 91111-2222']);
         $older = OutreachAttempt::create(['empresa_id' => $empresa->id, 'lead_id' => $lead->id, 'canal' => 'assisted', 'mensagem' => 'Oi!']);
         $latest = OutreachAttempt::create(['empresa_id' => $empresa->id, 'lead_id' => $lead->id, 'canal' => 'api', 'mensagem' => 'Oi de novo!']);
@@ -190,10 +190,10 @@ class TwilioWebhookTest extends TestCase
     public function test_delivery_error_is_stored_on_the_message(): void
     {
         $empresa = $this->empresa();
-        $this->channel($empresa, 'whatsapp:+5547900000001');
+        $this->channel($empresa, '+5547900000001');
         $conversation = Conversation::create(['empresa_id' => $empresa->id, 'telefone' => '5547911112222', 'status' => 'active']);
         $message = Message::create([
-            'conversation_id' => $conversation->id, 'sender' => 'user', 'message' => 'Oi!', 'status' => 'sent', 'twilio_message_sid' => 'SM123',
+            'conversation_id' => $conversation->id, 'sender' => 'user', 'message' => 'Oi!', 'status' => 'sent', 'provider_message_id' => 'SM123',
         ]);
 
         $this->signedPost(['MessageSid' => 'SM123', 'MessageStatus' => 'undelivered', 'ErrorCode' => '63016'])->assertNoContent();
@@ -207,7 +207,7 @@ class TwilioWebhookTest extends TestCase
     {
         Queue::fake();
         $empresa = $this->empresa();
-        $this->channel($empresa, 'whatsapp:+5547900000001');
+        $this->channel($empresa, '+5547900000001');
         $ai = Mockery::mock(AIService::class);
         $ai->shouldNotReceive('classificarRespostaProspeccao');
         $this->app->instance(AIService::class, $ai);
@@ -224,7 +224,7 @@ class TwilioWebhookTest extends TestCase
     {
         $empresa = $this->empresa();
         $empresa->update(['bot_ativo' => true, 'bot_horario_inicio' => '09:00:00', 'bot_horario_fim' => '18:00:00', 'timezone' => 'America/Sao_Paulo']);
-        $this->channel($empresa, 'whatsapp:+5547900000001');
+        $this->channel($empresa, '+5547900000001');
 
         $this->travelTo(CarbonImmutable::parse('2026-10-06 17:00', 'America/Sao_Paulo')); // 20:00 UTC
         $this->signedPost($this->inbound('whatsapp:+5547900000001'))->assertNoContent();

@@ -147,7 +147,7 @@ class OutreachServiceTest extends TestCase
 
     public function test_a_legacy_twilio_number_is_not_used_for_prospecting(): void
     {
-        $legacy = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'provider' => 'twilio', 'nome' => 'Antigo', 'numero' => 'whatsapp:+5547900000009', 'is_default' => true, 'ativo' => true]);
+        $legacy = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'provider' => 'twilio', 'nome' => 'Antigo', 'numero' => '+5547900000009', 'is_default' => true, 'ativo' => true]);
         Conversation::create([
             'empresa_id' => $this->empresa->id, 'telefone' => '+5547992801006', 'status' => 'active', 'whatsapp_channel_id' => $legacy->id,
         ]);
@@ -298,7 +298,7 @@ class OutreachServiceTest extends TestCase
 
         Http::assertSent(fn (Request $request) => $request->url() === 'https://api.wuapi.dev/v1/messages' && $expectedRequest($request));
         // Queued by wuapi: "sent" comes with the webhook.
-        $this->assertSame(['sending', 'wmsg_1'], [$message->fresh()->status, $message->fresh()->twilio_message_sid]);
+        $this->assertSame(['sending', 'wmsg_1'], [$message->fresh()->status, $message->fresh()->provider_message_id]);
     }
 
     private function assertRefused(string $reason, callable $action): void

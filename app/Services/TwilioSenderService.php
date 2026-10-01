@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\WhatsAppChannel;
 use App\Models\WhatsAppSenderRegistration;
+use App\Support\Phone;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Twilio\Rest\Client;
@@ -141,8 +142,9 @@ class TwilioSenderService
 
         $channel = WhatsAppChannel::create([
             'empresa_id' => $reg->empresa_id,
+            'provider'   => WhatsAppChannel::PROVIDER_TWILIO,
             'nome'       => $nome,
-            'numero'     => $reg->numero,
+            'numero'     => Phone::withoutPrefix($reg->numero),
             'is_default' => false,
             'ativo'      => true,
         ]);

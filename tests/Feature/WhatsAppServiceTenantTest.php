@@ -29,7 +29,7 @@ class WhatsAppServiceTenantTest extends TestCase
         $result = $this->service()->sendTextMessage('5547911112222', 'Oi', $empresaB->id, $channelB);
 
         $this->assertTrue($result['success']);
-        $this->assertSame('wmsg_1', $result['data']['sid']);
+        $this->assertSame('wmsg_1', $result['data']['id']);
         Http::assertSentCount(1);
         $this->assertDatabaseHas('message_logs', ['empresa_id' => $empresaB->id, 'status' => 'success']);
     }
@@ -103,7 +103,7 @@ class WhatsAppServiceTenantTest extends TestCase
         $empresa = $this->empresa();
         $legacy = WhatsAppChannel::create([
             'empresa_id' => $empresa->id, 'provider' => 'twilio', 'nome' => 'Antigo',
-            'numero' => 'whatsapp:+5547900000001', 'is_default' => true, 'ativo' => true,
+            'numero' => '+5547900000001', 'is_default' => true, 'ativo' => true,
         ]);
         $this->channel($empresa, 'acc_new', isDefault: false);
 
@@ -119,7 +119,7 @@ class WhatsAppServiceTenantTest extends TestCase
         $empresa = $this->empresa();
         $legacy = WhatsAppChannel::create([
             'empresa_id' => $empresa->id, 'provider' => 'twilio', 'nome' => 'Antigo',
-            'numero' => 'whatsapp:+5547900000001', 'is_default' => true, 'ativo' => true,
+            'numero' => '+5547900000001', 'is_default' => true, 'ativo' => true,
         ]);
 
         $result = $this->service()->sendTextMessage('5547911112222', 'Oi', $empresa->id, $legacy);

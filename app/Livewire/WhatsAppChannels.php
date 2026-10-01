@@ -6,6 +6,7 @@ use App\Models\Empresa;
 use App\Models\WhatsAppChannel;
 use App\Services\ChannelHealthService;
 use App\Services\WhatsAppService;
+use App\Support\Phone;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -62,10 +63,12 @@ class WhatsAppChannels extends Component
                 $empresa->whatsappChannels()->update(['is_default' => false]);
             }
 
+            // This form registers Twilio numbers (sandbox, BYOP): legacy until the wuapi connect flow.
             $data = [
                 'empresa_id' => $this->empresaId,
+                'provider'   => WhatsAppChannel::PROVIDER_TWILIO,
                 'nome'       => $this->nome,
-                'numero'     => $this->numero,
+                'numero'     => Phone::withoutPrefix($this->numero),
                 'is_default' => $this->isDefault,
                 'ativo'      => $this->ativo,
                 'limite_diario_prospeccao' => $this->limiteDiario,
@@ -100,7 +103,7 @@ class WhatsAppChannels extends Component
 
         $this->editingId = $id;
         $this->nome      = $channel->nome;
-        $this->numero    = $channel->numero;
+        $this->numero    = $channel->numero ? 'whatsapp:' . $channel->numero : '';
         $this->isDefault = $channel->is_default;
         $this->ativo     = $channel->ativo;
         $this->limiteDiario = $channel->limite_diario_prospeccao;

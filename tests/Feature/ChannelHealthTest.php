@@ -31,7 +31,8 @@ class ChannelHealthTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const NUMBER = 'whatsapp:+5547900000001';
+    private const NUMBER = '+5547900000001';
+    private const TWILIO_ADDRESS = 'whatsapp:+5547900000001'; // how Twilio names the number
 
     private Empresa $empresa;
     private WhatsAppChannel $channel;
@@ -49,7 +50,7 @@ class ChannelHealthTest extends TestCase
 
     public function test_twilio_sync_reads_quality_and_pauses_when_it_drops_to_low(): void
     {
-        $sandbox = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'nome' => 'Sandbox', 'numero' => 'whatsapp:+14155238886', 'ativo' => true]);
+        $sandbox = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'nome' => 'Sandbox', 'numero' => '+14155238886', 'ativo' => true]);
         $this->fakeSenders('HIGH', '1K Customers/24hr');
         $health = app(ChannelHealthService::class);
 
@@ -87,7 +88,7 @@ class ChannelHealthTest extends TestCase
     public function test_credentials_only_follow_pages_on_twilios_own_host(): void
     {
         Http::fake(['*' => Http::response([
-            'senders' => [['sender_id' => self::NUMBER, 'status' => 'ONLINE', 'properties' => ['quality_rating' => 'HIGH']]],
+            'senders' => [['sender_id' => self::TWILIO_ADDRESS, 'status' => 'ONLINE', 'properties' => ['quality_rating' => 'HIGH']]],
             'meta'    => ['key' => 'senders', 'next_page_url' => 'https://attacker.example/v2/Channels/Senders?Page=1'],
         ])]);
 
@@ -134,7 +135,7 @@ class ChannelHealthTest extends TestCase
         $leads[0]->update(['opted_out_at' => now()]);
 
         $this->post(route('webhook.twilio'), [
-            'From' => 'whatsapp:' . $leads[1]->telefone_e164, 'To' => self::NUMBER, 'Body' => 'SAIR', 'MessageSid' => 'SM' . str_repeat('1', 32),
+            'From' => 'whatsapp:' . $leads[1]->telefone_e164, 'To' => self::TWILIO_ADDRESS, 'Body' => 'SAIR', 'MessageSid' => 'SM' . str_repeat('1', 32),
         ])->assertNoContent();
         Queue::pushed(ProcessInboundMessageJob::class)->sole()->handle(app(InboundMessageService::class));
 
@@ -171,7 +172,7 @@ class ChannelHealthTest extends TestCase
         $health = app(ChannelHealthService::class);
         $health->pause($this->channel, 'opt_out_rate');
         $other = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Outra']);
-        $foreign = WhatsAppChannel::create(['empresa_id' => $other->id, 'nome' => 'X', 'numero' => 'whatsapp:+5547900000009', 'ativo' => true]);
+        $foreign = WhatsAppChannel::create(['empresa_id' => $other->id, 'nome' => 'X', 'numero' => '+5547900000009', 'ativo' => true]);
         $health->pause($foreign, 'quality_low');
 
         $this->actingAs($this->empresa->user);
@@ -237,7 +238,7 @@ class ChannelHealthTest extends TestCase
     private function fakeSenders(string $quality, ?string $limit = null, string $status = 'ONLINE'): void
     {
         $registered = isset($this->sender);
-        $this->sender = ['sid' => 'XE1', 'sender_id' => self::NUMBER, 'status' => $status, 'properties' => array_filter(['quality_rating' => $quality, 'messaging_limit' => $limit])];
+        $this->sender = ['sid' => 'XE1', 'sender_id' => self::TWILIO_ADDRESS, 'status' => $status, 'properties' => array_filter(['quality_rating' => $quality, 'messaging_limit' => $limit])];
 
         if (!$registered) {
             Http::fake(['messaging.twilio.com/*' => fn () => Http::response([

@@ -136,10 +136,16 @@ class Phone
         return self::util()->getNumberType($withNine) === PhoneNumberType::MOBILE ? $withNine : null;
     }
 
+    /** Twilio addressed numbers as "whatsapp:+55..."; everything here keeps them plain. */
+    public static function withoutPrefix(?string $raw): string
+    {
+        return preg_replace('/^whatsapp:/i', '', trim((string) $raw));
+    }
+
     /** @return array{string, string} the trimmed input without "whatsapp:", and its digits */
     private static function clean(?string $raw): array
     {
-        $raw = preg_replace('/^whatsapp:/i', '', trim((string) $raw));
+        $raw = self::withoutPrefix($raw);
 
         return [$raw, preg_replace('/\D/', '', $raw)];
     }

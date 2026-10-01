@@ -31,7 +31,7 @@ class ProspectingPaused extends Notification implements ShouldQueue
             ->subject(__('messages.channel_paused_mail_subject', ['canal' => $canal]))
             ->greeting(__('messages.mail_greeting', ['nome' => $notifiable->name]))
             ->line(__('messages.channel_paused_banner', [
-                'canal'  => "{$canal} (" . str_replace('whatsapp:', '', $this->channel->numero) . ')',
+                'canal'  => $this->channel->numero ? "{$canal} ({$this->channel->numero})" : $canal,
                 'motivo' => __('messages.channel_pause_reason_' . $this->channel->pausa_motivo),
             ]))
             ->line(__('messages.channel_paused_mail_effect'))

@@ -118,7 +118,7 @@ class ChatPanel extends Component
         };
 
         if ($result['success']) {
-            $message->update(['twilio_message_sid' => $result['data']['sid'] ?: null]);
+            $message->update(['provider_message_id' => $result['data']['id'] ?: null]);
             $message->advanceStatus(WhatsAppService::localStatus($result['data']['status']));
         } else {
             $message->advanceStatus('failed', $result['code'] ?? null);

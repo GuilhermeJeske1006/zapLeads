@@ -44,7 +44,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
         }
 
         if ($result['success']) {
-            $this->message->update(['twilio_message_sid' => $result['data']['sid'] ?: null]);
+            $this->message->update(['provider_message_id' => $result['data']['id'] ?: null]);
             $this->message->advanceStatus(WhatsAppService::localStatus($result['data']['status']));
 
             $lead = $conversation->lead_id

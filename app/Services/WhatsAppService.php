@@ -145,7 +145,7 @@ class WhatsAppService
      * so retries never send twice and status webhooks find the row.
      *
      * @param Closure(string, string, array<string, string>, ?string): array $send
-     * @return array{success: true, data: array{sid: string, status: string}}|array{success: false, error: string, code?: ?string, retry_after?: ?int}
+     * @return array{success: true, data: array{id: string, status: string}}|array{success: false, error: string, code?: ?string, retry_after?: ?int}
      */
     private function deliver(string $phone, ?int $empresaId, ?WhatsAppChannel $channel, ?Message $outbound, string $tipo, string $logText, Closure $send): array
     {
@@ -187,7 +187,7 @@ class WhatsAppService
             ]);
 
             $sent = $send($channel->wuapi_account_id, $to, $metadata, $idempotencyKey);
-            $result = ['sid' => (string) ($sent['id'] ?? ''), 'status' => (string) ($sent['status'] ?? 'queued')];
+            $result = ['id' => (string) ($sent['id'] ?? ''), 'status' => (string) ($sent['status'] ?? 'queued')];
 
             $this->log($empresaId, $to, $logText, $tipo, 'outbound', 'success', $result);
 
