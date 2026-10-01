@@ -98,39 +98,6 @@ class WhatsAppService
         ];
     }
 
-    public function registerWebhook(string $numero): array
-    {
-        $phone = preg_replace('/^whatsapp:/i', '', trim($numero));
-        if (!str_starts_with($phone, '+')) {
-            $phone = '+' . ltrim($phone, '+');
-        }
-
-        $webhookUrl = route('webhook.twilio');
-
-        try {
-            $numbers = $this->client()->incomingPhoneNumbers->read(['phoneNumber' => $phone]);
-
-            if (empty($numbers)) {
-                Log::warning('registerWebhook: number not found in Twilio account', ['numero' => $phone]);
-                return ['success' => false, 'error' => "Número {$phone} não encontrado na conta Twilio."];
-            }
-
-            $sid = $numbers[0]->sid;
-
-            $this->client()->incomingPhoneNumbers($sid)->update([
-                'smsUrl'    => $webhookUrl,
-                'smsMethod' => 'POST',
-            ]);
-
-            Log::info('registerWebhook: webhook configured', ['numero' => $phone, 'url' => $webhookUrl, 'sid' => $sid]);
-
-            return ['success' => true, 'webhook_url' => $webhookUrl];
-        } catch (\Throwable $e) {
-            Log::error('registerWebhook failed', ['numero' => $phone, 'error' => $e->getMessage()]);
-            return ['success' => false, 'error' => $e->getMessage()];
-        }
-    }
-
     /** Our message status for the provider's: a queued send is still "sending" until the webhook says sent. */
     public static function localStatus(?string $providerStatus): string
     {
@@ -208,7 +175,7 @@ class WhatsAppService
         return $this->provider ??= app(WhatsAppProvider::class);
     }
 
-    /** Legacy Twilio client, only for template sync and number webhooks until those go. */
+    /** Legacy Twilio client, only for template sync until templates go. */
     private function client(): Client
     {
         return $this->client ??= new Client(config('twilio.sid'), config('twilio.token'));

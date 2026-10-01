@@ -5,7 +5,6 @@ namespace App\Livewire;
 use App\Models\Empresa;
 use App\Models\WhatsAppChannel;
 use App\Services\ChannelHealthService;
-use App\Services\WhatsAppService;
 use App\Support\Phone;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
@@ -83,13 +82,7 @@ class WhatsAppChannels extends Component
             }
         });
 
-        $result = app(WhatsAppService::class)->registerWebhook($this->numero);
-
-        if ($result['success']) {
-            session()->flash('success', 'Canal salvo e webhook Twilio configurado em ' . $result['webhook_url']);
-        } else {
-            session()->flash('warning', 'Canal salvo, mas webhook Twilio não configurado: ' . $result['error']);
-        }
+        session()->flash('success', 'Canal salvo.');
 
         $this->mode = null;
         $this->resetForm();
