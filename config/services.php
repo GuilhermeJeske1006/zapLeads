@@ -64,4 +64,19 @@ return [
         'style' => env('MAPBOX_STYLE', 'mapbox/streets-v12'),
     ],
 
+    // WhatsApp: every number is a wuapi account linked as a device (QR code). https://wuapi.dev/docs
+    'wuapi' => [
+        'key'            => env('WUAPI_API_KEY'),
+        'base_url'       => env('WUAPI_BASE_URL', 'https://api.wuapi.dev'),
+        'webhook_secret' => env('WUAPI_WEBHOOK_SECRET'),
+        'proxy_country'  => env('WUAPI_PROXY_COUNTRY', 'BR'),   // where the number's proxy exits when the empresa has no country
+        'timeout'        => (int) env('WUAPI_TIMEOUT', 15),
+        // Anti-ban pacing set on each number once linked: cold outreach is what WhatsApp restricts.
+        'pacing' => [
+            'messages_per_minute'      => (int) env('WUAPI_MESSAGES_PER_MINUTE', 12),
+            'first_contact_per_minute' => (int) env('WUAPI_FIRST_CONTACT_PER_MINUTE', 5),
+            'typing'                   => (bool) env('WUAPI_TYPING', true),
+        ],
+    ],
+
 ];

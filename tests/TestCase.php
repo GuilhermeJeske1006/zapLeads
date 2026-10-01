@@ -7,6 +7,7 @@ use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Http;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -20,5 +21,25 @@ abstract class TestCase extends BaseTestCase
             apiKey: 'test-key',
             requestOptions: ['transporter' => new GuzzleClient(['handler' => HandlerStack::create(new MockHandler())]), 'maxRetries' => 0],
         ));
+
+        // Same for wuapi: never the .env key or secret. Fake its answers with fakeWuapi().
+        config([
+            'services.wuapi.key'            => 'wu_live_test',
+            'services.wuapi.base_url'       => 'https://api.wuapi.dev',
+            'services.wuapi.webhook_secret' => 'whsec_test',
+        ]);
+    }
+
+    /**
+     * wuapi accepts every send ("queued", 202). Stubs given here (url pattern => response) are
+     * matched first, e.g. a 429 or an account.
+     *
+     * @param array<string, mixed> $stubs
+     */
+    protected function fakeWuapi(array $stubs = []): void
+    {
+        Http::fake($stubs + [
+            'api.wuapi.dev/v1/messages' => Http::response(['object' => 'message', 'id' => 'wmsg_1', 'status' => 'queued'], 202),
+        ]);
     }
 }
