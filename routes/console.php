@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\ImportReceitaJob;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -10,3 +11,7 @@ Artisan::command('inspire', function () {
 
 // Channel link state (WuzAPI, in case a webhook was missed) and opt-out rate: pauses prospecting on numbers at risk.
 Schedule::command('whatsapp:check-channels')->hourly()->withoutOverlapping();
+
+// CNPJ open data: the Receita publishes around the 12th; on the 20th the month is out. Runs on the
+// "receita" queue (php artisan queue:work receita --queue=receita --timeout=14400).
+Schedule::job(new ImportReceitaJob)->monthlyOn(20, '03:00')->withoutOverlapping();
