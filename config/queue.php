@@ -45,6 +45,16 @@ return [
             'after_commit' => false,
         ],
 
+        // The monthly Receita import runs for hours: on its own connection so retry_after stays above it.
+        'receita' => [
+            'driver' => 'database',
+            'connection' => env('DB_QUEUE_CONNECTION'),
+            'table' => env('DB_QUEUE_TABLE', 'jobs'),
+            'queue' => 'receita',
+            'retry_after' => 6 * 3600,
+            'after_commit' => false,
+        ],
+
         'beanstalkd' => [
             'driver' => 'beanstalkd',
             'host' => env('BEANSTALKD_QUEUE_HOST', 'localhost'),

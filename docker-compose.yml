@@ -1,0 +1,21 @@
+# Local copy of the Federal Revenue CNPJ open data (connection "receita").
+#   docker compose up -d receita-db
+#   php artisan migrate --database=receita --path=database/migrations/receita
+services:
+  receita-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: receita
+      POSTGRES_USER: receita
+      POSTGRES_PASSWORD: receita
+    ports:
+      - "5433:5432"
+    volumes:
+      - receita_data:/var/lib/postgresql/data
+      - ./docker/receita/init:/docker-entrypoint-initdb.d:ro
+    # Indexes are built after each monthly load: more memory for them, fewer checkpoints during the load.
+    command: postgres -c maintenance_work_mem=512MB -c max_wal_size=4GB -c shared_buffers=256MB
+    restart: unless-stopped
+
+volumes:
+  receita_data:

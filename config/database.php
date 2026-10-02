@@ -99,6 +99,23 @@ return [
             'sslmode' => env('DB_SSLMODE', 'prefer'),
         ],
 
+        // Local copy of the Federal Revenue CNPJ open data, shared by every empresa (receita:import).
+        // Data lives in named schemas ("atual", "anterior", one per load): always query "atual.<table>".
+        'receita' => [
+            'driver' => 'pgsql',
+            'url' => env('RECEITA_DB_URL'),
+            'host' => env('RECEITA_DB_HOST', '127.0.0.1'),
+            'port' => env('RECEITA_DB_PORT', '5433'),
+            'database' => env('RECEITA_DB_DATABASE', 'receita'),
+            'username' => env('RECEITA_DB_USERNAME', 'receita'),
+            'password' => env('RECEITA_DB_PASSWORD', ''),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => env('RECEITA_DB_SSLMODE', 'prefer'),
+        ],
+
         'sqlsrv' => [
             'driver' => 'sqlsrv',
             'url' => env('DB_URL'),

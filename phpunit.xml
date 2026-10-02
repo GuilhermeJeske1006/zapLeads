@@ -32,5 +32,11 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- docker compose up -d receita-db; Receita tests are skipped when it doesn't answer -->
+        <env name="RECEITA_DB_HOST" value="127.0.0.1"/>
+        <env name="RECEITA_DB_PORT" value="5433"/>
+        <env name="RECEITA_DB_DATABASE" value="receita_test"/>
+        <env name="RECEITA_DB_USERNAME" value="receita"/>
+        <env name="RECEITA_DB_PASSWORD" value="receita"/>
     </php>
 </phpunit>

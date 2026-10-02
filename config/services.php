@@ -59,6 +59,17 @@ return [
         'providers' => explode(',', env('CNPJ_PROVIDERS', 'brasilapi,minhareceita')),
     ],
 
+    // Monthly CNPJ open data, imported into the "receita" connection by receita:import.
+    'receita' => [
+        // {mes} = AAAA-MM. Mirror: https://dados-abertos-rf-cnpj.casadosdados.com.br/arquivos/<date>/ (use --url).
+        'base_url'      => env('RECEITA_BASE_URL') ?: 'https://arquivos.receitafederal.gov.br/public.php/dav/files/YggdBLfdninEJX9/{mes}/',
+        'ufs'           => array_values(array_filter(array_map('trim', explode(',', strtoupper(env('RECEITA_UFS', 'SC')))))),
+        'partes'        => (int) env('RECEITA_PARTES', 10),           // Empresas0..9, Estabelecimentos0..9, Socios0..9
+        'download_path' => env('RECEITA_DOWNLOAD_PATH', storage_path('app/receita')),
+        'keep_zips'     => (bool) env('RECEITA_KEEP_ZIPS', false),    // ≈ 7 GB a month: deleted once read by default
+        'memory_limit'  => env('RECEITA_MEMORY_LIMIT', '1G'),         // the accepted cnpj_basico set lives in memory
+    ],
+
     'mapbox' => [
         'token' => env('MAPBOX_TOKEN'),
         'style' => env('MAPBOX_STYLE', 'mapbox/streets-v12'),
