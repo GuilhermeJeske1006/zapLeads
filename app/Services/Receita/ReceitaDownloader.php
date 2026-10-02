@@ -95,7 +95,7 @@ class ReceitaDownloader
             }
         }
 
-        throw new ReceitaDownloadException("Nenhuma base publicada em {$now->format('Y-m')} nem no mês anterior");
+        throw new ReceitaDownloadException("Nothing published for {$now->format('Y-m')} or the month before");
     }
 
     private function remoteSize(string $url): int
@@ -104,7 +104,7 @@ class ReceitaDownloader
             $response = Http::connectTimeout(30)->timeout(60)->retry(self::ATTEMPTS, 5000, fn ($e) => $e instanceof ConnectionException, throw: false)
                 ->head($url);
         } catch (ConnectionException $e) {
-            throw new ReceitaDownloadException("Sem resposta de {$url}: {$e->getMessage()}", previous: $e);
+            throw new ReceitaDownloadException("No answer from {$url}: {$e->getMessage()}", previous: $e);
         }
 
         if ($response->status() === 404) {
@@ -113,7 +113,7 @@ class ReceitaDownloader
 
         $size = (int) $response->header('Content-Length');
         if (!$response->successful() || $size <= 0) {
-            throw new ReceitaDownloadException("HEAD {$url}: HTTP {$response->status()}, Content-Length " . ($response->header('Content-Length') ?: 'ausente'));
+            throw new ReceitaDownloadException("HEAD {$url}: HTTP {$response->status()}, Content-Length " . ($response->header('Content-Length') ?: 'missing'));
         }
 
         return $size;
@@ -150,7 +150,7 @@ class ReceitaDownloader
             if ($written > $size) {
                 unlink($part);
             }
-            throw new ReceitaDownloadException(basename($url) . ": {$written} de {$size} bytes");
+            throw new ReceitaDownloadException(basename($url) . ": {$written} of {$size} bytes");
         }
     }
 

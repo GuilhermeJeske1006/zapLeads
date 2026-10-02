@@ -42,7 +42,7 @@ class ReceitaSchema
             razao_busca text NOT NULL DEFAULT \'\',
             natureza_juridica varchar(4),
             porte varchar(2),
-            capital_social numeric(18, 2)',
+            capital_social numeric',
         // No CPF: the registry masks it, and we have no use for it.
         'socios' => '
             cnpj_basico varchar(8) NOT NULL,
@@ -132,7 +132,7 @@ class ReceitaSchema
     public static function forMonth(string $mes): string
     {
         if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $mes)) {
-            throw new InvalidArgumentException("Mês inválido: {$mes} (use AAAA-MM)");
+            throw new InvalidArgumentException("Invalid month: {$mes} (use YYYY-MM)");
         }
 
         return 'receita_' . str_replace('-', '_', $mes);
@@ -142,7 +142,7 @@ class ReceitaSchema
     private static function quoted(string $schema): string
     {
         if (!preg_match('/^[a-z_][a-z0-9_]{0,62}$/', $schema)) {
-            throw new InvalidArgumentException("Nome de schema inválido: {$schema}");
+            throw new InvalidArgumentException("Invalid schema name: {$schema}");
         }
 
         return '"' . $schema . '"';

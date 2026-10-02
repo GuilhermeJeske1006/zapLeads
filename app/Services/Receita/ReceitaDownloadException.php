@@ -11,7 +11,7 @@ class ReceitaDownloadException extends RuntimeException
 
     public static function missing(string $url): self
     {
-        $e = new self("Arquivo não encontrado: {$url}");
+        $e = new self("Not found: {$url}");
         $e->missing = true;
 
         return $e;

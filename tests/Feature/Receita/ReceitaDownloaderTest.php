@@ -90,7 +90,7 @@ class ReceitaDownloaderTest extends TestCase
             $this->downloader()->fetch('2026-09', 'Municipios.zip');
             $this->fail('A short file was accepted');
         } catch (ReceitaDownloadException $e) {
-            $this->assertStringContainsString('8 de 10 bytes', $e->getMessage());
+            $this->assertStringContainsString('8 of 10 bytes', $e->getMessage());
         }
 
         $this->assertFileDoesNotExist("{$this->dir}/2026-09/Municipios.zip");
