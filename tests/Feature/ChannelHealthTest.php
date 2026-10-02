@@ -223,7 +223,7 @@ class ChannelHealthTest extends TestCase
             ->assertSuccessful();
 
         $this->assertSame(['disconnected', '+5547900000001'], [$this->channel->fresh()->status, $this->channel->fresh()->numero]);
-        Http::assertSent(fn ($request) => $request->url() === 'http://wuzapi.test/session/status' && $request->hasHeader('Authorization', 'test-token'));
+        Http::assertSent(fn ($request) => $request->url() === 'http://wuzapi.test/session/status' && $request->hasHeader('Token', 'test-token'));
     }
 
     public function test_an_instance_wuzapi_cannot_read_is_skipped(): void

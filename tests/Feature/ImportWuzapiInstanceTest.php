@@ -43,7 +43,7 @@ class ImportWuzapiInstanceTest extends TestCase
         ]);
         $this->assertGreaterThanOrEqual(32, strlen($channel->webhook_hmac_key));
         Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/session/hmac/config'
-            && $request->hasHeader('Authorization', 'token-9') && $request['hmac_key'] === $channel->webhook_hmac_key);
+            && $request->hasHeader('Token', 'token-9') && $request['hmac_key'] === $channel->webhook_hmac_key);
         Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/webhook');
     }
 

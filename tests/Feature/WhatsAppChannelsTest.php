@@ -44,7 +44,7 @@ class WhatsAppChannelsTest extends TestCase
         $this->assertGreaterThanOrEqual(32, strlen($channel->webhook_hmac_key));
         $this->assertSame(['wuzapi', 'u1', 'qr_ready', true], [$channel->provider, $channel->provider_account_id, $channel->status, $channel->is_default]);
         Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/session/connect'
-            && $request->hasHeader('Authorization', $channel->provider_token)
+            && $request->hasHeader('Token', $channel->provider_token)
             && $request['Subscribe'] === WuzapiProvider::EVENTS && $request['Immediate'] === true);
 
         $screen->assertSet('linkingId', $channel->id)
@@ -130,7 +130,7 @@ class WhatsAppChannelsTest extends TestCase
 
         $screen = $this->screen()->call('desconectar', $channel->id)->assertSee(__('messages.whatsapp_disconnected_done'));
         $this->assertSame(['disconnected', 'logged_out'], [$channel->fresh()->status, $channel->fresh()->disconnect_reason]);
-        Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/session/logout' && $request->hasHeader('Authorization', 'token-u1'));
+        Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/session/logout' && $request->hasHeader('Token', 'token-u1'));
 
         $screen->call('reconectar', $channel->id)
             ->assertSet('linkingId', $channel->id)

@@ -180,7 +180,7 @@ class WuzapiWebhookTest extends TestCase
         $this->assertTrue($lead->fresh()->isOptedOut());
         $this->assertSame('blocked', Conversation::sole()->status);
         Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/chat/send/text'
-            && $request->hasHeader('Authorization', 'token-7')
+            && $request->hasHeader('Token', 'token-7')
             && $request['Phone'] === '5547992801006'
             && $request['Body'] === __('messages.opt_out_confirmation'));
         Queue::assertNotPushed(AutoRespondJob::class);
@@ -232,7 +232,7 @@ class WuzapiWebhookTest extends TestCase
         $this->channel->refresh();
         $this->assertSame(['ready', '+5547900000001', null], [$this->channel->status, $this->channel->numero, $this->channel->disconnect_reason]);
         $this->assertNotNull($this->channel->last_connected_at);
-        Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/session/status' && $request->hasHeader('Authorization', 'token-7'));
+        Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/session/status' && $request->hasHeader('Token', 'token-7'));
     }
 
     public function test_logged_out_and_expired_qr_are_kept_with_the_reason(): void

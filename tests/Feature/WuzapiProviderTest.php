@@ -42,7 +42,8 @@ class WuzapiProviderTest extends TestCase
         $this->assertSame(['id' => '3EB0ABC', 'status' => 'sent'], $sent);
         Http::assertSent(fn (Request $request) => $request->method() === 'POST'
             && $request->url() === 'http://wuzapi.test/chat/send/text'
-            && $request->hasHeader('Authorization', 'token-7')
+            && $request->hasHeader('Token', 'token-7')
+            && !$request->hasHeader('Authorization')
             && $request->data() === ['Phone' => '5547992801006', 'Body' => 'Oi!', 'Id' => '3EB0ABC']);
     }
 
@@ -124,6 +125,22 @@ class WuzapiProviderTest extends TestCase
         $this->provider()->connect($this->channel);
 
         Http::assertSent(fn (Request $request) => $request['Subscribe'] === WuzapiProvider::EVENTS && $request['Immediate'] === true);
+    }
+
+    public function test_connect_sets_the_webhook_key_again_before_the_session_starts(): void
+    {
+        $this->channel->update(['webhook_hmac_key' => str_repeat('k', 64)]);
+        $this->fakeWuzapi();
+
+        $this->provider()->connect($this->channel);
+
+        $this->assertSame(
+            ['http://wuzapi.test/session/hmac/config', 'http://wuzapi.test/session/connect'],
+            Http::recorded()->map(fn (array $pair) => $pair[0]->url())->all(),
+        );
+        Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/session/hmac/config'
+            && $request->hasHeader('Token', 'token-7')
+            && $request['hmac_key'] === str_repeat('k', 64));
     }
 
     public function test_status_is_read_into_link_state(): void

@@ -61,8 +61,18 @@ class WuzapiProvider implements WhatsAppProvider
         return ['id' => (string) ($data['id'] ?? '')];
     }
 
+    /**
+     * WuzAPI signs webhooks with the key in its in-memory user cache, which only /session/hmac/config
+     * (or a restart with the session up) fills: an instance created with hmacKey, or read back after a
+     * restart, posts unsigned events. The key goes in before the session starts because the QR loop
+     * writes back the cache entry it saw at start on every code, dropping a key set later.
+     */
     public function connect(WhatsAppChannel $channel): void
     {
+        if ((string) $channel->webhook_hmac_key !== '') {
+            $this->user($channel, 'POST', '/session/hmac/config', ['hmac_key' => $channel->webhook_hmac_key]);
+        }
+
         try {
             $this->user($channel, 'POST', '/session/connect', ['Subscribe' => self::EVENTS, 'Immediate' => true]);
         } catch (WuzapiException $e) {
@@ -172,7 +182,7 @@ class WuzapiProvider implements WhatsAppProvider
             throw WuzapiException::notConfigured("Token of channel {$channel->id}");
         }
 
-        return $this->request($this->client($token), $method, $path, $data);
+        return $this->request($this->client('Token', $token), $method, $path, $data);
     }
 
     /** @return array<string, mixed> */
@@ -183,7 +193,7 @@ class WuzapiProvider implements WhatsAppProvider
             throw WuzapiException::notConfigured('WUZAPI_ADMIN_TOKEN');
         }
 
-        return $this->request($this->client($token), $method, $path, $data);
+        return $this->request($this->client('Authorization', $token), $method, $path, $data);
     }
 
     /**
@@ -214,7 +224,8 @@ class WuzapiProvider implements WhatsAppProvider
         return is_array($data) ? $data : [];
     }
 
-    private function client(string $token): PendingRequest
+    /** WuzAPI reads the admin token from Authorization and an instance token from Token. */
+    private function client(string $header, string $token): PendingRequest
     {
         $baseUrl = rtrim((string) config('services.wuzapi.base_url'), '/');
         if ($baseUrl === '') {
@@ -222,7 +233,7 @@ class WuzapiProvider implements WhatsAppProvider
         }
 
         return Http::baseUrl($baseUrl)
-            ->withHeaders(['Authorization' => $token])
+            ->withHeaders([$header => $token])
             ->acceptJson()
             ->asJson()
             ->timeout((int) config('services.wuzapi.timeout', 20))

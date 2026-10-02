@@ -126,7 +126,7 @@ class OutreachServiceTest extends TestCase
         $message = $this->outreach()->send($draft->fresh());
 
         $this->assertNull($message->content_sid);
-        $this->deliver($message, fn (Request $request) => $request->hasHeader('Authorization', 'token-acc_vendas')
+        $this->deliver($message, fn (Request $request) => $request->hasHeader('Token', 'token-acc_vendas')
             && $request['Phone'] === '5547992801006'
             && $request['Body'] === "Vocês ainda marcam\nhorário pelo WhatsApp?");
 

@@ -94,7 +94,7 @@ class WhatsAppServiceTenantTest extends TestCase
         $result = $this->service()->sendTextMessage('5547911112222', 'Oi', $empresa->id);
 
         $this->assertTrue($result['success']);
-        Http::assertSent(fn (Request $request) => $request->hasHeader('Authorization', 'token-acc_default'));
+        Http::assertSent(fn (Request $request) => $request->hasHeader('Token', 'token-acc_default'));
     }
 
     public function test_legacy_twilio_channel_falls_back_to_the_linked_default(): void
@@ -110,7 +110,7 @@ class WhatsAppServiceTenantTest extends TestCase
         $result = $this->service()->sendTextMessage('5547911112222', 'Oi', $empresa->id, $legacy);
 
         $this->assertTrue($result['success']);
-        Http::assertSent(fn (Request $request) => $request->hasHeader('Authorization', 'token-acc_new'));
+        Http::assertSent(fn (Request $request) => $request->hasHeader('Token', 'token-acc_new'));
     }
 
     public function test_channel_without_wuzapi_instance_does_not_send(): void
@@ -152,7 +152,7 @@ class WhatsAppServiceTenantTest extends TestCase
         $this->assertSame('sent', $result['data']['status']);
         Http::assertSent(fn (Request $request) => $request->method() === 'POST'
             && $request->url() === 'http://wuzapi.test/chat/send/text'
-            && $request->hasHeader('Authorization', 'token-acc_1')
+            && $request->hasHeader('Token', 'token-acc_1')
             && $request['Phone'] === '5547992801006'
             && $request['Body'] === 'Oi'
             && str_starts_with($request['Id'], '3EB0'));
