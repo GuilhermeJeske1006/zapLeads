@@ -34,7 +34,7 @@ class LeadMessengerTest extends TestCase
 
         Queue::fake();
         $this->empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Doce Lar']);
-        $this->channel = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'wuapi_account_id' => 'acc_loja', 'nome' => 'Loja', 'numero' => '+5547900000001', 'is_default' => true, 'ativo' => true]);
+        $this->channel = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'provider_account_id' => 'acc_loja', 'provider_token' => 'test-token', 'nome' => 'Loja', 'numero' => '+5547900000001', 'is_default' => true, 'ativo' => true]);
         $this->lead = Lead::create(['empresa_id' => $this->empresa->id, 'nome' => 'Carla', 'telefone' => '(47) 99280-1006', 'source' => 'internal']);
     }
 

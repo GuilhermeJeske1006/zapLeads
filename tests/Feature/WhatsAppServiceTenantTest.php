@@ -20,7 +20,7 @@ class WhatsAppServiceTenantTest extends TestCase
 
     public function test_opt_out_in_one_empresa_does_not_block_another(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresaA = $this->empresa();
         $empresaB = $this->empresa();
         $channelB = $this->channel($empresaB, 'acc_b');
@@ -29,14 +29,14 @@ class WhatsAppServiceTenantTest extends TestCase
         $result = $this->service()->sendTextMessage('5547911112222', 'Oi', $empresaB->id, $channelB);
 
         $this->assertTrue($result['success']);
-        $this->assertSame('wmsg_1', $result['data']['id']);
+        $this->assertStringStartsWith('3EB0', $result['data']['id']);
         Http::assertSentCount(1);
         $this->assertDatabaseHas('message_logs', ['empresa_id' => $empresaB->id, 'status' => 'success']);
     }
 
     public function test_opted_out_lead_is_not_messaged_by_its_own_empresa(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $channel = $this->channel($empresa);
         $this->optedOutLead($empresa, '5547911112222');
@@ -49,7 +49,7 @@ class WhatsAppServiceTenantTest extends TestCase
 
     public function test_opted_out_lead_does_not_receive_images(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $channel = $this->channel($empresa);
         $this->optedOutLead($empresa, '5547911112222');
@@ -62,7 +62,7 @@ class WhatsAppServiceTenantTest extends TestCase
 
     public function test_empresa_without_channel_does_not_send(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
 
         $result = $this->service()->sendTextMessage('5547911112222', 'Oi', $empresa->id);
@@ -73,7 +73,7 @@ class WhatsAppServiceTenantTest extends TestCase
 
     public function test_channel_of_another_empresa_is_refused(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $this->channel($empresa, 'acc_own');
         $otherChannel = $this->channel($this->empresa(), 'acc_other');
@@ -86,7 +86,7 @@ class WhatsAppServiceTenantTest extends TestCase
 
     public function test_sends_from_empresa_default_channel_when_none_given(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $this->channel($empresa, 'acc_other', isDefault: false);
         $this->channel($empresa, 'acc_default', isDefault: true);
@@ -94,12 +94,12 @@ class WhatsAppServiceTenantTest extends TestCase
         $result = $this->service()->sendTextMessage('5547911112222', 'Oi', $empresa->id);
 
         $this->assertTrue($result['success']);
-        Http::assertSent(fn (Request $request) => $request['accountId'] === 'acc_default');
+        Http::assertSent(fn (Request $request) => $request->hasHeader('Authorization', 'token-acc_default'));
     }
 
     public function test_legacy_twilio_channel_falls_back_to_the_linked_default(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $legacy = WhatsAppChannel::create([
             'empresa_id' => $empresa->id, 'provider' => 'twilio', 'nome' => 'Antigo',
@@ -110,12 +110,12 @@ class WhatsAppServiceTenantTest extends TestCase
         $result = $this->service()->sendTextMessage('5547911112222', 'Oi', $empresa->id, $legacy);
 
         $this->assertTrue($result['success']);
-        Http::assertSent(fn (Request $request) => $request['accountId'] === 'acc_new');
+        Http::assertSent(fn (Request $request) => $request->hasHeader('Authorization', 'token-acc_new'));
     }
 
-    public function test_channel_not_linked_to_wuapi_does_not_send(): void
+    public function test_channel_without_wuzapi_instance_does_not_send(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $legacy = WhatsAppChannel::create([
             'empresa_id' => $empresa->id, 'provider' => 'twilio', 'nome' => 'Antigo',
@@ -130,7 +130,7 @@ class WhatsAppServiceTenantTest extends TestCase
 
     public function test_opt_out_matches_lead_saved_in_another_format(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $channel = $this->channel($empresa);
         $this->optedOutLead($empresa, '+55 47 99280-1006');
@@ -141,64 +141,67 @@ class WhatsAppServiceTenantTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_sends_text_to_the_canonical_number_without_prefix(): void
+    public function test_sends_text_with_the_channel_token_to_the_canonical_number(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $channel = $this->channel($empresa, 'acc_1');
 
-        $this->assertTrue($this->service()->sendTextMessage('(47) 99280-1006', 'Oi', $empresa->id, $channel)['success']);
+        $result = $this->service()->sendTextMessage('(47) 99280-1006', 'Oi', $empresa->id, $channel);
 
+        $this->assertSame('sent', $result['data']['status']);
         Http::assertSent(fn (Request $request) => $request->method() === 'POST'
-            && $request->url() === 'https://api.wuapi.dev/v1/messages'
-            && $request->hasHeader('Authorization', 'Bearer wu_live_test')
-            && $request['accountId'] === 'acc_1'
-            && $request['to'] === '+5547992801006'
-            && $request['type'] === 'text'
-            && $request['text'] === 'Oi');
+            && $request->url() === 'http://wuzapi.test/chat/send/text'
+            && $request->hasHeader('Authorization', 'token-acc_1')
+            && $request['Phone'] === '5547992801006'
+            && $request['Body'] === 'Oi'
+            && str_starts_with($request['Id'], '3EB0'));
     }
 
-    public function test_send_of_a_message_row_is_idempotent_and_carries_its_id(): void
+    public function test_a_message_row_gets_its_whatsapp_id_before_the_send_and_keeps_it_on_retry(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $channel = $this->channel($empresa);
         $message = $this->messageRow($empresa, $channel);
 
-        $this->service()->sendTextMessage('(47) 99280-1006', 'Oi', $empresa->id, $channel, $message);
+        $first = $this->service()->sendTextMessage('(47) 99280-1006', 'Oi', $empresa->id, $channel, $message);
+        $this->service()->sendTextMessage('(47) 99280-1006', 'Oi', $empresa->id, $channel, $message->fresh());
 
-        Http::assertSent(fn (Request $request) => $request->hasHeader('Idempotency-Key', "msg-{$message->id}")
-            && $request['metadata'] === ['empresa_id' => (string) $empresa->id, 'message_id' => (string) $message->id]);
+        $id = WhatsAppService::messageIdFor($message);
+        $this->assertSame([$id, $id], [$first['data']['id'], $message->fresh()->provider_message_id]);
+        $this->assertMatchesRegularExpression('/^3EB0[0-9A-F]{18}$/', $id);
+        $this->assertSame(2, Http::recorded(fn (Request $request) => $request['Id'] === $id)->count());
     }
 
-    public function test_image_goes_as_media_with_caption(): void
+    public function test_image_goes_by_url_with_caption(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $channel = $this->channel($empresa);
 
         $result = $this->service()->sendImageMessage('(47) 99280-1006', 'https://example.com/foto.jpg', 'Nosso catálogo', $empresa->id, $channel);
 
         $this->assertTrue($result['success']);
-        Http::assertSent(fn (Request $request) => $request['type'] === 'image'
-            && $request['media'] === ['url' => 'https://example.com/foto.jpg']
-            && $request['text'] === 'Nosso catálogo');
+        Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/chat/send/image'
+            && $request['Image'] === 'https://example.com/foto.jpg'
+            && $request['Caption'] === 'Nosso catálogo');
     }
 
-    public function test_hidden_number_is_sent_as_it_came(): void
+    public function test_hidden_number_is_sent_as_a_lid_jid(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $channel = $this->channel($empresa);
 
         $this->assertTrue($this->service()->sendTextMessage('lid:201843727138927', 'Oi', $empresa->id, $channel)['success']);
 
-        Http::assertSent(fn (Request $request) => $request['to'] === 'lid:201843727138927');
+        Http::assertSent(fn (Request $request) => $request['Phone'] === '201843727138927@lid');
     }
 
     public function test_templates_are_not_sent_on_a_linked_device(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $channel = $this->channel($empresa);
 
@@ -210,7 +213,7 @@ class WhatsAppServiceTenantTest extends TestCase
 
     public function test_unreadable_phone_is_not_sent(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $empresa = $this->empresa();
         $channel = $this->channel($empresa);
 
@@ -220,9 +223,9 @@ class WhatsAppServiceTenantTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_api_refusal_returns_its_code_and_is_logged(): void
+    public function test_refusal_returns_its_code_and_is_logged(): void
     {
-        $this->fakeWuapi(['api.wuapi.dev/v1/messages' => Http::response(['code' => 'account_not_ready', 'message' => 'The account is not ready.'], 409)]);
+        $this->fakeWuzapi(['wuzapi.test/chat/send/text' => Http::response(['code' => 500, 'error' => 'no session', 'success' => false], 500)]);
         $empresa = $this->empresa();
         $channel = $this->channel($empresa);
 
@@ -234,21 +237,21 @@ class WhatsAppServiceTenantTest extends TestCase
         $this->assertDatabaseHas('message_logs', ['empresa_id' => $empresa->id, 'status' => 'failed']);
     }
 
-    public function test_rate_limit_returns_when_to_retry(): void
+    public function test_server_down_returns_when_to_retry(): void
     {
-        $this->fakeWuapi(['api.wuapi.dev/v1/messages' => Http::response(['code' => 'rate_limited', 'message' => 'Slow down.'], 429, ['Retry-After' => '30'])]);
+        $this->fakeWuzapi(['wuzapi.test/chat/send/text' => Http::response('Bad Gateway', 502)]);
         $empresa = $this->empresa();
         $channel = $this->channel($empresa);
 
         $result = $this->service()->sendTextMessage('(47) 99280-1006', 'Oi', $empresa->id, $channel);
 
-        $this->assertSame('rate_limited', $result['code']);
-        $this->assertSame(30, $result['retry_after']);
+        $this->assertSame('server_unavailable', $result['code']);
+        $this->assertSame(WhatsAppService::RETRY_AFTER_DEFAULT, $result['retry_after']);
     }
 
     public function test_unreachable_api_is_retried_later(): void
     {
-        $this->fakeWuapi(['api.wuapi.dev/*' => Http::failedConnection()]);
+        $this->fakeWuzapi(['wuzapi.test/*' => Http::failedConnection()]);
         $empresa = $this->empresa();
         $channel = $this->channel($empresa);
 
@@ -291,7 +294,8 @@ class WhatsAppServiceTenantTest extends TestCase
     {
         return WhatsAppChannel::create([
             'empresa_id'       => $empresa->id,
-            'wuapi_account_id' => $accountId ?? 'acc_' . uniqid(),
+            'provider_account_id' => $accountId ??= 'acc_' . uniqid(),
+            'provider_token'      => "token-{$accountId}",
             'nome'             => 'Vendas',
             'is_default'       => $isDefault,
             'ativo'            => true,

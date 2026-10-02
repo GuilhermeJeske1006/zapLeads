@@ -25,37 +25,37 @@ class SendWhatsAppMessageJobTest extends TestCase
         parent::setUp();
 
         $empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Agenda Fácil']);
-        $channel = WhatsAppChannel::create(['empresa_id' => $empresa->id, 'wuapi_account_id' => 'acc_1', 'nome' => 'Vendas', 'is_default' => true, 'ativo' => true]);
+        $channel = WhatsAppChannel::create(['empresa_id' => $empresa->id, 'provider_account_id' => 'acc_1', 'provider_token' => 'test-token', 'nome' => 'Vendas', 'is_default' => true, 'ativo' => true]);
         Lead::create(['empresa_id' => $empresa->id, 'nome' => 'Studio Bella', 'telefone' => '(47) 99280-1006']);
         $conversation = Conversation::create(['empresa_id' => $empresa->id, 'telefone' => '(47) 99280-1006', 'whatsapp_channel_id' => $channel->id, 'status' => 'active']);
         $this->message = Message::create(['conversation_id' => $conversation->id, 'sender' => 'user', 'message' => 'Oi!', 'type' => 'text', 'status' => 'sending']);
     }
 
-    public function test_queued_send_keeps_sending_with_the_provider_id_and_marks_the_lead(): void
+    public function test_sent_message_keeps_its_whatsapp_id_and_marks_the_lead(): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
 
         $this->job()->handle(app(WhatsAppService::class));
 
-        $this->assertSame(['sending', 'wmsg_1', null], [$this->message->fresh()->status, $this->message->fresh()->provider_message_id, $this->message->fresh()->error_code]);
+        $this->assertSame(['sent', WhatsAppService::messageIdFor($this->message), null], [$this->message->fresh()->status, $this->message->fresh()->provider_message_id, $this->message->fresh()->error_code]);
         $this->assertSame('abordado', Lead::sole()->status);
     }
 
-    public function test_rate_limit_releases_the_job_for_retry_after_seconds(): void
+    public function test_server_down_releases_the_job_and_keeps_the_message_sending(): void
     {
-        $this->fakeWuapi(['api.wuapi.dev/v1/messages' => Http::response(['code' => 'rate_limited', 'message' => 'Slow down.'], 429, ['Retry-After' => '30'])]);
+        $this->fakeWuzapi(['wuzapi.test/chat/send/text' => Http::response('Service Unavailable', 503)]);
 
         $job = $this->job()->withFakeQueueInteractions();
         $job->handle(app(WhatsAppService::class));
 
-        $job->assertReleased(delay: 30);
+        $job->assertReleased(delay: WhatsAppService::RETRY_AFTER_DEFAULT);
         $job->assertNotFailed();
         $this->assertSame('sending', $this->message->fresh()->status);
     }
 
-    public function test_provider_outage_is_retried_later(): void
+    public function test_unreachable_server_is_retried_later(): void
     {
-        $this->fakeWuapi(['api.wuapi.dev/v1/messages' => Http::response(['code' => 'engine_unavailable', 'message' => 'Try again.'], 503)]);
+        $this->fakeWuzapi(['wuzapi.test/*' => Http::failedConnection()]);
 
         $job = $this->job()->withFakeQueueInteractions();
         $job->handle(app(WhatsAppService::class));
@@ -65,7 +65,7 @@ class SendWhatsAppMessageJobTest extends TestCase
 
     public function test_refusal_fails_the_message_with_its_code(): void
     {
-        $this->fakeWuapi(['api.wuapi.dev/v1/messages' => Http::response(['code' => 'account_not_ready', 'message' => 'The account is not ready.'], 409)]);
+        $this->fakeWuzapi(['wuzapi.test/chat/send/text' => Http::response(['code' => 500, 'error' => 'no session', 'success' => false], 500)]);
 
         $job = $this->job()->withFakeQueueInteractions();
         $job->handle(app(WhatsAppService::class));

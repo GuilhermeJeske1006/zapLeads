@@ -46,7 +46,7 @@ class ChannelHealthTest extends TestCase
         Queue::fake();
         config(['twilio.sid' => 'AC' . str_repeat('0', 32), 'twilio.token' => 'token']);
         $this->empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Agenda Fácil']);
-        $this->channel = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'wuapi_account_id' => 'acc_vendas', 'nome' => 'Vendas', 'numero' => self::NUMBER, 'is_default' => true, 'ativo' => true]);
+        $this->channel = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'provider_account_id' => 'acc_vendas', 'provider_token' => 'test-token', 'nome' => 'Vendas', 'numero' => self::NUMBER, 'is_default' => true, 'ativo' => true]);
     }
 
     public function test_twilio_sync_reads_quality_and_pauses_when_it_drops_to_low(): void
@@ -131,7 +131,7 @@ class ChannelHealthTest extends TestCase
     public function test_opt_out_received_by_webhook_checks_the_channels_that_approached_the_lead(): void
     {
         config(['twilio.webhook_validate' => false]);
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
         $leads = $this->approachedLeads(20);
         $leads[0]->update(['opted_out_at' => now()]);
 
@@ -211,26 +211,24 @@ class ChannelHealthTest extends TestCase
         $this->assertStringNotContainsString('Regards', $html);
     }
 
-    public function test_hourly_command_syncs_every_linked_number_from_wuapi(): void
+    public function test_hourly_command_syncs_every_linked_number_from_wuzapi(): void
     {
-        Notification::fake();
-        $this->fakeWuapi(['api.wuapi.dev/v1/accounts/acc_vendas' => Http::response([
-            'object' => 'account', 'id' => 'acc_vendas', 'status' => 'disconnected', 'disconnectReason' => 'temporary_ban',
-            'phone' => '+5547900000001', 'updatedAt' => now()->toIso8601String(),
-        ])]);
+        $this->fakeWuzapi(['wuzapi.test/session/status' => Http::response(['code' => 200, 'success' => true, 'data' => [
+            'id' => 'acc_vendas', 'connected' => false, 'loggedIn' => false, 'qrcode' => '', 'jid' => '5547900000001:3@s.whatsapp.net',
+        ]])]);
 
         $this->artisan('whatsapp:check-channels')
-            ->expectsOutputToContain('Channels synced from wuapi: 1.')
-            ->expectsOutputToContain('Channels with prospecting paused: 1.')
+            ->expectsOutputToContain('Channels synced from WuzAPI: 1.')
+            ->expectsOutputToContain('Channels with prospecting paused: 0.')
             ->assertSuccessful();
 
-        $this->channel->refresh();
-        $this->assertSame(['disconnected', 'temporary_ban', 'temporary_ban'], [$this->channel->status, $this->channel->disconnect_reason, $this->channel->pausa_motivo]);
+        $this->assertSame(['disconnected', '+5547900000001'], [$this->channel->fresh()->status, $this->channel->fresh()->numero]);
+        Http::assertSent(fn ($request) => $request->url() === 'http://wuzapi.test/session/status' && $request->hasHeader('Authorization', 'test-token'));
     }
 
-    public function test_an_account_wuapi_cannot_read_is_skipped(): void
+    public function test_an_instance_wuzapi_cannot_read_is_skipped(): void
     {
-        $this->fakeWuapi(['api.wuapi.dev/v1/accounts/*' => Http::response(['code' => 'not_found', 'message' => 'No such account.'], 404)]);
+        $this->fakeWuzapi(['wuzapi.test/session/status' => Http::response(['code' => 401, 'error' => 'unauthorized', 'success' => false], 401)]);
 
         $this->assertSame(0, app(ChannelLinker::class)->syncAll());
         $this->assertNull($this->channel->fresh()->status);

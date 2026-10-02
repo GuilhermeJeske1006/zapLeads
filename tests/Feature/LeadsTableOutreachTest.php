@@ -90,7 +90,7 @@ class LeadsTableOutreachTest extends TestCase
     private function channel(string $numero, bool $isDefault = false): WhatsAppChannel
     {
         return WhatsAppChannel::create([
-            'empresa_id' => $this->empresa->id, 'wuapi_account_id' => 'acc_' . uniqid(), 'nome' => 'Vendas', 'numero' => $numero, 'is_default' => $isDefault, 'ativo' => true,
+            'empresa_id' => $this->empresa->id, 'provider_account_id' => 'acc_' . uniqid(), 'provider_token' => 'test-token', 'nome' => 'Vendas', 'numero' => $numero, 'is_default' => $isDefault, 'ativo' => true,
         ]);
     }
 }

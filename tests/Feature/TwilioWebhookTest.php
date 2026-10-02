@@ -12,6 +12,7 @@ use App\Models\OutreachAttempt;
 use App\Models\User;
 use App\Models\WhatsAppChannel;
 use App\Services\AIService;
+use App\Services\WhatsAppService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -36,8 +37,8 @@ class TwilioWebhookTest extends TestCase
         config(['twilio.token' => self::TOKEN, 'twilio.webhook_validate' => true]);
         // The inbound processing (opt-out, bot) runs; the bot's reply is only recorded.
         Queue::fake([AutoRespondJob::class]);
-        // Replies leave through wuapi.
-        $this->fakeWuapi();
+        // Replies leave through WuzAPI.
+        $this->fakeWuzapi();
     }
 
     public function test_rejects_request_without_signature(): void
@@ -155,10 +156,10 @@ class TwilioWebhookTest extends TestCase
 
         $confirmation = Message::where('sender', 'user')->sole();
         Http::assertSentCount(1);
-        Http::assertSent(fn (Request $request) => $request['to'] === '+5547992801006'
-            && $request['text'] === __('messages.opt_out_confirmation')
-            && $request->hasHeader('Idempotency-Key', "msg-{$confirmation->id}"));
-        $this->assertSame(['sending', 'wmsg_1'], [$confirmation->status, $confirmation->provider_message_id]);
+        Http::assertSent(fn (Request $request) => $request['Phone'] === '5547992801006'
+            && $request['Body'] === __('messages.opt_out_confirmation')
+            && $request['Id'] === WhatsAppService::messageIdFor($confirmation));
+        $this->assertSame(['sent', WhatsAppService::messageIdFor($confirmation)], [$confirmation->status, $confirmation->provider_message_id]);
         Queue::assertNotPushed(AutoRespondJob::class);
     }
 
@@ -263,7 +264,7 @@ class TwilioWebhookTest extends TestCase
     {
         return WhatsAppChannel::create([
             'empresa_id'       => $empresa->id,
-            'wuapi_account_id' => 'acc_' . uniqid(),
+            'provider_account_id' => 'acc_' . uniqid(), 'provider_token' => 'test-token',
             'nome'             => 'Vendas',
             'numero'           => $numero,
             'is_default' => true,

@@ -2,69 +2,60 @@
 
 namespace App\Services\WhatsApp\Contracts;
 
-use App\Services\WhatsApp\WuapiException;
+use App\Models\WhatsAppChannel;
+use App\Services\WhatsApp\WuzapiException;
 
 /**
- * A WhatsApp number linked as a device (an "account"). Sends are queued: the answer is the
- * message with status "queued", and sent/delivered/read/failed arrive later by webhook.
+ * A WhatsApp number linked as a device (an instance with its own credentials, kept on its channel).
+ * Delivery and read receipts, inbound messages and link changes arrive later by webhook.
  *
- * Every method throws WuapiException when the API refuses or can't be reached.
+ * Every method throws WuzapiException when the server refuses or can't be reached.
  */
 interface WhatsAppProvider
 {
     /**
      * @param string $to E.164 ("+5547999998888") or a hidden number ("lid:2018437...")
-     * @param array<string, string> $metadata returned on the message and in its webhooks
-     * @return array<string, mixed> the message
-     * @throws WuapiException
+     * @param string $messageId the id the message gets on WhatsApp: receipts come back with it
+     * @return array{id: string, status: string} the message, "sent" once WhatsApp accepted it
+     * @throws WuzapiException
      */
-    public function sendText(string $accountId, string $to, string $text, array $metadata = [], ?string $idempotencyKey = null): array;
+    public function sendText(WhatsAppChannel $channel, string $to, string $text, string $messageId): array;
 
     /**
-     * @param 'image'|'video'|'audio'|'voice'|'document' $type
-     * @param string $url public HTTPS URL; the provider downloads it
-     * @param array<string, string> $metadata
-     * @return array<string, mixed> the message
-     * @throws WuapiException
+     * @param 'image' $type
+     * @param string $url public URL the server downloads
+     * @return array{id: string, status: string}
+     * @throws WuzapiException
      */
-    public function sendMedia(string $accountId, string $to, string $type, string $url, ?string $caption = null, array $metadata = [], ?string $idempotencyKey = null): array;
-
-    /** @return array<string, mixed> the account: status, qrCodeUrl, pairingCode, phone, disconnectReason... */
-    public function getAccount(string $accountId): array;
+    public function sendMedia(WhatsAppChannel $channel, string $to, string $type, string $url, ?string $caption, string $messageId): array;
 
     /**
-     * @param array{country: string, city: string} $proxyLocation where the number's proxy exits
-     * @param ?string $pairingPhone link with a pairing code instead of a QR code
-     * @return array<string, mixed> the account, "initializing"
-     */
-    public function createAccount(string $name, array $proxyLocation, ?string $pairingPhone = null): array;
-
-    /** Restarts the session; a lost link gets a new QR code. */
-    public function reconnectAccount(string $accountId): array;
-
-    /** Unlinks the phone and stops billing, keeping the account. */
-    public function logoutAccount(string $accountId): array;
-
-    /** Unlinks, deletes and stops billing. */
-    public function deleteAccount(string $accountId): void;
-
-    /** @return array{code: string, expiresAt: string} an 8-character code typed on the phone, valid about 160 s */
-    public function requestPairingCode(string $accountId, string $phone): array;
-
-    /**
-     * @param array{messagesPerMinute?: int, firstContactPerMinute?: int, typing?: array<string, mixed>} $pacing merged over the stored one
-     * @return array<string, mixed> the account
-     */
-    public function updatePacing(string $accountId, array $pacing): array;
-
-    /**
-     * Which numbers have WhatsApp. Asks WhatsApp through the account, which must be ready.
+     * A new instance, with the token it authenticates with and the key its webhooks are signed with.
      *
-     * @param list<string> $phones at most 50
+     * @return array{id: string}
+     */
+    public function createAccount(string $name, string $token, string $hmacKey): array;
+
+    /** Starts the session: a number not linked yet gets a QR code. */
+    public function connect(WhatsAppChannel $channel): void;
+
+    /** @return array{connected: bool, loggedIn: bool, qrCodeUrl: ?string, phone: ?string} */
+    public function getAccount(WhatsAppChannel $channel): array;
+
+    /** @return string the code typed on the phone ("Link with phone number instead") */
+    public function requestPairingCode(WhatsAppChannel $channel, string $phone): string;
+
+    /** Unlinks the phone; connecting again asks for a new QR code. */
+    public function logoutAccount(WhatsAppChannel $channel): void;
+
+    /** Deletes the instance and its session. */
+    public function deleteAccount(WhatsAppChannel $channel): void;
+
+    /**
+     * Which numbers have WhatsApp. Asks WhatsApp through the instance, which must be linked.
+     *
+     * @param list<string> $phones E.164, at most 50
      * @return list<array{phone: string, onWhatsApp: bool, contactId: ?string}>
      */
-    public function checkNumbers(string $accountId, array $phones): array;
-
-    /** @return list<array{country: string, countryName: string, city: string, cityName: string}> */
-    public function proxyLocations(?string $query = null, ?string $country = null): array;
+    public function checkNumbers(WhatsAppChannel $channel, array $phones): array;
 }

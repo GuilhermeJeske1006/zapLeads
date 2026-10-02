@@ -153,7 +153,7 @@ class OutreachQueueTest extends TestCase
     private function channel(): WhatsAppChannel
     {
         return WhatsAppChannel::create([
-            'empresa_id' => $this->empresa->id, 'wuapi_account_id' => 'acc_vendas', 'nome' => 'Vendas', 'numero' => '+5547900000001', 'is_default' => true, 'ativo' => true,
+            'empresa_id' => $this->empresa->id, 'provider_account_id' => 'acc_vendas', 'provider_token' => 'test-token', 'nome' => 'Vendas', 'numero' => '+5547900000001', 'is_default' => true, 'ativo' => true,
         ]);
     }
 

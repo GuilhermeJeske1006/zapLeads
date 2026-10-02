@@ -7,7 +7,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\WhatsAppChannel;
 use App\Services\InboundMessageService;
-use App\Services\WhatsApp\WuapiEventHandler;
+use App\Services\WhatsApp\WuzapiEventHandler;
 use App\Support\Phone;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -21,29 +21,26 @@ class WebhookController extends Controller
     ) {}
 
     /**
-     * wuapi events, signed (ValidateWuapiSignature). Deliveries repeat and arrive out of order:
-     * each event id is handled once; a failure forgets it so wuapi's retry runs it again.
+     * WuzAPI events of one instance, signed with its key (ValidateWuzapiSignature, which found the
+     * channel). Deliveries may repeat: a message or receipt is handled once; a failure forgets it
+     * so WuzAPI's retry runs it again.
      */
-    public function wuapi(Request $request, WuapiEventHandler $handler): Response
+    public function wuzapi(Request $request, WuzapiEventHandler $handler): Response
     {
-        $id = (string) $request->json('id', '');
-        $type = (string) $request->json('type', '');
-        $object = $request->json('data.object');
+        $channel = $request->attributes->get('wuzapi.channel');
+        $payload = (array) $request->attributes->get('wuzapi.payload', []);
 
-        if ($id === '' || !is_array($object)) {
-            Log::warning('wuapi webhook without id or object', ['type' => $type]);
-            return response('', 204);
-        }
-
-        $key = "wuapi-evt:{$id}";
-        if (!Cache::add($key, 1, now()->addDay())) {
+        $key = WuzapiEventHandler::dedupeKey($channel, $payload);
+        if ($key !== null && !Cache::add($key, 1, now()->addWeek())) {
             return response('', 204);
         }
 
         try {
-            $handler->handle($type, $object);
+            $handler->handle($channel, $payload);
         } catch (\Throwable $e) {
-            Cache::forget($key);
+            if ($key !== null) {
+                Cache::forget($key);
+            }
             throw $e;
         }
 

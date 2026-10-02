@@ -7,6 +7,7 @@ use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Http;
 
 abstract class TestCase extends BaseTestCase
@@ -22,25 +23,34 @@ abstract class TestCase extends BaseTestCase
             requestOptions: ['transporter' => new GuzzleClient(['handler' => HandlerStack::create(new MockHandler())]), 'maxRetries' => 0],
         ));
 
-        // Same for wuapi: never the .env key or secret. Fake its answers with fakeWuapi().
+        // Same for WuzAPI: never the .env server or tokens. Fake its answers with fakeWuzapi().
         config([
-            'services.wuapi.key'            => 'wu_live_test',
-            'services.wuapi.base_url'       => 'https://api.wuapi.dev',
-            'services.wuapi.webhook_secret' => 'whsec_test',
+            'services.wuzapi.base_url'    => 'http://wuzapi.test',
+            'services.wuzapi.admin_token' => 'admin-test-token',
+            'services.wuzapi.user_token'  => null,
+            'services.wuzapi.webhook_url' => 'https://zapleads.test/webhook/wuzapi',
         ]);
     }
 
     /**
-     * wuapi accepts every send ("queued", 202) and answers any other call with an empty 200, so no
-     * test reaches the real API. Stubs given here (url pattern => response) are matched first.
+     * WuzAPI sends every text and image ("Sent") and answers any other call with an empty success,
+     * so no test reaches a real server. Stubs given here (url pattern => response) are matched first.
+     * Each call starts over: earlier stubs and recorded requests are dropped.
      *
      * @param array<string, mixed> $stubs
      */
-    protected function fakeWuapi(array $stubs = []): void
+    protected function fakeWuzapi(array $stubs = []): void
     {
+        Http::swap(new HttpFactory($this->app['events']));
+
+        $sent = fn ($request) => Http::response(['code' => 200, 'success' => true, 'data' => [
+            'Details' => 'Sent', 'Id' => $request['Id'] ?? '3EB0TEST', 'Timestamp' => '2026-10-01T12:00:00-03:00',
+        ]]);
+
         Http::fake($stubs + [
-            'api.wuapi.dev/v1/messages' => Http::response(['object' => 'message', 'id' => 'wmsg_1', 'status' => 'queued'], 202),
-            'api.wuapi.dev/*'           => Http::response([], 200),
+            'wuzapi.test/chat/send/text'  => $sent,
+            'wuzapi.test/chat/send/image' => $sent,
+            'wuzapi.test/*'               => Http::response(['code' => 200, 'success' => true, 'data' => []]),
         ]);
     }
 }

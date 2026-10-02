@@ -18,7 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'onboarding' => \App\Http\Middleware\EnsureOnboardingComplete::class,
             'master.admin' => \App\Http\Middleware\EnsureMasterAdmin::class,
             'twilio.signature' => \App\Http\Middleware\ValidateTwilioSignature::class,
-            'wuapi.signature' => \App\Http\Middleware\ValidateWuapiSignature::class,
+            'wuzapi.signature' => \App\Http\Middleware\ValidateWuzapiSignature::class,
         ]);
         $middleware->web(append: [
             \App\Http\Middleware\SetLocale::class,

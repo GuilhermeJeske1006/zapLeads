@@ -54,9 +54,7 @@
                 @elseif ($pairingCode)
                     <p class="text-sm text-gray-300 mb-3">{{ __('messages.whatsapp_connect_code_steps') }}</p>
                     <p class="font-mono text-3xl tracking-[0.3em] text-white select-all">{{ $pairingCode }}</p>
-                    @if ($codeExpiresAt)
-                        <p class="text-xs text-gray-400 mt-2">{{ __('messages.whatsapp_connect_code_expires', ['time' => $codeExpiresAt->format('H:i')]) }}</p>
-                    @endif
+                    <p class="text-xs text-gray-400 mt-2">{{ __('messages.whatsapp_connect_code_expires') }}</p>
                 @elseif ($qrCodeUrl)
                     <div class="flex flex-col sm:flex-row gap-5 items-start">
                         <img src="{{ $qrCodeUrl }}" alt="{{ __('messages.whatsapp_connect_qr_alt') }}"
@@ -81,7 +79,7 @@
                 @else
                     <p class="flex items-center gap-2 text-sm text-gray-300">
                         <svg class="w-4 h-4 animate-spin text-green-400" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
-                        {{ $linking->status === 'authenticating' ? __('messages.whatsapp_connect_confirming') : __('messages.whatsapp_connect_starting') }}
+                        {{ $pairingPending ? __('messages.whatsapp_connect_code_wait') : __('messages.whatsapp_connect_starting') }}
                     </p>
                 @endif
             </div>
@@ -175,7 +173,7 @@
                     <tbody class="divide-y divide-gray-800">
                         @foreach ($channels as $channel)
                             @php
-                                $legacy = $channel->provider !== \App\Models\WhatsAppChannel::PROVIDER_WUAPI;
+                                $legacy = $channel->provider !== \App\Models\WhatsAppChannel::PROVIDER_WUZAPI;
                                 $status = $channel->status ?: 'unknown';
                                 $statusClass = match ($status) {
                                     'ready'                                       => 'bg-green-900/40 text-green-300 border-green-800',
@@ -203,8 +201,8 @@
                                 <td class="py-2.5 pr-4">
                                     @if ($legacy)
                                         <span class="inline-flex items-center px-1.5 py-0.5 rounded border text-xs bg-gray-800 text-gray-400 border-gray-700"
-                                              title="{{ __('messages.whatsapp_legacy_twilio_hint') }}">{{ __('messages.whatsapp_legacy_twilio') }}</span>
-                                        <span class="block mt-1 text-xs text-gray-500 max-w-xs">{{ __('messages.whatsapp_legacy_twilio_hint') }}</span>
+                                              title="{{ __('messages.whatsapp_legacy_hint') }}">{{ __('messages.whatsapp_legacy') }}</span>
+                                        <span class="block mt-1 text-xs text-gray-500 max-w-xs">{{ __('messages.whatsapp_legacy_hint') }}</span>
                                     @else
                                         <span class="inline-flex items-center px-1.5 py-0.5 rounded border text-xs {{ $statusClass }}">{{ __('messages.whatsapp_status_' . $status) }}</span>
                                         @if ($reason && $status !== 'ready')

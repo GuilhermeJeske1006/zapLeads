@@ -11,22 +11,27 @@ class WhatsAppChannel extends Model
 {
     protected $table = 'whatsapp_channels';
 
-    public const PROVIDER_WUAPI = 'wuapi';
-    public const PROVIDER_TWILIO = 'twilio'; // legacy rows from before wuapi; they no longer send
+    public const PROVIDER_WUZAPI = 'wuzapi';
+    public const PROVIDER_TWILIO = 'twilio'; // legacy rows from before WuzAPI; they no longer send
 
     protected $fillable = [
-        'empresa_id', 'provider', 'wuapi_account_id', 'status', 'disconnect_reason', 'last_connected_at', 'wuapi_updated_at',
+        'empresa_id', 'provider', 'provider_account_id', 'provider_token', 'webhook_hmac_key',
+        'status', 'disconnect_reason', 'last_connected_at',
         'nome', 'numero', 'is_default', 'ativo', 'limite_diario_prospeccao',
         'qualidade', 'limite_mensagens', 'sender_status', 'saude_verificada_em',
         'prospeccao_pausada_em', 'pausa_motivo', 'prospeccao_retomada_em',
     ];
+
+    /** Credentials of the WuzAPI instance: never in arrays, JSON or Livewire payloads. */
+    protected $hidden = ['provider_token', 'webhook_hmac_key'];
 
     protected $casts = [
         'is_default'               => 'boolean',
         'ativo'                    => 'boolean',
         'limite_diario_prospeccao' => 'integer',
         'last_connected_at'        => 'datetime',
-        'wuapi_updated_at'         => 'datetime',
+        'provider_token'           => 'encrypted',
+        'webhook_hmac_key'         => 'encrypted',
         'saude_verificada_em'      => 'datetime',
         'prospeccao_pausada_em'    => 'datetime',
         'prospeccao_retomada_em'   => 'datetime',
@@ -35,16 +40,18 @@ class WhatsAppChannel extends Model
     public function scopeSendable(Builder $query): void
     {
         $query->where('ativo', true)
-            ->where('provider', self::PROVIDER_WUAPI)
-            ->whereNotNull('wuapi_account_id');
+            ->where('provider', self::PROVIDER_WUZAPI)
+            ->whereNotNull('provider_account_id')
+            ->whereNotNull('provider_token');
     }
 
-    /** Active and linked to a wuapi account. Whether the phone is online right now is wuapi's to say. */
+    /** Active and with a WuzAPI instance. Whether the phone is linked right now is WuzAPI's to say. */
     public function canSend(): bool
     {
         return $this->ativo
-            && $this->provider === self::PROVIDER_WUAPI
-            && $this->wuapi_account_id !== null;
+            && $this->provider === self::PROVIDER_WUZAPI
+            && $this->provider_account_id !== null
+            && $this->provider_token !== null;
     }
 
     /**

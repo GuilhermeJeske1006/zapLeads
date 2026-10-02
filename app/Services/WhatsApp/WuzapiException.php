@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Services\WhatsApp;
+
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
+use RuntimeException;
+
+/**
+ * A refused or unreachable WuzAPI call. WuzAPI answers errors as {code, error, success: false}
+ * with a free-text error: errorCode is our reading of it.
+ */
+class WuzapiException extends RuntimeException
+{
+    public function __construct(
+        string $message,
+        public readonly string $errorCode,
+        public readonly ?int $status = null,
+        ?\Throwable $previous = null,
+    ) {
+        parent::__construct($message, $status ?? 0, $previous);
+    }
+
+    public static function fromResponse(Response $response): self
+    {
+        $body = $response->json();
+        $error = is_array($body) ? (string) ($body['error'] ?? $body['message'] ?? '') : '';
+        $text = strtolower($error);
+
+        $code = match (true) {
+            $response->status() === 401                                       => 'unauthorized',
+            $response->status() === 404                                       => 'not_found',
+            str_contains($text, 'already connected')                          => 'already_connected',
+            str_contains($text, 'already logged in')                          => 'already_linked',
+            str_contains($text, 'no session'), str_contains($text, 'not connected'),
+            str_contains($text, 'not logged')                                 => 'account_not_ready',
+            in_array($response->status(), [502, 503, 504], true)              => 'server_unavailable',
+            default                                                           => 'request_failed',
+        };
+
+        return new self($error !== '' ? $error : "WuzAPI answered {$response->status()}", $code, $response->status());
+    }
+
+    public static function connection(ConnectionException $e): self
+    {
+        return new self('WuzAPI unreachable: ' . $e->getMessage(), 'connection_failed', previous: $e);
+    }
+
+    public static function notConfigured(string $what): self
+    {
+        return new self("{$what} is not set", 'not_configured');
+    }
+
+    /** Retrying the same call later may work. */
+    public function isTransient(): bool
+    {
+        return in_array($this->errorCode, ['connection_failed', 'server_unavailable'], true);
+    }
+}

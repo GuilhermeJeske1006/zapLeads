@@ -8,7 +8,7 @@ use App\Models\Message;
 use App\Models\MessageLog;
 use App\Models\WhatsAppChannel;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
-use App\Services\WhatsApp\WuapiException;
+use App\Services\WhatsApp\WuzapiException;
 use App\Support\Phone;
 use Closure;
 use Illuminate\Support\Facades\Log;
@@ -16,7 +16,7 @@ use Twilio\Rest\Client;
 
 class WhatsAppService
 {
-    /** Wait this long before retrying a transient failure the API gave no Retry-After for. */
+    /** Wait this long before retrying a transient failure (server down, connection lost). */
     public const RETRY_AFTER_DEFAULT = 60;
 
     private ?WhatsAppProvider $provider = null;
@@ -24,19 +24,19 @@ class WhatsAppService
     private ?Client $client = null;
 
     /**
-     * @param ?Message $outbound the row being sent: its id makes the send idempotent (Idempotency-Key)
-     *                           and comes back in the status webhooks (metadata.message_id)
+     * @param ?Message $outbound the row being sent: it gets the WhatsApp message id before the send,
+     *                           so receipts find it and a retry reuses the same id
      */
     public function sendTextMessage(string $phone, string $message, ?int $empresaId = null, ?WhatsAppChannel $channel = null, ?Message $outbound = null): array
     {
         return $this->deliver($phone, $empresaId, $channel, $outbound, 'text', $message,
-            fn (string $accountId, string $to, array $metadata, ?string $key) => $this->provider()->sendText($accountId, $to, $message, $metadata, $key));
+            fn (WhatsAppChannel $from, string $to, string $id) => $this->provider()->sendText($from, $to, $message, $id));
     }
 
     public function sendImageMessage(string $phone, string $imageUrl, string $caption = '', ?int $empresaId = null, ?WhatsAppChannel $channel = null, ?Message $outbound = null): array
     {
         return $this->deliver($phone, $empresaId, $channel, $outbound, 'image', $caption,
-            fn (string $accountId, string $to, array $metadata, ?string $key) => $this->provider()->sendMedia($accountId, $to, 'image', $imageUrl, $caption, $metadata, $key));
+            fn (WhatsAppChannel $from, string $to, string $id) => $this->provider()->sendMedia($from, $to, 'image', $imageUrl, $caption, $id));
     }
 
     /**
@@ -47,7 +47,7 @@ class WhatsAppService
      */
     public function sendContentTemplate(string $phone, string $contentSid, array $variables, ?int $empresaId = null, ?WhatsAppChannel $channel = null, ?Message $outbound = null): array
     {
-        Log::warning('Template send skipped: wuapi has no templates', ['content_sid' => $contentSid, 'empresa_id' => $empresaId, 'message_id' => $outbound?->id]);
+        Log::warning('Template send skipped: a linked device has no templates', ['content_sid' => $contentSid, 'empresa_id' => $empresaId, 'message_id' => $outbound?->id]);
 
         return ['success' => false, 'error' => 'templates_not_supported'];
     }
@@ -98,7 +98,7 @@ class WhatsAppService
         ];
     }
 
-    /** Our message status for the provider's: a queued send is still "sending" until the webhook says sent. */
+    /** Our message status for the provider's: anything not yet accepted by WhatsApp is still "sending". */
     public static function localStatus(?string $providerStatus): string
     {
         return match ($providerStatus) {
@@ -108,10 +108,23 @@ class WhatsAppService
     }
 
     /**
+     * The WhatsApp id of a message: derived from our row, so a retry sends the same id (WhatsApp
+     * keeps one message per id) and receipts find the row; random when there is no row.
+     */
+    public static function messageIdFor(?Message $outbound): string
+    {
+        $hex = $outbound?->id
+            ? hash_hmac('sha256', "msg-{$outbound->id}", (string) config('app.key'))
+            : bin2hex(random_bytes(9));
+
+        return '3EB0' . strtoupper(substr($hex, 0, 18));
+    }
+
+    /**
      * Every send: the empresa's linked channel, a dialable contact, opt-out, and the message id
-     * so retries never send twice and status webhooks find the row.
+     * receipts come back with.
      *
-     * @param Closure(string, string, array<string, string>, ?string): array $send
+     * @param Closure(WhatsAppChannel, string, string): array $send
      * @return array{success: true, data: array{id: string, status: string}}|array{success: false, error: string, code?: ?string, retry_after?: ?int}
      */
     private function deliver(string $phone, ?int $empresaId, ?WhatsAppChannel $channel, ?Message $outbound, string $tipo, string $logText, Closure $send): array
@@ -122,7 +135,7 @@ class WhatsAppService
         }
 
         if (!$channel->canSend()) {
-            Log::warning('WhatsApp send skipped: channel not linked to wuapi', ['whatsapp_channel_id' => $channel->id, 'provider' => $channel->provider]);
+            Log::warning('WhatsApp send skipped: channel without WuzAPI instance', ['whatsapp_channel_id' => $channel->id, 'provider' => $channel->provider]);
             return ['success' => false, 'error' => 'channel_not_linked'];
         }
 
@@ -138,11 +151,10 @@ class WhatsAppService
             return ['success' => false, 'error' => 'opted_out'];
         }
 
-        $metadata = ['empresa_id' => (string) $empresaId];
-        if ($outbound?->id) {
-            $metadata['message_id'] = (string) $outbound->id;
+        $messageId = self::messageIdFor($outbound);
+        if ($outbound && $outbound->provider_message_id !== $messageId) {
+            $outbound->update(['provider_message_id' => $messageId]);
         }
-        $idempotencyKey = $outbound?->id ? "msg-{$outbound->id}" : null;
 
         try {
             Log::debug('WhatsApp send', [
@@ -153,15 +165,15 @@ class WhatsAppService
                 'message_id'          => $outbound?->id,
             ]);
 
-            $sent = $send($channel->wuapi_account_id, $to, $metadata, $idempotencyKey);
-            $result = ['id' => (string) ($sent['id'] ?? ''), 'status' => (string) ($sent['status'] ?? 'queued')];
+            $sent = $send($channel, $to, $messageId);
+            $result = ['id' => (string) ($sent['id'] ?? $messageId), 'status' => (string) ($sent['status'] ?? 'sent')];
 
             $this->log($empresaId, $to, $logText, $tipo, 'outbound', 'success', $result);
 
             return ['success' => true, 'data' => $result];
         } catch (\Throwable $e) {
-            $code = $e instanceof WuapiException ? $e->errorCode : null;
-            $retryAfter = $e instanceof WuapiException && $e->isTransient() ? ($e->retryAfter ?? self::RETRY_AFTER_DEFAULT) : null;
+            $code = $e instanceof WuzapiException ? $e->errorCode : null;
+            $retryAfter = $e instanceof WuzapiException && $e->isTransient() ? self::RETRY_AFTER_DEFAULT : null;
 
             Log::error('WhatsApp send failed', ['tipo' => $tipo, 'phone' => $to, 'code' => $code, 'error' => $e->getMessage()]);
             $this->log($empresaId, $to, $logText, $tipo, 'outbound', 'failed', ['error' => $e->getMessage(), 'code' => $code]);

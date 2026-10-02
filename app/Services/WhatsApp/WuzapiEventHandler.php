@@ -1,0 +1,203 @@
+<?php
+
+namespace App\Services\WhatsApp;
+
+use App\Events\MessageStatusUpdated;
+use App\Models\Message;
+use App\Models\WhatsAppChannel;
+use App\Services\InboundMessageService;
+use App\Support\Phone;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * One signed WuzAPI webhook event of a channel's instance: an inbound message, a delivery or read
+ * receipt of one we sent, or a change in the number's link.
+ */
+class WuzapiEventHandler
+{
+    /** Link events => why it dropped (null: read the state, nothing to explain). */
+    public const CONNECTION_EVENTS = [
+        'Connected'      => null,
+        'PairSuccess'    => null,
+        'QR'             => null,
+        'Disconnected'   => null,
+        'StreamError'    => null,
+        'LoggedOut'      => 'logged_out',
+        'TemporaryBan'   => 'temporary_ban',
+        'QRTimeout'      => 'qr_timeout',
+        'ClientOutdated' => 'client_outdated',
+        'ConnectFailure' => 'connect_failure',
+    ];
+
+    /** WhatsApp message part => what the chat shows when it has no text. */
+    private const MEDIA = [
+        'imageMessage'         => 'image',
+        'videoMessage'         => 'video',
+        'audioMessage'         => 'audio',
+        'documentMessage'      => 'document',
+        'stickerMessage'       => 'sticker',
+        'locationMessage'      => 'location',
+        'contactMessage'       => 'contact',
+        'contactsArrayMessage' => 'contacts',
+    ];
+
+    public function __construct(
+        private readonly InboundMessageService $inbound,
+        private readonly ChannelLinker $linker,
+    ) {}
+
+    /**
+     * Deliveries may repeat: messages and receipts are handled once per this key. Link events
+     * just read the state again, so they need none.
+     *
+     * @param array<string, mixed> $payload
+     */
+    public static function dedupeKey(WhatsAppChannel $channel, array $payload): ?string
+    {
+        $event = is_array($payload['event'] ?? null) ? $payload['event'] : [];
+
+        return match ($payload['type'] ?? null) {
+            'Message'     => !empty($event['Info']['ID']) ? "wuzapi-evt:{$channel->id}:msg:{$event['Info']['ID']}" : null,
+            'ReadReceipt' => "wuzapi-evt:{$channel->id}:rcpt:" . ($payload['state'] ?? '') . ':' . md5(json_encode($event['MessageIDs'] ?? [])),
+            default       => null,
+        };
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function handle(WhatsAppChannel $channel, array $payload): void
+    {
+        $type = (string) ($payload['type'] ?? '');
+        $event = is_array($payload['event'] ?? null) ? $payload['event'] : [];
+
+        match (true) {
+            $type === 'Message'                                         => $this->messageReceived($channel, $event),
+            $type === 'ReadReceipt'                                     => $this->receipt($channel, (string) ($payload['state'] ?? ''), $event),
+            array_key_exists($type, self::CONNECTION_EVENTS)            => $this->linkChanged($channel, self::CONNECTION_EVENTS[$type]),
+            default                                                     => null,
+        };
+    }
+
+    /** @param array<string, mixed> $event */
+    private function messageReceived(WhatsAppChannel $channel, array $event): void
+    {
+        $info = is_array($event['Info'] ?? null) ? $event['Info'] : [];
+        $message = is_array($event['Message'] ?? null) ? $event['Message'] : [];
+
+        // Sent from the phone itself, groups, reactions (they'd count as replies and wake the bot), edits and deletions.
+        if (!empty($info['IsFromMe']) || !empty($info['IsGroup'])
+            || ($info['Type'] ?? null) === 'reaction'
+            || isset($message['reactionMessage']) || isset($message['protocolMessage'])) {
+            return;
+        }
+
+        $contact = $this->contactOf($info);
+        if ($contact === null) {
+            return;
+        }
+
+        [$text, $media] = $this->contentOf($message);
+        if ($text === null && $media === null) {
+            return; // nothing a person wrote (e.g. a key distribution message)
+        }
+
+        $this->inbound->store(
+            $channel,
+            $contact,
+            $text ?? __("messages.inbound_media_{$media}", [], $channel->empresa?->locale ?: 'pt_BR'),
+            isset($info['ID']) ? (string) $info['ID'] : null,
+            isset($info['PushName']) && $info['PushName'] !== '' ? mb_substr((string) $info['PushName'], 0, 255) : null,
+        );
+    }
+
+    /**
+     * Delivered/Read of messages we sent, by the id we gave them. "ReadSelf" (we read theirs) is not ours.
+     *
+     * @param array<string, mixed> $event
+     */
+    private function receipt(WhatsAppChannel $channel, string $state, array $event): void
+    {
+        $status = ['Delivered' => 'delivered', 'Read' => 'read'][$state] ?? null;
+        $ids = array_filter(array_map('strval', (array) ($event['MessageIDs'] ?? [])));
+        if (!$status || $ids === []) {
+            return;
+        }
+
+        Message::whereIn('provider_message_id', $ids)
+            ->whereHas('conversation', fn ($q) => $q->where('empresa_id', $channel->empresa_id))
+            ->get()
+            ->each(function (Message $message) use ($status) {
+                if ($message->advanceStatus($status)) {
+                    broadcast(new MessageStatusUpdated($message));
+                }
+            });
+    }
+
+    /** The instance's state is read again; if WuzAPI can't answer, what the event says is kept. */
+    private function linkChanged(WhatsAppChannel $channel, ?string $reason): void
+    {
+        try {
+            $this->linker->refresh($channel, $reason);
+        } catch (WuzapiException $e) {
+            Log::warning('WuzAPI instance not read after a link event', ['whatsapp_channel_id' => $channel->id, 'code' => $e->errorCode]);
+
+            if ($reason !== null) {
+                $this->linker->apply($channel, ['connected' => false, 'loggedIn' => false, 'qrCodeUrl' => null, 'phone' => null], $reason);
+            }
+        }
+    }
+
+    /**
+     * The contact's number; a hidden number ("lid:<digits>") only when WhatsApp gave no phone.
+     * Broadcasts, channels and groups are not contacts.
+     *
+     * @param array<string, mixed> $info
+     */
+    private function contactOf(array $info): ?string
+    {
+        $chat = (string) ($info['Chat'] ?? '');
+        if ($chat !== '' && !str_ends_with($chat, '@s.whatsapp.net') && !str_ends_with($chat, '@lid')) {
+            return null;
+        }
+
+        $jids = array_values(array_filter(array_map('strval', [$info['Sender'] ?? '', $info['SenderAlt'] ?? '', $chat])));
+
+        foreach ($jids as $jid) {
+            if ($phone = WuzapiProvider::phoneOf($jid)) {
+                return $phone;
+            }
+        }
+
+        foreach ($jids as $jid) {
+            if (str_ends_with($jid, '@lid')) {
+                $user = explode(':', strstr($jid, '@', true))[0];
+                if (ctype_digit($user)) {
+                    return "lid:{$user}";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<string, mixed> $message
+     * @return array{?string, ?string} the text (or caption) and the media kind
+     */
+    private function contentOf(array $message): array
+    {
+        $text = $message['conversation'] ?? $message['extendedTextMessage']['text'] ?? null;
+        $media = null;
+
+        foreach (self::MEDIA as $part => $kind) {
+            if (isset($message[$part]) && is_array($message[$part])) {
+                $media = $kind === 'audio' && !empty($message[$part]['PTT'] ?? $message[$part]['ptt'] ?? false) ? 'voice' : $kind;
+                $text ??= $message[$part]['caption'] ?? null;
+                break;
+            }
+        }
+
+        $text = trim((string) $text);
+
+        return [$text !== '' ? $text : null, $media];
+    }
+}

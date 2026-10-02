@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Automatic messages to leads outside prospecting: the follow-up a day after a catalog visit and
- * the steps of "lead_capture" sequences. A number linked as a device (wuapi) sends free text
+ * the steps of "lead_capture" sequences. A number linked as a device (WuzAPI) sends free text
  * anytime. Only a legacy official-API number limits it to 24h after the contact's last message,
  * with the first approved template the text fills outside it, or nothing. What is sent shows in the chat.
  */

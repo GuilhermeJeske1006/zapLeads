@@ -118,7 +118,7 @@ class Empresa extends Model
         return $this->hasMany(ProspectingSearch::class);
     }
 
-    /** The channel messages leave through when nothing picks one: active and linked to wuapi. */
+    /** The channel messages leave through when nothing picks one: active and with a WuzAPI instance. */
     public function defaultChannel(): ?WhatsAppChannel
     {
         return $this->whatsappChannels()

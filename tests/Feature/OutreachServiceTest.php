@@ -126,9 +126,9 @@ class OutreachServiceTest extends TestCase
         $message = $this->outreach()->send($draft->fresh());
 
         $this->assertNull($message->content_sid);
-        $this->deliver($message, fn (Request $request) => $request['accountId'] === 'acc_vendas'
-            && $request['to'] === '+5547992801006'
-            && $request['text'] === "Vocês ainda marcam\nhorário pelo WhatsApp?");
+        $this->deliver($message, fn (Request $request) => $request->hasHeader('Authorization', 'token-acc_vendas')
+            && $request['Phone'] === '5547992801006'
+            && $request['Body'] === "Vocês ainda marcam\nhorário pelo WhatsApp?");
 
         // The A/B by channel and the channel's health read these.
         $attempt = OutreachAttempt::sole();
@@ -172,7 +172,7 @@ class OutreachServiceTest extends TestCase
         $message = $this->outreach()->send($draft->fresh());
 
         $this->assertNull($message->content_sid);
-        $this->deliver($message, fn (Request $request) => $request['type'] === 'text' && $request['text'] === 'Oi! Posso te mandar um vídeo de 1 minuto?');
+        $this->deliver($message, fn (Request $request) => $request['Body'] === 'Oi! Posso te mandar um vídeo de 1 minuto?');
     }
 
     public function test_approval_needs_an_active_channel(): void
@@ -292,13 +292,12 @@ class OutreachServiceTest extends TestCase
 
     private function deliver(Message $message, callable $expectedRequest): void
     {
-        $this->fakeWuapi();
+        $this->fakeWuzapi();
 
         (new SendWhatsAppMessageJob($message))->handle(app(WhatsAppService::class));
 
-        Http::assertSent(fn (Request $request) => $request->url() === 'https://api.wuapi.dev/v1/messages' && $expectedRequest($request));
-        // Queued by wuapi: "sent" comes with the webhook.
-        $this->assertSame(['sending', 'wmsg_1'], [$message->fresh()->status, $message->fresh()->provider_message_id]);
+        Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/chat/send/text' && $expectedRequest($request));
+        $this->assertSame(['sent', WhatsAppService::messageIdFor($message)], [$message->fresh()->status, $message->fresh()->provider_message_id]);
     }
 
     private function assertRefused(string $reason, callable $action): void
@@ -365,7 +364,7 @@ class OutreachServiceTest extends TestCase
     private function channel(Empresa $empresa, string $numero = '+5547900000001', ?string $accountId = null): WhatsAppChannel
     {
         return WhatsAppChannel::create([
-            'empresa_id' => $empresa->id, 'wuapi_account_id' => $accountId ?? 'acc_' . uniqid(), 'nome' => 'Vendas',
+            'empresa_id' => $empresa->id, 'provider_account_id' => $accountId ??= 'acc_' . uniqid(), 'provider_token' => "token-{$accountId}", 'nome' => 'Vendas',
             'numero' => $numero, 'is_default' => true, 'ativo' => true,
         ]);
     }

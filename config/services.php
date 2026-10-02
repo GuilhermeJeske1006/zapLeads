@@ -64,19 +64,14 @@ return [
         'style' => env('MAPBOX_STYLE', 'mapbox/streets-v12'),
     ],
 
-    // WhatsApp: every number is a wuapi account linked as a device (QR code). https://wuapi.dev/docs
-    'wuapi' => [
-        'key'            => env('WUAPI_API_KEY'),
-        'base_url'       => env('WUAPI_BASE_URL', 'https://api.wuapi.dev'),
-        'webhook_secret' => env('WUAPI_WEBHOOK_SECRET'),
-        'proxy_country'  => env('WUAPI_PROXY_COUNTRY', 'BR'),   // where the number's proxy exits when the empresa has no country
-        'timeout'        => (int) env('WUAPI_TIMEOUT', 15),
-        // Anti-ban pacing set on each number once linked: cold outreach is what WhatsApp restricts.
-        'pacing' => [
-            'messages_per_minute'      => (int) env('WUAPI_MESSAGES_PER_MINUTE', 12),
-            'first_contact_per_minute' => (int) env('WUAPI_FIRST_CONTACT_PER_MINUTE', 5),
-            'typing'                   => (bool) env('WUAPI_TYPING', true),
-        ],
+    // WhatsApp: our WuzAPI server (https://github.com/asternic/wuzapi). Every number is an instance
+    // (a WuzAPI "user" with its own token) linked as a device by QR code.
+    'wuzapi' => [
+        'base_url'    => env('WUZAPI_BASE_URL'),
+        'admin_token' => env('WUZAPI_ADMIN_TOKEN'),   // creates and deletes instances
+        'user_token'  => env('WUZAPI_USER_TOKEN'),    // only for wuzapi:import (an instance created outside the app)
+        'webhook_url' => env('WUZAPI_WEBHOOK_URL'),   // public URL of /webhook/wuzapi, reachable from the WuzAPI server
+        'timeout'     => (int) env('WUZAPI_TIMEOUT', 20),
     ],
 
 ];

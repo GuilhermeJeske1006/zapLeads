@@ -6,8 +6,7 @@ use App\Models\Empresa;
 use App\Models\WhatsAppChannel;
 use App\Services\ChannelHealthService;
 use App\Services\WhatsApp\ChannelLinker;
-use App\Services\WhatsApp\WuapiException;
-use Illuminate\Support\Carbon;
+use App\Services\WhatsApp\WuzapiException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
@@ -15,12 +14,12 @@ use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
- * The empresa's WhatsApp numbers. "Conectar WhatsApp" creates a wuapi account and shows its QR code
- * (or a pairing code) until the phone links it; the list reconnects, disconnects and removes them.
+ * The empresa's WhatsApp numbers. "Conectar WhatsApp" creates a WuzAPI instance and shows its QR
+ * code (or a pairing code) until the phone links it; the list reconnects, disconnects and removes them.
  */
 class WhatsAppChannels extends Component
 {
-    /** While linking, the account is read again every few seconds: the QR code rotates. */
+    /** While linking, the instance is read again every few seconds: the QR code rotates. */
     public const LINKING_STATUSES = ['initializing', 'qr_ready', 'authenticating'];
 
     #[Locked]
@@ -43,8 +42,9 @@ class WhatsAppChannels extends Component
     public ?string $qrCodeUrl = null;
     #[Locked]
     public ?string $pairingCode = null;
+    /** A pairing code was asked for before the session was up: it is requested on the next read. */
     #[Locked]
-    public ?string $pairingCodeExpiresAt = null;
+    public bool $pairingPending = false;
 
     protected function rules(): array
     {
@@ -67,29 +67,24 @@ class WhatsAppChannels extends Component
         $this->resetForm();
     }
 
-    /** Creates the wuapi account and opens the panel with its QR code. */
+    /** Creates the WuzAPI instance and opens the panel with its QR code. */
     public function conectar(ChannelLinker $linker): void
     {
         $this->validate();
 
+        $pairingPhone = $this->usePairingCode ? $this->pairingPhone : null;
+
         try {
-            $channel = $linker->connect(
-                Empresa::findOrFail($this->empresaId),
-                trim($this->nome),
-                $this->limiteDiario,
-                $this->isDefault,
-                $this->usePairingCode ? $this->pairingPhone : null,
-            );
-        } catch (InvalidArgumentException) {
-            $this->addError('pairingPhone', __('messages.whatsapp_pairing_phone_invalid'));
-            return;
-        } catch (WuapiException $e) {
+            $channel = $linker->connect(Empresa::findOrFail($this->empresaId), trim($this->nome), $this->limiteDiario, $this->isDefault);
+        } catch (WuzapiException $e) {
             $this->flashFailure($e);
             return;
         }
 
         $this->resetForm();
         $this->linkingId = $channel->id;
+        $this->pairingPhone = (string) $pairingPhone;
+        $this->pairingPending = $pairingPhone !== null;
         $this->refreshLink($linker);
     }
 
@@ -104,21 +99,21 @@ class WhatsAppChannels extends Component
 
         try {
             $account = $linker->refresh($channel);
-        } catch (WuapiException $e) {
-            Log::warning('wuapi account not read while linking', ['whatsapp_channel_id' => $channel->id, 'code' => $e->errorCode]);
+        } catch (WuzapiException $e) {
+            Log::warning('WuzAPI instance not read while linking', ['whatsapp_channel_id' => $channel->id, 'code' => $e->errorCode]);
             return; // the next poll tries again
         }
 
-        if ($channel->fresh()->status === 'ready') {
-            session()->flash('success', __('messages.whatsapp_connect_done', ['numero' => $channel->fresh()->numero, 'canal' => $channel->nome]));
+        if ($channel->status === 'ready') {
+            session()->flash('success', __('messages.whatsapp_connect_done', ['numero' => $channel->numero, 'canal' => $channel->nome]));
             $this->closeLink();
             return;
         }
 
-        $this->qrCodeUrl = $account['qrCodeUrl'] ?? null;
-        if (!empty($account['pairingCode'])) {
-            $this->pairingCode = $account['pairingCode'];
-            $this->pairingCodeExpiresAt = $account['pairingCodeExpiresAt'] ?? null;
+        $this->qrCodeUrl = $account['qrCodeUrl'];
+
+        if ($this->pairingPending && $account['connected']) {
+            $this->pedirCodigo($linker);
         }
     }
 
@@ -133,20 +128,22 @@ class WhatsAppChannels extends Component
         }
 
         try {
-            $code = $linker->requestPairingCode($channel, $this->pairingPhone);
+            $this->pairingCode = $linker->requestPairingCode($channel, $this->pairingPhone) ?: null;
+            $this->pairingPending = false;
         } catch (InvalidArgumentException) {
+            $this->pairingPending = false;
             $this->addError('pairingPhone', __('messages.whatsapp_pairing_phone_invalid'));
-            return;
-        } catch (WuapiException $e) {
+        } catch (WuzapiException $e) {
+            if ($e->errorCode === 'account_not_ready') {
+                $this->pairingPending = true; // the session is still starting: asked again on the next read
+                return;
+            }
+            $this->pairingPending = false;
             $e->errorCode === 'already_linked' ? $this->refreshLink($linker) : $this->flashFailure($e);
-            return;
         }
-
-        $this->pairingCode = $code['code'] ?? null;
-        $this->pairingCodeExpiresAt = $code['expiresAt'] ?? null;
     }
 
-    /** The link expired (15 minutes) or dropped for good: a new session and QR code. */
+    /** The QR code expired or the link dropped for good: a new session and QR code. */
     public function gerarNovoQr(ChannelLinker $linker): void
     {
         $channel = $this->linkingChannel();
@@ -157,16 +154,16 @@ class WhatsAppChannels extends Component
 
     public function reconectar(int $id, ChannelLinker $linker): void
     {
-        $this->reconnect($this->wuapiChannel($id), $linker);
+        $this->reconnect($this->linkedChannel($id), $linker);
     }
 
     public function desconectar(int $id, ChannelLinker $linker): void
     {
-        $channel = $this->wuapiChannel($id);
+        $channel = $this->linkedChannel($id);
 
         try {
             $linker->disconnect($channel);
-        } catch (WuapiException $e) {
+        } catch (WuzapiException $e) {
             $this->flashFailure($e);
             return;
         }
@@ -183,7 +180,7 @@ class WhatsAppChannels extends Component
 
         try {
             $linker->remove($channel);
-        } catch (WuapiException $e) {
+        } catch (WuzapiException $e) {
             $this->flashFailure($e);
             return;
         }
@@ -265,16 +262,12 @@ class WhatsAppChannels extends Component
             ->get();
 
         $linking = $this->linkingId ? $channels->firstWhere('id', $this->linkingId) : null;
-        $empresa = Empresa::find($this->empresaId);
 
         return view('livewire.whatsapp-channels', [
-            'channels'      => $channels,
-            'linking'       => $linking,
-            'linkState'     => $linking ? $this->linkState($linking) : null,
-            'country'       => $empresa?->country ?: 'BR',
-            'codeExpiresAt' => $this->pairingCodeExpiresAt
-                ? Carbon::parse($this->pairingCodeExpiresAt)->setTimezone($empresa?->timezone ?: config('app.timezone'))
-                : null,
+            'channels'  => $channels,
+            'linking'   => $linking,
+            'linkState' => $linking ? $this->linkState($linking) : null,
+            'country'   => Empresa::find($this->empresaId)?->country ?: 'BR',
         ]);
     }
 
@@ -283,7 +276,7 @@ class WhatsAppChannels extends Component
     {
         return match (true) {
             in_array($channel->status, self::LINKING_STATUSES, true) => 'waiting',
-            in_array($channel->disconnect_reason, ['link_timeout', 'qr_timeout'], true) => 'expired',
+            $channel->disconnect_reason === 'qr_timeout' => 'expired',
             $channel->status === 'disconnected' && !in_array($channel->disconnect_reason, ChannelLinker::NEEDS_RECONNECT, true) => 'waiting',
             default => 'lost',
         };
@@ -293,12 +286,13 @@ class WhatsAppChannels extends Component
     {
         try {
             $linker->reconnect($channel);
-        } catch (WuapiException $e) {
+        } catch (WuzapiException $e) {
             $this->flashFailure($e);
             return;
         }
 
-        $this->qrCodeUrl = $this->pairingCode = $this->pairingCodeExpiresAt = null;
+        $this->qrCodeUrl = $this->pairingCode = null;
+        $this->pairingPending = false;
         $this->linkingId = $channel->id;
         $this->refreshLink($linker);
     }
@@ -306,7 +300,7 @@ class WhatsAppChannels extends Component
     private function linkingChannel(): ?WhatsAppChannel
     {
         return $this->linkingId
-            ? WhatsAppChannel::where('empresa_id', $this->empresaId)->where('provider', WhatsAppChannel::PROVIDER_WUAPI)->find($this->linkingId)
+            ? WhatsAppChannel::where('empresa_id', $this->empresaId)->where('provider', WhatsAppChannel::PROVIDER_WUZAPI)->find($this->linkingId)
             : null;
     }
 
@@ -315,29 +309,26 @@ class WhatsAppChannels extends Component
         return WhatsAppChannel::where('empresa_id', $this->empresaId)->findOrFail($id);
     }
 
-    private function wuapiChannel(int $id): WhatsAppChannel
+    private function linkedChannel(int $id): WhatsAppChannel
     {
         return WhatsAppChannel::where('empresa_id', $this->empresaId)
-            ->where('provider', WhatsAppChannel::PROVIDER_WUAPI)
-            ->whereNotNull('wuapi_account_id')
+            ->where('provider', WhatsAppChannel::PROVIDER_WUZAPI)
+            ->whereNotNull('provider_account_id')
             ->findOrFail($id);
     }
 
-    private function flashFailure(WuapiException $e): void
+    private function flashFailure(WuzapiException $e): void
     {
-        Log::warning('wuapi refused a channel action', ['empresa_id' => $this->empresaId, 'code' => $e->errorCode, 'status' => $e->status]);
+        Log::warning('WuzAPI refused a channel action', ['empresa_id' => $this->empresaId, 'code' => $e->errorCode, 'status' => $e->status]);
 
-        session()->flash('error', match (true) {
-            $e->status === 402                              => __('messages.whatsapp_connect_plan_limit'),
-            $e->errorCode === 'unsupported_proxy_location' => __('messages.whatsapp_connect_no_location'),
-            default                                         => __('messages.whatsapp_connect_failed', ['code' => $e->errorCode ?? $e->status ?? '?']),
-        });
+        session()->flash('error', __('messages.whatsapp_connect_failed', ['code' => $e->errorCode]));
     }
 
     private function closeLink(): void
     {
         $this->linkingId = null;
-        $this->qrCodeUrl = $this->pairingCode = $this->pairingCodeExpiresAt = null;
+        $this->qrCodeUrl = $this->pairingCode = null;
+        $this->pairingPending = false;
     }
 
     private function resetForm(): void

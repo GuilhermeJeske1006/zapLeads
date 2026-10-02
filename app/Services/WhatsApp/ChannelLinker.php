@@ -7,148 +7,165 @@ use App\Models\WhatsAppChannel;
 use App\Services\ChannelHealthService;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
 use App\Support\Phone;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
- * A channel's wuapi account: linking a number (QR code or pairing code), keeping its link state
- * from webhooks, the screen and the hourly sync, and unlinking it. Once linked, the number gets
- * the anti-ban pacing: cold outreach is what WhatsApp restricts.
+ * A channel's WuzAPI instance: creating it and linking the number (QR code or pairing code),
+ * keeping its link state from webhooks, the screen and the hourly sync, and unlinking it.
+ * Each instance has its own token and webhook signing key, kept encrypted on the channel.
  */
 class ChannelLinker
 {
     /** Disconnections the session does not recover from on its own: the user must reconnect. */
-    public const NEEDS_RECONNECT = ['logged_out', 'connection_replaced', 'temporary_ban', 'client_outdated', 'link_timeout', 'qr_timeout'];
+    public const NEEDS_RECONNECT = ['logged_out', 'temporary_ban', 'client_outdated', 'qr_timeout'];
 
     public function __construct(
         private readonly WhatsAppProvider $provider,
         private readonly ChannelHealthService $health,
-        private readonly ProxyLocationResolver $locations,
     ) {}
 
     /**
-     * Creates the account (its proxy in the empresa's city) and the channel, waiting for the QR
-     * code. The first channel that can send becomes the default.
+     * Creates the instance and the channel, and starts the session that shows the QR code.
+     * The first channel that can send becomes the default.
      *
-     * @param ?string $pairingPhone link by pairing code instead of QR code
-     * @throws WuapiException
-     * @throws InvalidArgumentException when $pairingPhone can't be read
+     * @throws WuzapiException
      */
-    public function connect(Empresa $empresa, string $nome, int $limiteDiario, bool $isDefault, ?string $pairingPhone = null): WhatsAppChannel
+    public function connect(Empresa $empresa, string $nome, int $limiteDiario, bool $isDefault): WhatsAppChannel
     {
-        if ($pairingPhone !== null) {
-            $pairingPhone = Phone::canonical($pairingPhone, $empresa->country ?? 'BR')
-                ?? throw new InvalidArgumentException('Unreadable phone for the pairing code');
-        }
+        $token = Str::random(48);
+        $hmacKey = Str::random(64);
+        $account = $this->provider->createAccount("zapleads-e{$empresa->id}-" . Str::lower(Str::random(8)), $token, $hmacKey);
 
-        $account = $this->provider->createAccount($nome, $this->locations->for($empresa), $pairingPhone);
+        $channel = $this->createChannel($empresa, $isDefault, [
+            'provider_account_id'      => $account['id'],
+            'provider_token'           => $token,
+            'webhook_hmac_key'         => $hmacKey,
+            'status'                   => 'initializing',
+            'nome'                     => $nome,
+            'limite_diario_prospeccao' => $limiteDiario,
+        ]);
 
-        try {
-            return DB::transaction(function () use ($empresa, $nome, $limiteDiario, $isDefault, $account) {
-                $default = $isDefault || !$empresa->whatsappChannels()->sendable()->exists();
-                if ($default) {
-                    $empresa->whatsappChannels()->update(['is_default' => false]);
-                }
+        $this->provider->connect($channel);
 
-                return WhatsAppChannel::create([
-                    'empresa_id'               => $empresa->id,
-                    'provider'                 => WhatsAppChannel::PROVIDER_WUAPI,
-                    'wuapi_account_id'         => (string) $account['id'],
-                    'status'                   => $account['status'] ?? 'initializing',
-                    'nome'                     => $nome,
-                    'is_default'               => $default,
-                    'ativo'                    => true,
-                    'limite_diario_prospeccao' => $limiteDiario,
-                ]);
-            });
-        } catch (\Throwable $e) {
-            // An account nobody can see would keep a slot (and bill) on wuapi.
-            rescue(fn () => $this->provider->deleteAccount((string) $account['id']), report: false);
-            throw $e;
-        }
+        return $channel;
     }
 
-    /** @return array<string, mixed> the account as wuapi has it now (qrCodeUrl, pairingCode...) */
-    public function refresh(WhatsAppChannel $channel): array
+    /**
+     * An instance created outside the app (e.g. on the WuzAPI dashboard), found by its token:
+     * its webhook now points here, signed with a new key.
+     *
+     * @throws WuzapiException
+     * @throws InvalidArgumentException when no instance has the token, or a channel already uses it
+     */
+    public function import(Empresa $empresa, string $token, string $nome, bool $isDefault): WhatsAppChannel
     {
-        $account = $this->provider->getAccount($channel->wuapi_account_id);
-        $this->apply($channel, $account);
+        $account = $this->provider instanceof WuzapiProvider ? $this->provider->findAccountByToken($token) : null;
+        if (!$account || empty($account['id'])) {
+            throw new InvalidArgumentException('No WuzAPI instance has this token');
+        }
+        if (WhatsAppChannel::where('provider', WhatsAppChannel::PROVIDER_WUZAPI)->where('provider_account_id', (string) $account['id'])->exists()) {
+            throw new InvalidArgumentException("WuzAPI instance {$account['id']} is already a channel");
+        }
+
+        $hmacKey = Str::random(64);
+        $channel = $this->createChannel($empresa, $isDefault, [
+            'provider_account_id' => (string) $account['id'],
+            'provider_token'      => $token,
+            'webhook_hmac_key'    => $hmacKey,
+            'nome'                => $nome,
+        ]);
+
+        $this->provider->configureWebhook($channel, $hmacKey);
+        $this->provider->connect($channel);
+        $this->refresh($channel);
+
+        return $channel;
+    }
+
+    /**
+     * Reads the instance's state: whether the phone is linked, the current QR code.
+     *
+     * @param ?string $reason why it changed, from the webhook event that triggered the read
+     * @return array{connected: bool, loggedIn: bool, qrCodeUrl: ?string, phone: ?string}
+     */
+    public function refresh(WhatsAppChannel $channel, ?string $reason = null): array
+    {
+        $account = $this->provider->getAccount($channel);
+        $this->apply($channel, $account, $reason);
 
         return $account;
     }
 
     /**
-     * The account as last seen on its channel. Events arrive late and out of order: a snapshot
-     * older than the one applied is ignored. A temporary ban pauses prospecting; a number that is
-     * ready gets the pacing unless someone set it on wuapi.
+     * The instance's state on its channel, in the screen's words: ready (linked and connected),
+     * qr_ready, initializing or disconnected (with why, when known). A temporary ban pauses
+     * prospecting: the number was sending like a machine.
      *
-     * @param array<string, mixed> $account
-     * @return bool whether it was applied
+     * @param array{connected: bool, loggedIn: bool, qrCodeUrl: ?string, phone: ?string} $account
      */
-    public function apply(WhatsAppChannel $channel, array $account): bool
+    public function apply(WhatsAppChannel $channel, array $account, ?string $reason = null): void
     {
-        $updatedAt = !empty($account['updatedAt']) ? Carbon::parse($account['updatedAt']) : null;
-        if ($updatedAt && $channel->wuapi_updated_at && $updatedAt->lt($channel->wuapi_updated_at)) {
-            return false;
+        $status = match (true) {
+            $account['loggedIn'] && $account['connected'] => 'ready',
+            !$account['loggedIn'] && $account['qrCodeUrl'] !== null => 'qr_ready',
+            $account['connected'] && !$account['loggedIn'] => 'initializing',
+            default => 'disconnected',
+        };
+
+        if ($status === 'ready' && $channel->status !== 'ready') {
+            $channel->last_connected_at = now();
         }
 
-        $channel->fill([
-            'status'            => isset($account['status']) ? mb_substr((string) $account['status'], 0, 20) : $channel->status,
-            'disconnect_reason' => isset($account['disconnectReason']) ? mb_substr((string) $account['disconnectReason'], 0, 40) : null,
-            'wuapi_updated_at'  => $updatedAt ?? $channel->wuapi_updated_at,
-        ]);
-        if (!empty($account['phone'])) {
-            $channel->numero = Phone::canonical((string) $account['phone']) ?? (string) $account['phone'];
-        }
-        if (!empty($account['lastConnectedAt'])) {
-            $channel->last_connected_at = Carbon::parse($account['lastConnectedAt']);
+        $channel->status = $status;
+        $channel->disconnect_reason = match (true) {
+            $status === 'ready' => null,
+            $reason !== null => $reason,
+            $status === 'disconnected' => $channel->disconnect_reason,
+            default => null,
+        };
+        if ($account['phone']) {
+            $channel->numero = $account['phone'];
         }
         $channel->save();
 
-        if ($channel->disconnect_reason === 'temporary_ban') {
+        if ($reason === 'temporary_ban') {
             $this->health->pause($channel, 'temporary_ban');
         }
-
-        if ($channel->status === 'ready' && !($account['pacing']['custom'] ?? false)) {
-            $this->applyPacing($channel);
-        }
-
-        return true;
     }
 
-    /** Restarts the session: a lost link gets a new QR code. */
+    /** Starts the session again: a lost link gets a new QR code. */
     public function reconnect(WhatsAppChannel $channel): void
     {
-        $this->apply($channel, $this->provider->reconnectAccount($channel->wuapi_account_id));
+        $this->provider->connect($channel);
+        $this->refresh($channel);
     }
 
-    /** @return array{code: string, expiresAt: string} */
-    public function requestPairingCode(WhatsAppChannel $channel, string $phone): array
+    /** @throws InvalidArgumentException when $phone can't be read */
+    public function requestPairingCode(WhatsAppChannel $channel, string $phone): string
     {
-        $e164 = Phone::canonical($phone, $channel->empresa?->country ?? 'BR');
-        if ($e164 === null) {
-            throw new InvalidArgumentException('Unreadable phone for the pairing code');
-        }
+        $e164 = Phone::canonical($phone, $channel->empresa?->country ?? 'BR')
+            ?? throw new InvalidArgumentException('Unreadable phone for the pairing code');
 
-        return $this->provider->requestPairingCode($channel->wuapi_account_id, $e164);
+        return $this->provider->requestPairingCode($channel, $e164);
     }
 
-    /** Unlinks the phone (wuapi stops billing it); reconnecting asks for a new QR code. */
+    /** Unlinks the phone; reconnecting asks for a new QR code. */
     public function disconnect(WhatsAppChannel $channel): void
     {
-        $this->apply($channel, $this->provider->logoutAccount($channel->wuapi_account_id));
+        $this->provider->logoutAccount($channel);
         $channel->update(['status' => 'disconnected', 'disconnect_reason' => 'logged_out']);
     }
 
-    /** Deletes the account on wuapi, then the channel. Conversations keep their history. */
+    /** Deletes the instance on WuzAPI, then the channel. Conversations keep their history. */
     public function remove(WhatsAppChannel $channel): void
     {
-        if ($channel->provider === WhatsAppChannel::PROVIDER_WUAPI && $channel->wuapi_account_id) {
+        if ($channel->provider === WhatsAppChannel::PROVIDER_WUZAPI && $channel->provider_account_id) {
             try {
-                $this->provider->deleteAccount($channel->wuapi_account_id);
-            } catch (WuapiException $e) {
+                $this->provider->deleteAccount($channel);
+            } catch (WuzapiException $e) {
                 if ($e->errorCode !== 'not_found') {
                     throw $e;
                 }
@@ -159,46 +176,46 @@ class ChannelLinker
     }
 
     /**
-     * Reads every linked channel's account, in case a webhook was missed.
+     * Reads every linked channel's instance, in case a webhook was missed.
      *
-     * @return ?int channels read, null without an API key
+     * @return ?int channels read, null without a WuzAPI server configured
      */
     public function syncAll(): ?int
     {
-        if (!config('services.wuapi.key')) {
+        if (!config('services.wuzapi.base_url')) {
             return null;
         }
 
         $read = 0;
-        WhatsAppChannel::where('provider', WhatsAppChannel::PROVIDER_WUAPI)->whereNotNull('wuapi_account_id')
+        WhatsAppChannel::where('provider', WhatsAppChannel::PROVIDER_WUZAPI)->whereNotNull('provider_account_id')
             ->each(function (WhatsAppChannel $channel) use (&$read) {
                 try {
                     $this->refresh($channel);
                     $read++;
-                } catch (WuapiException $e) {
-                    Log::warning('wuapi account not read', ['whatsapp_channel_id' => $channel->id, 'code' => $e->errorCode]);
+                } catch (WuzapiException $e) {
+                    Log::warning('WuzAPI instance not read', ['whatsapp_channel_id' => $channel->id, 'code' => $e->errorCode]);
                 }
             });
 
         return $read;
     }
 
-    /** A failure is only logged: the next state change or sync tries again. */
-    private function applyPacing(WhatsAppChannel $channel): void
+    /** @param array<string, mixed> $attributes */
+    private function createChannel(Empresa $empresa, bool $isDefault, array $attributes): WhatsAppChannel
     {
-        $pacing = config('services.wuapi.pacing');
-        if (!$pacing['messages_per_minute'] && !$pacing['first_contact_per_minute'] && !$pacing['typing']) {
-            return; // every protection off: wuapi's default
-        }
+        return DB::transaction(function () use ($empresa, $isDefault, $attributes) {
+            $default = $isDefault || !$empresa->whatsappChannels()->sendable()->exists();
+            if ($default) {
+                $empresa->whatsappChannels()->update(['is_default' => false]);
+            }
 
-        try {
-            $this->provider->updatePacing($channel->wuapi_account_id, [
-                'messagesPerMinute'     => (int) $pacing['messages_per_minute'],
-                'firstContactPerMinute' => (int) $pacing['first_contact_per_minute'],
-                'typing'                => ['enabled' => (bool) $pacing['typing']],
+            return WhatsAppChannel::create([
+                'empresa_id' => $empresa->id,
+                'provider'   => WhatsAppChannel::PROVIDER_WUZAPI,
+                'is_default' => $default,
+                'ativo'      => true,
+                ...$attributes,
             ]);
-        } catch (WuapiException $e) {
-            Log::warning('wuapi pacing not set', ['whatsapp_channel_id' => $channel->id, 'code' => $e->errorCode]);
-        }
+        });
     }
 }

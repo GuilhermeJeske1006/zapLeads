@@ -11,12 +11,12 @@ class CheckWhatsAppChannels extends Command
 {
     protected $signature = 'whatsapp:check-channels';
 
-    protected $description = "Read each channel's link state from wuapi and pause prospecting on numbers at risk (scheduled hourly)";
+    protected $description = "Read each channel's link state from WuzAPI and pause prospecting on numbers at risk (scheduled hourly)";
 
     public function handle(ChannelHealthService $health, ChannelLinker $linker): int
     {
         $synced = $linker->syncAll();
-        $this->info($synced === null ? 'wuapi accounts not read (no API key).' : "Channels synced from wuapi: {$synced}.");
+        $this->info($synced === null ? 'WuzAPI instances not read (no WUZAPI_BASE_URL).' : "Channels synced from WuzAPI: {$synced}.");
 
         WhatsAppChannel::where('ativo', true)->whereNull('prospeccao_pausada_em')->each(fn (WhatsAppChannel $channel) => $health->checkOptOutRate($channel));
 

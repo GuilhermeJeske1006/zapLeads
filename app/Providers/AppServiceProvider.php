@@ -5,7 +5,7 @@ namespace App\Providers;
 use Anthropic\Client as AnthropicClient;
 use App\Services\Costs\UsageMeter;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
-use App\Services\WhatsApp\WuapiProvider;
+use App\Services\WhatsApp\WuzapiProvider;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -17,7 +17,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->bind(AnthropicClient::class, fn () => new AnthropicClient(apiKey: config('services.anthropic.key')));
 
-        $this->app->bind(WhatsAppProvider::class, WuapiProvider::class);
+        $this->app->bind(WhatsAppProvider::class, WuzapiProvider::class);
 
         // Its context (empresa, search, lead) must not leak from one queued job to the next.
         $this->app->scoped(UsageMeter::class);
