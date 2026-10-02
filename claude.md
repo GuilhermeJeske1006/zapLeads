@@ -18,10 +18,12 @@ Multi-tenant (one `Empresa` per user). Onboarding wizard before app access.
 php artisan serve       # http://localhost:8000
 npm run dev             # Vite HMR
 php artisan queue:work --queue=default,enrichment  # jobs; "enrichment" runs lead enrichment
-php artisan schedule:work  # hourly whatsapp:check-channels (channel quality, auto-pause)
+php artisan schedule:work  # hourly whatsapp:check-channels (channel quality, auto-pause); monthly Receita import
+php artisan queue:work receita --queue=receita --timeout=14400  # the monthly Receita import (hours long)
 ```
 
 Migrate + seed: `php artisan migrate --seed`
+Receita (local CNPJ data, Postgres): `docker compose up -d receita-db`, then `php artisan migrate --database=receita --path=database/migrations/receita`; load with `php artisan receita:import` (≈ 7 GB download for the month; zips deleted once read)
 Master admin: `php artisan make:master-admin`
 
 ## Auth
@@ -48,6 +50,10 @@ STRIPE_PRICE_ID=price_...
 CASHIER_CURRENCY=brl
 PLAN_TRIAL_DAYS=14
 PLAN_PRICE_BRL=9700
+RECEITA_DB_*=                    # Postgres of the Receita copy (docker-compose.yml: port 5433, receita/receita)
+RECEITA_UFS=SC                   # states imported by receita:import
+RECEITA_BASE_URL=                # default: the official Nextcloud share; {mes} = AAAA-MM
+RECEITA_KEEP_ZIPS=false          # keep the zips (needed for receita:import --sem-download)
 ```
 
 Pusher: set `BROADCAST_CONNECTION=pusher` + `PUSHER_*` vars for real-time chat.
@@ -109,6 +115,7 @@ app/
     Prospecting/Providers/     # GooglePlacesProvider, MapboxPlacesProvider
     Prospecting/OutreachService.php  # review queue, 24h window, templates
     Enrichment/                # LeadEnrichmentService + Steps/ (Place Details, site, CNPJ, web research, Lookup, resolver)
+    Receita/                   # local CNPJ copy: ReceitaImporter (receita:import), ReceitaDownloader, ReceitaSchema
     Scoring/LeadScoringService.php  # lead_score v2 (fit + contact + pain + proximity)
     Costs/UsageMeter.php       # prices every paid call into api_usages (config/costs.php)
     Metrics/FunnelReport.php   # prospecting funnel, reply rate by template/channel
@@ -122,6 +129,7 @@ app/
     AutoRespondJob.php         # AI auto-reply
     ProcessSequenceStepJob.php
     FindInternetLeadsJob.php
+    ImportReceitaJob.php       # monthly CNPJ load, "receita" queue connection
   Events/
     NewMessageReceived.php     # broadcast via Pusher
     MessageSent.php
@@ -175,3 +183,4 @@ Webhook: `POST /webhook/twilio` — receives inbound messages, fires `NewMessage
 - A/B: `AngleExperiment::suggest()` picks the first message's angle (least sent until 30 sends per angle, then the best reply rate 80% / explore 20%). Only `etapa = 0` attempts count.
 - Channel health: `ChannelHealthService` pauses prospecting on a channel (quality dropped to LOW, sender OFFLINE, ≥10% opt-outs among API prospects in 7 days); `OutreachService` then refuses with `channel_paused`. Only the user resumes it (`WhatsAppChannels::retomarProspeccao`).
 - Phones: match, dedupe and send by `telefone_e164` (`App\Support\Phone::canonical()`, read with `empresas.country`); `telefone` keeps the raw input. Never compare raw `telefone` strings. `Lead`/`Conversation` fill `telefone_e164` on save; `php artisan leads:normalize-phones` re-runs the backfill.
+- Receita (CNPJ open data): a Postgres of its own (`receita` connection), shared by every empresa and read-only for the app. Query `atual.<table>` (estabelecimentos, empresas, socios, simples, qualificacoes); each monthly load goes into `receita_AAAA_MM` and swaps in only when complete (`ReceitaSchema::swap`), the previous one stays as `anterior`. Compare names with `App\Support\NomeNormalizer` (`nome()` for companies, `lugar()` for cities/streets), the same rules the import used. No CPF is imported. Tests use the `receita_test` database (`Tests\Concerns\UsesReceitaDb`) and are skipped when the container is down.
