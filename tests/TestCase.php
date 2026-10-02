@@ -29,6 +29,8 @@ abstract class TestCase extends BaseTestCase
             'services.wuzapi.admin_token' => 'admin-test-token',
             'services.wuzapi.user_token'  => null,
             'services.wuzapi.webhook_url' => 'https://zapleads.test/webhook/wuzapi',
+            // Never the real Receita share (≈ 7 GB a month).
+            'services.receita.base_url'   => 'https://receita.test/{mes}/',
         ]);
     }
 
