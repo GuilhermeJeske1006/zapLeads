@@ -16,6 +16,18 @@ final class NomeNormalizer
 
     private const STOP_PHRASES = ['comercio de', 'filial'];
 
+    private const STREET_TYPES = [
+        'r', 'rua', 'av', 'avenida', 'rod', 'rodovia', 'tv', 'trav', 'travessa', 'al', 'alameda', 'pc', 'pca', 'praca',
+        'estr', 'estrada', 'serv', 'servidao', 'lgo', 'largo', 'vl', 'viela', 'bc', 'beco', 'ld', 'ladeira', 'via',
+    ];
+
+    private const TITLES = [
+        'dr', 'dra', 'doutor', 'doutora', 'prof', 'profa', 'professor', 'professora', 'pe', 'padre', 'cel', 'coronel',
+        'gov', 'governador', 'pres', 'presidente', 'sen', 'senador', 'dep', 'deputado', 'maj', 'major', 'cap', 'capitao',
+        'ten', 'tenente', 'sgt', 'sargento', 'eng', 'engenheiro', 'des', 'desembargador', 'min', 'ministro', 'ver', 'vereador',
+        'gen', 'general', 'mal', 'marechal', 'alm', 'almirante', 'brig', 'brigadeiro', 'sto', 'santo', 'sta', 'santa',
+    ];
+
     /** Company names (nome fantasia, razão social, a lead's name). */
     public static function nome(?string $name): string
     {
@@ -42,6 +54,20 @@ final class NomeNormalizer
     public static function lugar(?string $name): string
     {
         return self::words(self::ascii($name));
+    }
+
+    /**
+     * Street names without the street type and titles, which Google abbreviates and the registry
+     * spells out: "R. Dr. João Bauer" and "RUA DOUTOR JOAO BAUER" both become "joao bauer".
+     */
+    public static function rua(?string $name): string
+    {
+        $words = explode(' ', self::lugar($name));
+        if (in_array($words[0], self::STREET_TYPES, true) && count($words) > 1) {
+            array_shift($words);
+        }
+
+        return implode(' ', array_filter($words, fn (string $word) => !in_array($word, self::TITLES, true)));
     }
 
     private static function ascii(?string $text): string

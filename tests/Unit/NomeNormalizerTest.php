@@ -49,6 +49,17 @@ class NomeNormalizerTest extends TestCase
         $this->assertSame('', NomeNormalizer::lugar(null));
     }
 
+    public function test_streets_without_type_and_titles(): void
+    {
+        $this->assertSame('joao bauer', NomeNormalizer::rua('R. Dr. João Bauer'));
+        $this->assertSame('joao bauer', NomeNormalizer::rua('RUA DOUTOR JOAO BAUER'));
+        $this->assertSame('beira rio', NomeNormalizer::rua('Av. Beira Rio'));
+        $this->assertSame('do futuro', NomeNormalizer::rua('R. do Futuro'));
+        $this->assertSame('catarina', NomeNormalizer::rua('Rua Sta. Catarina'));
+        $this->assertSame('rua', NomeNormalizer::rua('Rua'), 'a lone word is kept');
+        $this->assertSame('', NomeNormalizer::rua(null));
+    }
+
     public function test_places_keep_every_word(): void
     {
         $this->assertSame('sao jose dos pinhais', NomeNormalizer::lugar('São José dos Pinhais'));
