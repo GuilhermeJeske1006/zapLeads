@@ -39,6 +39,9 @@ class Lead extends Model
         'cnpj_match_metodo',
         'cnpj_match_score',
         'cnpj_candidatos',
+        'is_mei',
+        'natureza_juridica',
+        'descartado_em',
         'razao_social',
         'decisor_nome',
         'decisor_cargo',
@@ -69,6 +72,8 @@ class Lead extends Model
         'dossie' => 'array',
         'cnpj_match_score' => 'integer',
         'cnpj_candidatos' => 'array',
+        'is_mei' => 'boolean',
+        'descartado_em' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -77,6 +82,11 @@ class Lead extends Model
         static::saving(function (Lead $lead) {
             if ($lead->isDirty('telefone') && !$lead->isDirty('telefone_e164')) {
                 $lead->telefone_e164 = Phone::canonical($lead->telefone, $lead->empresa?->country ?? 'BR');
+            }
+
+            // Personal data of discarded leads is purged after a while (leads:purge-discarded).
+            if ($lead->isDirty('status')) {
+                $lead->descartado_em = $lead->status === 'descartado' ? ($lead->descartado_em ?? now()) : null;
             }
         });
     }
@@ -104,6 +114,11 @@ class Lead extends Model
     public function contacts(): HasMany
     {
         return $this->hasMany(LeadContact::class);
+    }
+
+    public function socios(): HasMany
+    {
+        return $this->hasMany(LeadSocio::class);
     }
 
     /** The contact enrichment picked as the lead's WhatsApp (its value is leads.telefone). */

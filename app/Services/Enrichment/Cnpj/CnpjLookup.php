@@ -23,8 +23,8 @@ class CnpjLookup
     /** @return array|null see CnpjProviderInterface::lookup() */
     public function find(string $cnpj): ?array
     {
-        // v2: answers now carry uf and municipio.
-        $key = "cnpj:v2:{$cnpj}";
+        // v3: answers carry uf, municipio, natureza_juridica and the partners' age range and entry date.
+        $key = "cnpj:v3:{$cnpj}";
 
         foreach ((array) config('services.cnpj.providers', array_keys(self::PROVIDERS)) as $name) {
             $name = trim($name);

@@ -7,6 +7,7 @@ use App\Models\Lead;
 use App\Models\User;
 use App\Services\Enrichment\LeadEnrichmentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -57,6 +58,51 @@ class CnpjStepTest extends TestCase
 
         $this->assertSame('João dos Santos', $single->fresh()->decisor_nome);
         $this->assertSame(['Ana Paula da Silva', 'Titular (MEI)', 'MEI'], [$mei->fresh()->decisor_nome, $mei->fresh()->decisor_cargo, $mei->fresh()->porte]);
+    }
+
+    public function test_partners_are_stored_without_the_cpf(): void
+    {
+        Http::fake(['brasilapi.com.br/api/cnpj/v1/' . self::CNPJ => Http::response($this->receita([
+            'codigo_natureza_juridica' => 2062,
+            'qsa' => [
+                ['nome_socio' => 'MARIA DE SOUZA', 'codigo_qualificacao_socio' => 49, 'qualificacao_socio' => 'Sócio-Administrador',
+                 'identificador_de_socio' => 2, 'codigo_faixa_etaria' => 5, 'data_entrada_sociedade' => '2015-03-10', 'cnpj_cpf_do_socio' => '***240659**'],
+                ['nome_socio' => 'HOLDING BELLA LTDA', 'codigo_qualificacao_socio' => 22, 'qualificacao_socio' => 'Sócio',
+                 'identificador_de_socio' => 1, 'cnpj_cpf_do_socio' => '11222333000181'],
+            ],
+        ]))]);
+        $lead = $this->lead();
+
+        app(LeadEnrichmentService::class)->enrich($lead);
+        app(LeadEnrichmentService::class)->enrich($lead->fresh()); // a second run replaces, never duplicates
+
+        $socios = $lead->socios()->orderBy('nome')->get();
+        $this->assertSame(['HOLDING BELLA LTDA', 'MARIA DE SOUZA'], $socios->pluck('nome')->all());
+        $maria = $socios->last();
+        $this->assertSame(['pf', 49, 'Sócio-Administrador', 5, '2015-03-10', 'cnpj_receita', $lead->empresa_id],
+            [$maria->tipo, $maria->qualificacao_codigo, $maria->qualificacao, $maria->faixa_etaria, $maria->data_entrada->toDateString(), $maria->origem, $maria->empresa_id]);
+        $this->assertSame('pj', $socios->first()->tipo);
+        $this->assertSame(['2062', false], [$lead->fresh()->natureza_juridica, $lead->fresh()->is_mei]);
+
+        $stored = json_encode(DB::table('lead_socios')->get());
+        $this->assertStringNotContainsString('***240659**', $stored);
+        $this->assertStringNotContainsString('cpf', $stored);
+    }
+
+    public function test_a_holding_company_is_not_the_decision_maker_and_a_mei_phone_is_the_owners(): void
+    {
+        Http::fake(['brasilapi.com.br/*' => Http::sequence()
+            ->push($this->receita(['qsa' => [['nome_socio' => 'HOLDING BELLA LTDA', 'codigo_qualificacao_socio' => 22, 'qualificacao_socio' => 'Sócio', 'identificador_de_socio' => 1]]]))
+            ->push($this->receita(['qsa' => [], 'opcao_pelo_mei' => true, 'razao_social' => '45.678.901 ANA PAULA DA SILVA'])),
+        ]);
+
+        app(LeadEnrichmentService::class)->enrich($holding = $this->lead());
+        app(LeadEnrichmentService::class)->enrich($mei = $this->lead('45678901000102'));
+
+        $this->assertNull($holding->fresh()->decisor_nome);
+        $this->assertTrue($mei->fresh()->is_mei);
+        $phone = $mei->contacts()->where('valor_e164', '+5547999990000')->sole();
+        $this->assertSame(['cnpj_receita_mei', true, ['cnpj_receita_mei']], [$phone->origem, $phone->provavel_decisor, $phone->origens]);
     }
 
     public function test_inactive_company_is_discarded(): void

@@ -45,9 +45,10 @@ class ReceitaLocalCnpjProviderTest extends TestCase
         $this->assertSame(['ME', 'ATIVA', '2015-03-10', '9602-5/01'], [$data['porte'], $data['situacao'], $data['data_abertura'], $data['cnae']]);
         $this->assertSame(['4733221100', '47999990000'], $data['telefones']);
         $this->assertSame(['SC', 'brusque'], [$data['uf'], $data['municipio']]);
+        $this->assertSame('2062', $data['natureza_juridica']);
         $this->assertSame([
-            ['nome' => 'MARIA DE SOUZA', 'qualificacao_codigo' => 49, 'qualificacao' => 'Sócio-Administrador'],
-            ['nome' => 'JOAO DE SOUZA', 'qualificacao_codigo' => 22, 'qualificacao' => 'Sócio'],
+            ['nome' => 'MARIA DE SOUZA', 'qualificacao_codigo' => 49, 'qualificacao' => 'Sócio-Administrador', 'identificador' => 2, 'faixa_etaria' => 5, 'data_entrada' => '2015-03-10'],
+            ['nome' => 'JOAO DE SOUZA', 'qualificacao_codigo' => 22, 'qualificacao' => 'Sócio', 'identificador' => 2, 'faixa_etaria' => 5, 'data_entrada' => '2018-01-01'],
         ], $data['socios']);
     }
 
@@ -72,7 +73,7 @@ class ReceitaLocalCnpjProviderTest extends TestCase
         $this->assertSame('STUDIO BELLA', $local['nome_fantasia']);
         $this->assertSame(['BAIXADA', 'BRUSQUE'], [$remote['situacao'], $remote['municipio']], 'not in the copy (closed): the public API tells');
         Http::assertSentCount(1);
-        $this->assertFalse(Cache::has('cnpj:v2:22333444000181'));
-        $this->assertTrue(Cache::has('cnpj:v2:44555666000181'));
+        $this->assertFalse(Cache::has('cnpj:v3:22333444000181'));
+        $this->assertTrue(Cache::has('cnpj:v3:44555666000181'));
     }
 }

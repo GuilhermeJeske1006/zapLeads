@@ -27,6 +27,9 @@ class LeadContact extends Model
         'is_primary',
         'evidencia',
         'verificado_em',
+        'origens',
+        'tem_whatsapp',
+        'business_name',
     ];
 
     protected $casts = [
@@ -34,6 +37,8 @@ class LeadContact extends Model
         'provavel_decisor' => 'boolean',
         'is_primary'       => 'boolean',
         'verificado_em'    => 'datetime',
+        'origens'          => 'array',
+        'tem_whatsapp'     => 'boolean',
     ];
 
     public function lead(): BelongsTo

@@ -355,6 +355,7 @@ return [
     'contact_origin_linktree' => 'Página de enlaces (bio)',
     'contact_origin_website' => 'Sitio',
     'contact_origin_cnpj_receita' => 'Receita Federal (Brasil)',
+    'contact_origin_cnpj_receita_mei' => 'Receita Federal (Brasil, MEI)',
     'contact_origin_web_research' => 'Búsqueda web',
     'contact_origin_twilio_lookup' => 'Twilio Lookup',
     'contact_origin_manual' => 'Registrado manualmente',

@@ -21,7 +21,7 @@ class ReceitaLocalCnpjProvider implements CnpjProviderInterface
             ->leftJoin('atual.empresas as em', 'em.cnpj_basico', '=', 'e.cnpj_basico')
             ->leftJoin('atual.simples as s', 's.cnpj_basico', '=', 'e.cnpj_basico')
             ->where('e.cnpj', $cnpj)
-            ->first(['e.*', 'em.razao_social', 'em.porte', 's.opcao_mei']);
+            ->first(['e.*', 'em.razao_social', 'em.porte', 'em.natureza_juridica', 's.opcao_mei']);
 
         if ($row === null) {
             return null;
@@ -31,7 +31,7 @@ class ReceitaLocalCnpjProvider implements CnpjProviderInterface
             ->leftJoin('atual.qualificacoes as q', 'q.codigo', '=', 'so.qualificacao')
             ->where('so.cnpj_basico', $row->cnpj_basico)
             ->orderBy('so.data_entrada')
-            ->get(['so.nome', 'so.qualificacao', 'q.descricao']);
+            ->get(['so.nome', 'so.qualificacao', 'q.descricao', 'so.identificador', 'so.faixa_etaria', 'so.data_entrada']);
 
         return [
             'razao_social'  => $row->razao_social,
@@ -46,9 +46,13 @@ class ReceitaLocalCnpjProvider implements CnpjProviderInterface
                 'nome'                => $socio->nome,
                 'qualificacao_codigo' => (int) $socio->qualificacao,
                 'qualificacao'        => (string) $socio->descricao,
+                'identificador'       => $socio->identificador !== null ? (int) $socio->identificador : null,
+                'faixa_etaria'        => $socio->faixa_etaria ? (int) $socio->faixa_etaria : null,
+                'data_entrada'        => $socio->data_entrada,
             ])->all(),
-            'uf'            => $row->uf,
-            'municipio'     => $row->municipio,
+            'uf'                => $row->uf,
+            'municipio'         => $row->municipio,
+            'natureza_juridica' => $row->natureza_juridica,
         ];
     }
 

@@ -43,6 +43,7 @@ class ContactResolverStep implements EnrichmentStep
             'valor_e164'       => $phone['e164'],
             'line_type'        => $phone['line_type'],
             'origem'           => $phone['origem'],
+            'origens'          => $phone['origens'],
             'confianca'        => $phone['confianca'],
             'provavel_decisor' => $phone['decisor'] && ($phone['whatsapp'] || $phone['line_type'] === 'mobile'),
             'evidencia'        => $phone['evidencia'],
@@ -66,6 +67,7 @@ class ContactResolverStep implements EnrichmentStep
                 [
                     'empresa_id' => $lead->empresa_id,
                     'origem'     => $signal->origem,
+                    'origens'    => [$signal->origem],
                     'confianca'  => self::OTHER_CONFIDENCE[$signal->origem] ?? 50,
                     'evidencia'  => $signal->evidencia ? mb_substr($signal->evidencia, 0, 255) : null,
                 ],

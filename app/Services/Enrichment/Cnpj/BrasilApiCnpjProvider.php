@@ -61,9 +61,13 @@ class BrasilApiCnpjProvider implements CnpjProviderInterface
                 'nome'                => (string) ($socio['nome_socio'] ?? ''),
                 'qualificacao_codigo' => (int) ($socio['codigo_qualificacao_socio'] ?? 0),
                 'qualificacao'        => (string) ($socio['qualificacao_socio'] ?? ''),
+                'identificador'       => isset($socio['identificador_de_socio']) ? (int) $socio['identificador_de_socio'] : null,
+                'faixa_etaria'        => !empty($socio['codigo_faixa_etaria']) ? (int) $socio['codigo_faixa_etaria'] : null,
+                'data_entrada'        => ($socio['data_entrada_sociedade'] ?? '') ?: null,
             ], array_filter($data['qsa'] ?? [], fn ($socio) => !empty($socio['nome_socio'])))),
-            'uf'            => ($data['uf'] ?? '') ?: null,
-            'municipio'     => ($data['municipio'] ?? '') ?: null,
+            'uf'                => ($data['uf'] ?? '') ?: null,
+            'municipio'         => ($data['municipio'] ?? '') ?: null,
+            'natureza_juridica' => !empty($data['codigo_natureza_juridica']) ? str_pad((string) $data['codigo_natureza_juridica'], 4, '0', STR_PAD_LEFT) : null,
         ];
     }
 

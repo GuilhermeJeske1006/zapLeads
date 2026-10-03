@@ -20,7 +20,7 @@ namespace App\Services\Enrichment;
 final class ContactScorer
 {
     private const WHATSAPP_BASE = ['website_wa_link' => 95, 'website_wa_text' => 90, 'linktree' => 90];
-    private const MOBILE_BASE = ['google_places' => 70, 'website_tel' => 70, 'linktree' => 70, 'manual' => 70, 'cnpj_receita' => 55, 'web_research' => 55];
+    private const MOBILE_BASE = ['google_places' => 70, 'website_tel' => 70, 'linktree' => 70, 'manual' => 70, 'cnpj_receita' => 55, 'cnpj_receita_mei' => 55, 'web_research' => 55];
 
     /**
      * One entry per phone number found.

@@ -20,6 +20,12 @@ class CnpjStep implements EnrichmentStep
 
     private const NAME_PARTICLES = ['da', 'das', 'de', 'do', 'dos', 'e'];
 
+    /** Registry "identificador de sócio". */
+    private const TIPOS_SOCIO = [1 => 'pj', 2 => 'pf', 3 => 'estrangeiro'];
+
+    /** A big company lists dozens of directors; the first ones are enough. */
+    private const MAX_SOCIOS = 30;
+
     public function __construct(
         private readonly CnpjLookup $lookup,
     ) {}
@@ -40,6 +46,8 @@ class CnpjStep implements EnrichmentStep
             'porte'              => $data['porte'],
             'data_abertura'      => $data['data_abertura'],
             'situacao_cadastral' => $data['situacao'],
+            'is_mei'             => $data['porte'] !== null ? $data['porte'] === 'MEI' : null,
+            'natureza_juridica'  => $data['natureza_juridica'] ?? null,
             'dossie'             => array_merge($lead->dossie ?? [], array_filter([
                 'cnae'          => $data['cnae'],
                 'nome_fantasia' => $data['nome_fantasia'],
@@ -56,10 +64,13 @@ class CnpjStep implements EnrichmentStep
             $lead->decisor_cargo = $decisor['cargo'];
         }
 
-        // In MEI/ME the registry phone is usually the owner's own.
+        $this->saveSocios($lead, $data['socios']);
+
+        // In MEI/ME the registry phone is usually the owner's own; in a MEI the company is the person.
         $ownersPhone = in_array($data['porte'], ['MEI', 'ME'], true);
+        $origem = $data['porte'] === 'MEI' ? 'cnpj_receita_mei' : 'cnpj_receita';
         foreach ($data['telefones'] as $phone) {
-            $ctx->addPhone($phone, 'cnpj_receita', decisor: $ownersPhone, evidencia: "Receita Federal (CNPJ {$lead->cnpj})");
+            $ctx->addPhone($phone, $origem, decisor: $ownersPhone, evidencia: "Receita Federal (CNPJ {$lead->cnpj})");
         }
 
         if ($data['email']) {
@@ -68,10 +79,37 @@ class CnpjStep implements EnrichmentStep
     }
 
 
-    /** @return array{nome: string, cargo: string}|null */
+    /**
+     * The registry's partners, replacing those of an earlier run. Name, role and age range only:
+     * the registry masks the CPF and it is never stored.
+     */
+    private function saveSocios(Lead $lead, array $socios): void
+    {
+        $lead->socios()->delete();
+
+        foreach (array_slice($socios, 0, self::MAX_SOCIOS) as $socio) {
+            $lead->socios()->create([
+                'empresa_id'          => $lead->empresa_id,
+                'nome'                => mb_substr($socio['nome'], 0, 255),
+                'tipo'                => self::TIPOS_SOCIO[$socio['identificador'] ?? 0] ?? null,
+                'qualificacao_codigo' => $socio['qualificacao_codigo'] ?: null,
+                'qualificacao'        => $socio['qualificacao'] ?: null,
+                'faixa_etaria'        => $socio['faixa_etaria'] ?? null,
+                'data_entrada'        => $socio['data_entrada'] ?? null,
+                'origem'              => 'cnpj_receita',
+            ]);
+        }
+    }
+
+    /**
+     * The managing partner, or the single partner, among people (a holding company that owns the
+     * business decides nothing on WhatsApp).
+     *
+     * @return array{nome: string, cargo: string}|null
+     */
     private static function decisor(array $data): ?array
     {
-        $socios = $data['socios'];
+        $socios = array_values(array_filter($data['socios'], fn (array $s) => ($s['identificador'] ?? null) !== 1));
         $managing = collect($socios)->first(fn (array $s) => in_array($s['qualificacao_codigo'], self::MANAGING_QUALIFICATIONS, true));
         $socio = $managing ?? (count($socios) === 1 ? $socios[0] : null);
 
