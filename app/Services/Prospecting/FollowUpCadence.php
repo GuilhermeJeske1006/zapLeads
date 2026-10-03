@@ -86,6 +86,10 @@ class FollowUpCadence
         if ($enrollment->status !== 'active' || $enrollment->current_step !== $step) {
             return null;
         }
+        // Scheduled for an earlier run of the cadence (it starts over for a referred contact).
+        if ($enrollment->next_send_at?->isFuture()) {
+            return null;
+        }
 
         $lead = $enrollment->lead;
         if ($lead->isOptedOut()) {

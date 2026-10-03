@@ -57,6 +57,7 @@ class FollowUpCadenceTest extends TestCase
                 && $historico === ['Oi! Vocês ainda marcam horário só pelo WhatsApp?']
                 && $l['dor_hipotese'] === 'Perde clientes sem resposta')
             ->andReturn('Uma ideia: confirmar o horário pelo WhatsApp na véspera reduz as faltas.'));
+        $this->travel(48)->hours();
 
         $draft = app(FollowUpCadence::class)->due(SequenceEnrollment::sole(), 1);
 
@@ -121,6 +122,7 @@ class FollowUpCadenceTest extends TestCase
         $this->sendFirst();
         $enrollment = SequenceEnrollment::sole();
         $cadence = app(FollowUpCadence::class);
+        $this->travel(48)->hours();
 
         $this->lead->update(['status' => 'descartado']);
         $this->assertNull($cadence->due($enrollment, 1));
@@ -142,6 +144,21 @@ class FollowUpCadenceTest extends TestCase
 
         $this->assertSame(2, $enrollment->fresh()->current_step);
         $this->assertNull(app(FollowUpCadence::class)->due($enrollment->fresh(), 1));
+    }
+
+    public function test_a_job_of_an_earlier_run_of_the_cadence_does_nothing(): void
+    {
+        $this->sendFirst();
+        $this->travel(5)->hours();
+        // A new first message (to a contact the lead's team passed on) starts the cadence over.
+        $this->sendFirst();
+        $enrollment = SequenceEnrollment::sole();
+
+        $this->travel(44)->hours();   // the first run's D2 job fires now
+        $this->assertNull(app(FollowUpCadence::class)->due($enrollment->fresh(), 1));
+
+        $this->travel(5)->hours();
+        $this->assertNotNull(app(FollowUpCadence::class)->due($enrollment->fresh(), 1));
     }
 
     private function sendFirst(): void
