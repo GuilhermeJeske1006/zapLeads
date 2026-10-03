@@ -9,6 +9,7 @@ namespace App\Services\Enrichment;
  *
  *   wa.me link on the company's own site .......... 95
  *   "WhatsApp: (47) ..." in the site text ......... 90
+ *   WhatsApp link on its link-in-bio page ........ 90
  *   mobile from Google, the site or typed by hand . 70
  *   mobile from the CNPJ registry or web research . 55   (registry numbers are often the accountant's)
  *   other line types .............................. 30   (fixed_or_mobile, voip, unknown)
@@ -18,8 +19,8 @@ namespace App\Services\Enrichment;
  */
 final class ContactScorer
 {
-    private const WHATSAPP_BASE = ['website_wa_link' => 95, 'website_wa_text' => 90];
-    private const MOBILE_BASE = ['google_places' => 70, 'website_tel' => 70, 'manual' => 70, 'cnpj_receita' => 55, 'web_research' => 55];
+    private const WHATSAPP_BASE = ['website_wa_link' => 95, 'website_wa_text' => 90, 'linktree' => 90];
+    private const MOBILE_BASE = ['google_places' => 70, 'website_tel' => 70, 'linktree' => 70, 'manual' => 70, 'cnpj_receita' => 55, 'web_research' => 55];
 
     /**
      * One entry per phone number found.

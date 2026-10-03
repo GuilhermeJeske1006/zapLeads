@@ -122,6 +122,65 @@ class WebsiteScrapeStepTest extends TestCase
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'whatsapp.com'));
     }
 
+    public function test_link_in_bio_page_given_as_site_is_read_alone(): void
+    {
+        // Bio pages render from JSON: the link comes with escaped slashes.
+        $bio = '<html><body><script id="__NEXT_DATA__">{"links":[{"url":"https:\/\/wa.me\/5547996918841?text=Oi"},'
+            . '{"url":"https://www.instagram.com/studiobella"}]}</script>'
+            . '<p>CNPJ 11.222.333/0001-81</p></body></html>';
+        Http::fake([
+            'beacons.ai/robots.txt'   => Http::response("User-agent: *\n"),
+            'beacons.ai/studiobella'  => Http::response($bio, 200, ['Content-Type' => 'text/html']),
+            'beacons.ai/*'            => Http::response('', 404),
+            '*'                       => Http::response('', 404),
+        ]);
+
+        app(LeadEnrichmentService::class)->enrich($lead = $this->lead('https://beacons.ai/studiobella'));
+
+        $contact = $lead->contacts()->where('valor_e164', '+5547996918841')->sole();
+        $this->assertSame(['whatsapp', 'linktree', 90, true], [$contact->tipo, $contact->origem, $contact->confianca, $contact->is_primary]);
+        $this->assertStringContainsString('página de links https://beacons.ai/studiobella', $contact->evidencia);
+        $this->assertSame('11222333000181', $lead->fresh()->cnpj_site);
+        Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'beacons.ai/contato'));
+    }
+
+    public function test_bio_page_and_whatsapp_shortener_linked_from_the_site(): void
+    {
+        $home = '<html><body><h1>Studio Bella</h1><footer><a href="https://lnk.bio/studiobella">Links</a>'
+            . '<a href="https://wa.link/agende">Agende</a></footer></body></html>';
+        $bio = '<html><body><a href="https://api.whatsapp.com/send?phone=5547988887777">Fale com a Carla</a></body></html>';
+        Http::fake([
+            'studiobella.com.br/robots.txt' => Http::response('', 404),
+            'studiobella.com.br'            => Http::response($home, 200, ['Content-Type' => 'text/html']),
+            'studiobella.com.br/*'          => Http::response('', 404),
+            'lnk.bio/robots.txt'            => Http::response("User-agent: *\nAllow: /\n"),
+            'lnk.bio/studiobella'           => Http::response($bio, 200, ['Content-Type' => 'text/html']),
+            'wa.link/robots.txt'            => Http::response('', 404),
+            'wa.link/agende'                => Http::response('', 301, ['Location' => 'https://api.whatsapp.com/send?phone=5547996918841']),
+            '*'                             => Http::response('', 404),
+        ]);
+
+        app(LeadEnrichmentService::class)->enrich($lead = $this->lead('https://studiobella.com.br'));
+
+        $this->assertSame('linktree', $lead->contacts()->where('valor_e164', '+5547988887777')->sole()->origem);
+        $this->assertSame('website_wa_link', $lead->contacts()->where('valor_e164', '+5547996918841')->sole()->origem);
+        Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'whatsapp.com'));
+    }
+
+    public function test_a_bio_service_that_shuts_bots_out_is_not_read(): void
+    {
+        // linktr.ee's robots.txt lets only the crawlers it names in.
+        Http::fake([
+            'linktr.ee/robots.txt' => Http::response("User-agent: Googlebot\nAllow: /\n\nUser-agent: *\nDisallow: /\n"),
+            '*'                    => Http::response('<a href="https://wa.me/5547996918841">WhatsApp</a>', 200, ['Content-Type' => 'text/html']),
+        ]);
+
+        app(LeadEnrichmentService::class)->enrich($lead = $this->lead('https://linktr.ee/studiobella'));
+
+        Http::assertSentCount(1);
+        $this->assertSame(0, $lead->contacts()->count());
+    }
+
     public function test_redirect_to_a_page_robots_txt_disallows_is_not_followed(): void
     {
         Http::fake([

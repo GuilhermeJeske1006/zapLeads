@@ -352,6 +352,7 @@ return [
     'contact_origin_website_wa_link' => 'Link de WhatsApp no site',
     'contact_origin_website_wa_text' => 'Texto do site',
     'contact_origin_website_tel' => 'Telefone no site',
+    'contact_origin_linktree' => 'Página de links (bio)',
     'contact_origin_website' => 'Site',
     'contact_origin_cnpj_receita' => 'Receita Federal',
     'contact_origin_web_research' => 'Pesquisa na web',

@@ -352,6 +352,7 @@ return [
     'contact_origin_website_wa_link' => 'Enlace de WhatsApp en el sitio',
     'contact_origin_website_wa_text' => 'Texto del sitio',
     'contact_origin_website_tel' => 'Teléfono en el sitio',
+    'contact_origin_linktree' => 'Página de enlaces (bio)',
     'contact_origin_website' => 'Sitio',
     'contact_origin_cnpj_receita' => 'Receita Federal (Brasil)',
     'contact_origin_web_research' => 'Búsqueda web',

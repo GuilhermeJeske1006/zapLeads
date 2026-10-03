@@ -14,18 +14,33 @@ final class WebsiteContactExtractor
         'facebook'  => ['sharer', 'sharer.php', 'share', 'share.php', 'plugins', 'tr', 'dialog', 'login', 'groups', 'events', 'watch', 'help', 'policies', 'privacy'],
     ];
 
+    /**
+     * Link-in-bio services: one page where the business lists its links, often its WhatsApp.
+     * linktr.ee's robots.txt shuts out bots it doesn't name, so its pages are never read.
+     */
+    public const BIO_HOSTS = [
+        'linktr.ee', 'beacons.ai', 'bio.link', 'lnk.bio', 'taplink.cc', 'taplink.at', 'campsite.bio', 'solo.to',
+        'bio.site', 'linkin.bio', 'allmylinks.com', 'msha.ke', 'hoo.be', 'linkfly.to',
+    ];
+
+    /** Shorteners whose links redirect to a WhatsApp chat. */
+    public const WHATSAPP_SHORTENERS = ['wa.link'];
+
     /** Site builders and error trackers put their own addresses in the page; subdomains included. */
     private const IGNORED_EMAIL_DOMAINS = ['example.com', 'sentry.io', 'wixpress.com', 'domain.com', 'email.com'];
 
     /**
      * @return array{
      *   whatsapp: list<string>, whatsapp_text: list<string>, tel: list<string>, emails: list<string>,
-     *   instagram: list<string>, facebook: list<string>, cnpjs: list<string>, links: list<string>, text: string
-     * } whatsapp holds E.164 numbers; tel and whatsapp_text keep the number as written; text skips nav, header and footer
+     *   instagram: list<string>, facebook: list<string>, cnpjs: list<string>, links: list<string>,
+     *   bio: list<string>, wa_short: list<string>, text: string
+     * } whatsapp holds E.164 numbers; tel and whatsapp_text keep the number as written; bio and wa_short are
+     *   links to link-in-bio pages and WhatsApp shorteners; text skips nav, header and footer
      */
     public static function extract(string $html, string $pageUrl, string $region): array
     {
-        $decoded = html_entity_decode($html, ENT_QUOTES | ENT_HTML5);
+        // Pages built from JSON write links as "https:\/\/wa.me\/55..." or "https:\u002F\u002Fwa.me".
+        $decoded = str_replace(['\\/', '\\u002F', '\\u002f'], '/', html_entity_decode($html, ENT_QUOTES | ENT_HTML5));
         // Contacts and the CNPJ usually sit in the footer; the "about" text doesn't.
         $text = self::visibleText($html, withLayout: true);
 
@@ -38,8 +53,19 @@ final class WebsiteContactExtractor
             'facebook'      => self::profiles($decoded, 'facebook'),
             'cnpjs'         => Cnpj::findAll($text),
             'links'         => self::sameSiteLinks($decoded, $pageUrl),
+            'bio'           => self::linksTo($decoded, self::BIO_HOSTS),
+            'wa_short'      => self::linksTo($decoded, self::WHATSAPP_SHORTENERS),
             'text'          => self::visibleText($html, withLayout: false),
         ];
+    }
+
+    /** Whether $url is a page of a link-in-bio service ("https://beacons.ai/studiobella"). */
+    public static function isBioPage(string $url): bool
+    {
+        $host = preg_replace('/^www\./', '', strtolower((string) parse_url($url, PHP_URL_HOST)));
+        $path = trim((string) parse_url($url, PHP_URL_PATH), '/');
+
+        return in_array($host, self::BIO_HOSTS, true) && $path !== '';
     }
 
     /** "@handle" for an Instagram URL or handle, null when it isn't a profile. */
@@ -71,6 +97,11 @@ final class WebsiteContactExtractor
     /** @return list<string> E.164 numbers of wa.me / api.whatsapp.com / whatsapp:// links in $html (or a single URL) */
     public static function whatsappLinks(string $html, string $region): array
     {
+        // Links wrapped in a redirect ("l.instagram.com/?u=https%3A%2F%2Fwa.me%2F55...") are URL-encoded.
+        if (str_contains($html, '%2F')) {
+            $html .= "\n" . rawurldecode($html);
+        }
+
         preg_match_all(
             '#(?:wa\.me/|(?:api|web)\.whatsapp\.com/send/?\?(?:[^"\'\s>]*?&)?phone=|whatsapp://send\?(?:[^"\'\s>]*?&)?phone=)(?:%2B|\+)?(\d{8,16})#i',
             $html,
@@ -150,6 +181,19 @@ final class WebsiteContactExtractor
         }
 
         return array_values(array_unique($profiles));
+    }
+
+    /**
+     * Links (href) to pages on $hosts or their subdomains, without the query string; at most 3.
+     *
+     * @return list<string>
+     */
+    private static function linksTo(string $html, array $hosts): array
+    {
+        $quoted = implode('|', array_map(fn (string $host) => preg_quote($host, '#'), $hosts));
+        preg_match_all('#href\s*=\s*["\'](https?://(?:[a-z0-9-]+\.)*(?:' . $quoted . ')/[^"\'\s<>?\#]+)#i', $html, $matches);
+
+        return array_slice(array_values(array_unique(array_map(fn (string $url) => rtrim($url, '/'), $matches[1]))), 0, 3);
     }
 
     /** @return list<string> absolute links to pages of the same host */
