@@ -54,6 +54,8 @@ RECEITA_DB_*=                    # Postgres of the Receita copy (docker-compose.
 RECEITA_UFS=SC                   # states imported by receita:import
 RECEITA_BASE_URL=                # default: the official Nextcloud share; {mes} = AAAA-MM
 RECEITA_KEEP_ZIPS=false          # keep the zips (needed for receita:import --sem-download)
+RECEITA_MATCH_MIN=70             # CnpjMatcher: name + address score to accept a CNPJ
+RECEITA_MATCH_GAP=15             #   ... and its lead over another company
 ```
 
 Pusher: set `BROADCAST_CONNECTION=pusher` + `PUSHER_*` vars for real-time chat.
@@ -174,6 +176,7 @@ Webhook: `POST /webhook/twilio` — receives inbound messages, fires `NewMessage
 - `Empresa` scopes all tenant data — always filter by `empresa_id`
 - Public catalog routes are guest-accessible; everything else requires auth + onboarding
 - AI: every Claude call goes through `AIService` (`structured()` for JSON via structured outputs, `text()` for prose) with a tier — `fast` (Haiku: keywords, ranking, classification; never pass effort) or `quality` (Sonnet 5.5: messages people read; effort `low`, maxTokens ≥ 2000 since thinking counts). Clamp numbers yourself: schemas can't express min/max. Tests fake the API with a Guzzle `MockHandler` transporter bound to `Anthropic\Client`.
+- Lead CNPJ: `CnpjMatchStep` (`CnpjMatcher`) finds it in the Receita copy by phone (with and without the ninth digit), by the site's CNPJ (`leads.cnpj_site`; outside the imported states through BrasilAPI) or by name + address (score ≥ `RECEITA_MATCH_MIN` and `RECEITA_MATCH_GAP` ahead of another company); otherwise `cnpj_match_status = ambiguo` with `cnpj_candidatos` for the user. `leads.cnpj` only holds a confirmed CNPJ; `cnpj_match_metodo = manual` is never overwritten. The lead's city/UF/CEP come from `endereco` (`App\Support\Endereco`), not `leads.cidade` (that is the search's city). `CnpjStep` then reads the company through `CnpjLookup` (local copy first, then BrasilAPI/Minha Receita, cached 30 days).
 - Lead enrichment: `LeadEnrichmentService` runs `Services/Enrichment/Steps` as a cascade; steps add `ContactSignal`s to the context and `ContactResolverStep` writes `lead_contacts` (origem + evidencia on every contact, for LGPD) and picks the primary, which becomes `leads.telefone`. Paid steps (web search, Twilio Lookup) are off by default and only run for good leads.
 - Fetch URLs we don't control (lead sites, anything typed by users) only through `App\Support\Net\SafeHttp` (SSRF: public IPs only, pinned, redirects checked, 1 MB cap).
 - Lead score (v2): `lead_score` = 40% fit + 25% contact confidence + 20% pain + 15% proximity, from `LeadScoringService`; fit/pain/hook come from `AIService::avaliarLeads` and live in `ai_insights` (breakdown in `ai_insights.score_breakdown`). Re-evaluated after each search and enrichment; `php artisan leads:score` recomputes without AI. Only `internet`/`manual` leads; catalog leads keep their distance score. Sales profile (offer, pain, proofs, excluded segments) is on `empresas`, edited in `/empresa` → Vendas.
