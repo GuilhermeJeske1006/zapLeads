@@ -84,7 +84,10 @@ class WebsiteScrapeStepTest extends TestCase
 
         $this->assertSame('+5547999998888', $lead->telefone_e164);
         $this->assertSame(95, $lead->contact_confidence);
-        $this->assertSame('11222333000181', $lead->cnpj);
+        // The site's CNPJ is kept, but no registry knows it: it doesn't become the lead's CNPJ.
+        $this->assertSame('11222333000181', $lead->cnpj_site);
+        $this->assertNull($lead->cnpj);
+        $this->assertSame('nao_encontrado', $lead->cnpj_match_status);
         $this->assertSame('contato@studiobella.com.br', $lead->email);
         $this->assertSame('@studiobella.blu', $lead->instagram);
         $this->assertSame('done', $lead->enrichment_status);

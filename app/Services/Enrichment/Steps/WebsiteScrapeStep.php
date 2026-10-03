@@ -61,8 +61,10 @@ class WebsiteScrapeStep implements EnrichmentStep
         }
 
         $about = null;
+        $cnpjs = [];
         foreach ($pages as [$pageUrl, $found]) {
-            $this->collect($lead, $ctx, $found, $pageUrl);
+            $this->collect($ctx, $found, $pageUrl);
+            array_push($cnpjs, ...$found['cnpjs']);
 
             if ($about === null && preg_match(self::ABOUT_PAGES, (string) parse_url($pageUrl, PHP_URL_PATH)) && $found['text'] !== '') {
                 $about = mb_substr($found['text'], 0, 1500);
@@ -71,6 +73,11 @@ class WebsiteScrapeStep implements EnrichmentStep
 
         if ($about !== null) {
             $lead->dossie = [...($lead->dossie ?? []), 'sobre' => $about];
+        }
+
+        // Only what the site says; CnpjMatchStep confirms it in the registry.
+        if ($cnpjs !== []) {
+            $lead->cnpj_site = $cnpjs[0];
         }
     }
 
@@ -105,7 +112,7 @@ class WebsiteScrapeStep implements EnrichmentStep
         return false;
     }
 
-    private function collect(Lead $lead, EnrichmentContext $ctx, array $found, string $url): void
+    private function collect(EnrichmentContext $ctx, array $found, string $url): void
     {
         $where = mb_substr($url, 0, 200);
 
@@ -126,10 +133,6 @@ class WebsiteScrapeStep implements EnrichmentStep
         }
         foreach ($found['facebook'] as $profile) {
             $ctx->add('facebook', $profile, 'website', $where);
-        }
-
-        if (!$lead->cnpj && $found['cnpjs'] !== []) {
-            $lead->cnpj = $found['cnpjs'][0];
         }
     }
 

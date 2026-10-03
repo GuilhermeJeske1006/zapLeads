@@ -34,6 +34,11 @@ class Lead extends Model
         'opted_out_at',
         'ai_insights',
         'cnpj',
+        'cnpj_site',
+        'cnpj_match_status',
+        'cnpj_match_metodo',
+        'cnpj_match_score',
+        'cnpj_candidatos',
         'razao_social',
         'decisor_nome',
         'decisor_cargo',
@@ -62,6 +67,8 @@ class Lead extends Model
         'enriched_at' => 'datetime',
         'contact_confidence' => 'integer',
         'dossie' => 'array',
+        'cnpj_match_score' => 'integer',
+        'cnpj_candidatos' => 'array',
     ];
 
     protected static function booted(): void

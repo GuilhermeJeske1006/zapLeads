@@ -68,6 +68,9 @@ return [
         'download_path' => env('RECEITA_DOWNLOAD_PATH', storage_path('app/receita')),
         'keep_zips'     => (bool) env('RECEITA_KEEP_ZIPS', false),    // ≈ 7 GB a month: deleted once read by default
         'memory_limit'  => env('RECEITA_MEMORY_LIMIT', '1G'),         // the accepted cnpj_basico set lives in memory
+        // CnpjMatcher by name and address (0-100): accepted at match_min, and only that far ahead of another company.
+        'match_min'     => (int) env('RECEITA_MATCH_MIN', 70),
+        'match_gap'     => (int) env('RECEITA_MATCH_GAP', 15),
     ],
 
     'mapbox' => [

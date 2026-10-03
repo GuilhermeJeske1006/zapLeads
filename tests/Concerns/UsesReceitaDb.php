@@ -35,6 +35,7 @@ trait UsesReceitaDb
         }
 
         $this->dropReceitaSchemas();
+        DB::connection('receita')->table('receita_imports')->delete();
         DB::connection('receita')->disconnect();
     }
 

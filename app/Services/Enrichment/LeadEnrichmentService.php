@@ -6,6 +6,7 @@ use App\Jobs\EnrichLeadJob;
 use App\Models\Lead;
 use App\Models\ProspectingSearch;
 use App\Services\Costs\UsageMeter;
+use App\Services\Enrichment\Steps\CnpjMatchStep;
 use App\Services\Enrichment\Steps\CnpjStep;
 use App\Services\Enrichment\Steps\ContactResolverStep;
 use App\Services\Enrichment\Steps\GooglePlaceDetailsStep;
@@ -22,10 +23,11 @@ use Illuminate\Support\Facades\Log;
  */
 class LeadEnrichmentService
 {
-    /** In order: each step can use what the previous ones found (the site gives the CNPJ, etc.). */
+    /** In order: each step can use what the previous ones found (the site and phones lead to the CNPJ, etc.). */
     private const STEPS = [
         GooglePlaceDetailsStep::class,
         WebsiteScrapeStep::class,
+        CnpjMatchStep::class,
         CnpjStep::class,
         WebResearchStep::class,
         LineTypeStep::class,
