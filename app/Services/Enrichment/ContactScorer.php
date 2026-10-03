@@ -12,6 +12,7 @@ namespace App\Services\Enrichment;
  *   + two sources or more ........... 15
  *   - big company (DEMAIS) .......... 20
  *   checked and not on WhatsApp ..... 0
+ *   owner confirmed by profile name . 100  (ContactResolverStep, ReferralService)
  *
  * Whether a number can be messaged on WhatsApp at all is reachable(): the check when it ran;
  * before it, explicit evidence (wa.me, "WhatsApp:") or a mobile line.

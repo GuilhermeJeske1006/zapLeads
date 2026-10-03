@@ -2,7 +2,7 @@
 
 /*
 | Lead contacts: how likely each number is to be the owner's WhatsApp (0-100), ContactScorer.
-| Starting values; phase 7 records which sources were right, to tune them.
+| Starting values; replies record which sources led to the owner: php artisan leads:contact-sources.
 */
 return [
 
