@@ -110,6 +110,8 @@ class OutreachWriter
             'gancho'                => $insights['gancho'] ?? null,
             'dor_provavel'          => $insights['dor_provavel'] ?? null,
             'decisor_primeiro_nome' => $lead->primeiroNomeDecisor(),
+            // direto: the number is probably the owner's; pedir_indicacao: the company's, ask for the owner.
+            'estrategia'            => $lead->estrategia,
             ...$extra,
         ], fn ($value) => $value !== null && $value !== '');
     }

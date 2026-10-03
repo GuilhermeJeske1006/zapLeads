@@ -52,7 +52,7 @@ class PaidStepsTest extends TestCase
 
         $lead->refresh();
         $whatsapp = $lead->contacts()->where('valor_e164', '+5547999998888')->sole();
-        $this->assertSame(['whatsapp', 'web_research', 55, 'https://www.instagram.com/studiobella.blu'], [$whatsapp->tipo, $whatsapp->origem, $whatsapp->confianca, $whatsapp->evidencia]);
+        $this->assertSame(['whatsapp', 'web_research', 40, 'https://www.instagram.com/studiobella.blu'], [$whatsapp->tipo, $whatsapp->origem, $whatsapp->confianca, $whatsapp->evidencia]);
         $this->assertFalse($lead->contacts()->where('valor_e164', '+5547977776666')->exists());
         $this->assertSame('@studiobella.blu', $lead->instagram);
         $this->assertSame(['Carla Souza', 'Proprietário (fonte: web)'], [$lead->decisor_nome, $lead->decisor_cargo]);

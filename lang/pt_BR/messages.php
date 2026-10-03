@@ -349,6 +349,7 @@ return [
     'contact_type_facebook' => 'Facebook',
     'contact_type_site' => 'Site',
     'contact_origin_google_places' => 'Google Maps',
+    'contact_origin_mapbox' => 'Mapbox',
     'contact_origin_website_wa_link' => 'Link de WhatsApp no site',
     'contact_origin_website_wa_text' => 'Texto do site',
     'contact_origin_website_tel' => 'Telefone no site',

@@ -17,6 +17,9 @@ final class EnrichmentContext
     /** @var array<string, bool> E.164 numbers checked with Twilio Lookup */
     public array $verified = [];
 
+    /** WhatsApp check (WhatsAppCheckStep), by E.164. @var array<string, array{tem: bool, business_name: ?string}> */
+    public array $whatsapp = [];
+
     public ?string $discarded = null;
 
     public function __construct(

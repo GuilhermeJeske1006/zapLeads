@@ -24,10 +24,11 @@ class ContactResolverTest extends TestCase
             $ctx->addPhone('+5547999998888', 'website_wa_link', whatsapp: true);
         });
 
+        // wa.me on the site 45 + mobile 15; the landline has no WhatsApp evidence and can't be the primary.
         $primary = $lead->contacts()->where('is_primary', true)->sole();
-        $this->assertSame(['whatsapp', '+5547999998888', 95], [$primary->tipo, $primary->valor_e164, $primary->confianca]);
+        $this->assertSame(['whatsapp', '+5547999998888', 60], [$primary->tipo, $primary->valor_e164, $primary->confianca]);
         $this->assertSame('+5547999998888', $lead->telefone_e164);
-        $this->assertSame(20, $lead->contacts()->where('valor_e164', '+554733221100')->sole()->confianca);
+        $this->assertSame(25, $lead->contacts()->where('valor_e164', '+554733221100')->sole()->confianca);
     }
 
     public function test_whatsapp_link_to_a_landline_is_still_the_primary(): void
@@ -42,7 +43,7 @@ class ContactResolverTest extends TestCase
 
         $primary = $lead->contacts()->where('is_primary', true)->sole();
         $this->assertSame(['whatsapp', 'fixed', '+554733221100'], [$primary->tipo, $primary->line_type, $primary->valor_e164]);
-        $this->assertSame(100, $primary->confianca); // 95 + 10 (Google and the site agree), capped
+        $this->assertSame(60, $primary->confianca); // wa.me 45 + 15 (Google and the site agree); the registry mobile has 30 + 15
         $this->assertSame(1, $lead->contacts()->where('valor_e164', '+554733221100')->count());
     }
 
@@ -55,8 +56,8 @@ class ContactResolverTest extends TestCase
             $ctx->addPhone('(47) 99999-8888', 'website_tel');
         });
 
-        $this->assertSame(80, $lead->contacts()->sole()->confianca);
-        $this->assertSame(80, $lead->contact_confidence);
+        $this->assertSame(55, $lead->contacts()->sole()->confianca); // Google 25 + mobile 15 + two sources 15
+        $this->assertSame(55, $lead->contact_confidence);
     }
 
     public function test_landline_only_means_no_probable_whatsapp(): void
@@ -66,7 +67,8 @@ class ContactResolverTest extends TestCase
         $this->resolve($lead, fn (EnrichmentContext $ctx) => $ctx->addPhone('(47) 3322-1100', 'google_places'));
         $lead->update(['enrichment_status' => 'done']);
 
-        $this->assertSame(20, $lead->contact_confidence);
+        $this->assertSame(0, $lead->contact_confidence);
+        $this->assertNull($lead->estrategia);
         $this->assertFalse($lead->contacts()->where('is_primary', true)->exists());
         $this->assertTrue($lead->lacksProbableWhatsApp());
         $this->assertSame('(47) 3322-1100', $lead->telefone);
@@ -84,7 +86,7 @@ class ContactResolverTest extends TestCase
         });
 
         $contact = $lead->contacts()->sole();
-        $this->assertSame(['whatsapp', 100], [$contact->tipo, $contact->confianca]);
+        $this->assertSame(['whatsapp', 75, ['google_places', 'website_wa_link']], [$contact->tipo, $contact->confianca, $contact->origens]);
     }
 
     public function test_contacts_not_seen_again_are_kept(): void

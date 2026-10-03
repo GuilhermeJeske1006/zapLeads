@@ -71,19 +71,19 @@ class WebsiteScrapeStepTest extends TestCase
         $lead->refresh();
         $whatsapp = $lead->contacts()->where('valor_e164', '+5547999998888')->sole();
         $this->assertSame('whatsapp', $whatsapp->tipo);
-        $this->assertSame(95, $whatsapp->confianca);
+        $this->assertSame(60, $whatsapp->confianca);   // wa.me 45 + mobile 15
         $this->assertSame('website_wa_link', $whatsapp->origem);
         $this->assertStringContainsString('studiobella.com.br', $whatsapp->evidencia);
         $this->assertTrue($whatsapp->is_primary);
 
-        $this->assertSame(90, $lead->contacts()->where('valor_e164', '+5547988887777')->sole()->confianca);
-        $this->assertSame(['fixed', 30], [
+        $this->assertSame(60, $lead->contacts()->where('valor_e164', '+5547988887777')->sole()->confianca);
+        $this->assertSame(['fixed', 40], [
             ($landline = $lead->contacts()->where('valor_e164', '+554733221100')->sole())->line_type,
-            $landline->confianca, // Google and the site agree: 20 + 10
+            $landline->confianca, // Google and the site agree: 25 + 15
         ]);
 
         $this->assertSame('+5547999998888', $lead->telefone_e164);
-        $this->assertSame(95, $lead->contact_confidence);
+        $this->assertSame(60, $lead->contact_confidence);
         // The site's CNPJ is kept, but no registry knows it: it doesn't become the lead's CNPJ.
         $this->assertSame('11222333000181', $lead->cnpj_site);
         $this->assertNull($lead->cnpj);
@@ -104,7 +104,7 @@ class WebsiteScrapeStepTest extends TestCase
 
         Http::assertNothingSent();
         $contact = $whatsapp->contacts()->sole();
-        $this->assertSame(['whatsapp', '+5547992350334', 95, true], [$contact->tipo, $contact->valor_e164, $contact->confianca, $contact->is_primary]);
+        $this->assertSame(['whatsapp', '+5547992350334', 60, true], [$contact->tipo, $contact->valor_e164, $contact->confianca, $contact->is_primary]);
         $this->assertSame('@lotus_cursos', $instagram->fresh()->instagram);
     }
 
@@ -118,7 +118,7 @@ class WebsiteScrapeStepTest extends TestCase
         app(LeadEnrichmentService::class)->enrich($lead = $this->lead('https://wa.link/fbblkr'));
 
         $this->assertSame('+5547997291652', $lead->fresh()->telefone_e164);
-        $this->assertSame(95, $lead->fresh()->contact_confidence);
+        $this->assertSame(60, $lead->fresh()->contact_confidence);
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'whatsapp.com'));
     }
 
@@ -138,7 +138,7 @@ class WebsiteScrapeStepTest extends TestCase
         app(LeadEnrichmentService::class)->enrich($lead = $this->lead('https://beacons.ai/studiobella'));
 
         $contact = $lead->contacts()->where('valor_e164', '+5547996918841')->sole();
-        $this->assertSame(['whatsapp', 'linktree', 90, true], [$contact->tipo, $contact->origem, $contact->confianca, $contact->is_primary]);
+        $this->assertSame(['whatsapp', 'linktree', 55, true], [$contact->tipo, $contact->origem, $contact->confianca, $contact->is_primary]);
         $this->assertStringContainsString('página de links https://beacons.ai/studiobella', $contact->evidencia);
         $this->assertSame('11222333000181', $lead->fresh()->cnpj_site);
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'beacons.ai/contato'));

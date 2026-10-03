@@ -10,9 +10,13 @@ use App\Services\Enrichment\EnrichmentContext;
 use App\Services\Enrichment\EnrichmentStep;
 
 /**
- * Turns what the steps found into lead_contacts and picks the primary contact: the most reliable
- * WhatsApp or mobile. It becomes leads.telefone; the original number stays in lead_contacts.
- * Contacts found in earlier runs and not seen now are kept as they were.
+ * Turns what the steps found into lead_contacts and picks the primary contact: the number with
+ * WhatsApp most likely to be the owner's (ContactScorer). It becomes leads.telefone; the original
+ * number stays in lead_contacts. Contacts found in earlier runs and not seen now are kept, and
+ * scored again with them.
+ *
+ * leads.estrategia: "direto" when the primary is probably the owner's (enrichment.direto),
+ * "pedir_indicacao" when it is the company's (ask there for the owner), null without a WhatsApp.
  */
 class ContactResolverStep implements EnrichmentStep
 {
@@ -21,15 +25,39 @@ class ContactResolverStep implements EnrichmentStep
 
     public function run(Lead $lead, EnrichmentContext $ctx): void
     {
-        foreach (ContactScorer::phones($ctx, $lead->porte) as $phone) {
-            $this->savePhone($lead, $ctx, $phone);
+        foreach (ContactScorer::phones($ctx) as $phone) {
+            $this->savePhone($lead, $phone);
         }
 
         $this->saveOthers($lead, $ctx);
+        $this->rescore($lead, $ctx);
+    }
+
+    /**
+     * Scores every phone of the lead again and picks the primary; also without a new run
+     * (leads:rescore-contacts), from what lead_contacts holds.
+     */
+    public function rescore(Lead $lead, ?EnrichmentContext $ctx = null): void
+    {
+        foreach ($lead->contacts()->whereIn('tipo', ['whatsapp', 'telefone'])->get() as $contact) {
+            if ($check = $ctx?->whatsapp[$contact->valor_e164] ?? null) {
+                $contact->fill(['tem_whatsapp' => $check['tem'], 'business_name' => $check['business_name'], 'verificado_em' => now()]);
+            } elseif (isset($ctx?->verified[$contact->valor_e164])) {
+                $contact->verificado_em = now();   // line type from Twilio Lookup
+            }
+            if ($contact->tem_whatsapp !== null) {
+                $contact->tipo = $contact->tem_whatsapp ? 'whatsapp' : 'telefone';
+            }
+
+            $contact->confianca = ContactScorer::score($contact->origens ?: [$contact->origem], $contact->line_type, $contact->tem_whatsapp, $contact->business_name, $lead->porte);
+            $contact->isDirty() && $contact->save();
+        }
+
         $this->pickPrimary($lead);
     }
 
-    private function savePhone(Lead $lead, EnrichmentContext $ctx, array $phone): void
+    /** @param array{e164: string, valor: string, line_type: string, whatsapp: bool, decisor: bool, origem: string, origens: list<string>, evidencia: ?string, check: ?array} $phone */
+    private function savePhone(Lead $lead, array $phone): void
     {
         $rows = $lead->contacts()->where('valor_e164', $phone['e164'])->orderBy('id')->get();
 
@@ -37,20 +65,22 @@ class ContactResolverStep implements EnrichmentStep
         $rows->slice(1)->each->delete();
         $contact = $rows->first() ?? new LeadContact(['lead_id' => $lead->id, 'empresa_id' => $lead->empresa_id]);
 
+        // A source seen in an earlier run still counts (the site may just be down today).
+        $origens = array_values(array_unique([...($contact->origens ?? []), ...$phone['origens']]));
+        $origem = collect($origens)->sortByDesc(fn (string $o) => ContactScorer::base($o))->first();
+
         $contact->fill([
-            'tipo'             => $phone['whatsapp'] ? 'whatsapp' : 'telefone',
+            'tipo'             => $phone['whatsapp'] || $contact->tipo === 'whatsapp' ? 'whatsapp' : 'telefone',
             'valor'            => $phone['valor'],
             'valor_e164'       => $phone['e164'],
             'line_type'        => $phone['line_type'],
-            'origem'           => $phone['origem'],
-            'origens'          => $phone['origens'],
-            'confianca'        => $phone['confianca'],
-            'provavel_decisor' => $phone['decisor'] && ($phone['whatsapp'] || $phone['line_type'] === 'mobile'),
+            'origem'           => $origem,
+            'origens'          => $origens,
+            'provavel_decisor' => ($phone['decisor'] && ($phone['whatsapp'] || $phone['line_type'] === 'mobile')) || $contact->provavel_decisor,
             'evidencia'        => $phone['evidencia'],
-            'verificado_em'    => isset($ctx->verified[$phone['e164']]) ? now() : $contact->verificado_em,
+            'confianca'        => $contact->confianca ?? 0,
         ])->save();
     }
-
     private function saveOthers(Lead $lead, EnrichmentContext $ctx): void
     {
         $seen = [];
@@ -78,18 +108,25 @@ class ContactResolverStep implements EnrichmentStep
     private function pickPrimary(Lead $lead): void
     {
         $contacts = $lead->contacts()->get();
+        $minimo = LeadContact::minWhatsAppConfidence();
 
         $primary = $contacts
-            ->filter(fn (LeadContact $c) => $c->tipo === 'whatsapp' || ($c->tipo === 'telefone' && $c->line_type === 'mobile'))
-            // Highest confidence; on a tie, explicit WhatsApp, then the oldest.
+            ->filter(fn (LeadContact $c) => $c->isPhone() && $c->confianca >= $minimo
+                && ContactScorer::reachable($c->tem_whatsapp, $c->tipo === 'whatsapp', $c->line_type))
+            // Highest score; on a tie, WhatsApp shown or checked, then the oldest.
             ->sortByDesc(fn (LeadContact $c) => [$c->confianca, $c->tipo === 'whatsapp' ? 1 : 0, -$c->id])
             ->first();
 
         $lead->contacts()->where('is_primary', true)->when($primary, fn ($q) => $q->whereKeyNot($primary->id))->update(['is_primary' => false]);
         $primary?->update(['is_primary' => true]);
 
-        $phones = $contacts->filter(fn (LeadContact $c) => $c->isPhone());
-        $lead->contact_confidence = $primary?->confianca ?? (int) ($phones->max('confianca') ?? 0);
+        // 0: no number worth a WhatsApp message (call, or the user's own WhatsApp).
+        $lead->contact_confidence = $primary?->confianca ?? 0;
+        $lead->estrategia = match (true) {
+            $primary === null                                                 => null,
+            $primary->confianca >= (int) config('enrichment.direto', 70)     => 'direto',
+            default                                                           => 'pedir_indicacao',
+        };
 
         if ($primary && $primary->valor_e164 !== $lead->telefone_e164) {
             $lead->telefone = $primary->valor;

@@ -15,7 +15,7 @@
         {{ __('messages.enrichment_running') }}
     </span>
 @elseif ($status === 'done' && $confidence !== null)
-    @php $noWhatsApp = $confidence < \App\Models\LeadContact::MIN_WHATSAPP_CONFIDENCE; @endphp
+    @php $noWhatsApp = $confidence < \App\Models\LeadContact::minWhatsAppConfidence(); @endphp
     <span tabindex="0"
           class="group relative inline-flex items-center gap-1.5 mt-0.5 px-1.5 py-0.5 rounded text-xs border focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400
                  {{ $noWhatsApp ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' }}">

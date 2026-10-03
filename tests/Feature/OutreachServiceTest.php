@@ -270,7 +270,7 @@ class OutreachServiceTest extends TestCase
     {
         $this->channel($this->empresa);
         $lead = $this->lead('(47) 3322-1100');
-        $lead->update(['enrichment_status' => 'done', 'contact_confidence' => 20]);
+        $lead->update(['enrichment_status' => 'done', 'contact_confidence' => 0]);
 
         $this->assertRefused('no_whatsapp', fn () => $this->outreach()->approve($this->draft($lead)));
         $this->assertSame('blocked', $this->outreach()->deliveryPlan($this->draft($lead))['mode']);

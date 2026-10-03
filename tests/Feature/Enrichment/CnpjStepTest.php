@@ -40,9 +40,9 @@ class CnpjStepTest extends TestCase
         $this->assertSame('2015-03-10', $lead->data_abertura->toDateString());
         $this->assertSame('9602-5/01 - Cabeleireiros, manicure e pedicure', $lead->dossie['cnae']);
 
-        // ME: the registry mobile is probably the owner's. 55 + 5.
+        // ME: the registry mobile is probably the owner's. Registry 30 + mobile 15.
         $mobile = $lead->contacts()->where('valor_e164', '+5547999990000')->sole();
-        $this->assertSame([60, true, 'cnpj_receita'], [$mobile->confianca, $mobile->provavel_decisor, $mobile->origem]);
+        $this->assertSame([45, true, 'cnpj_receita'], [$mobile->confianca, $mobile->provavel_decisor, $mobile->origem]);
         $this->assertSame('financeiro@contabil.com.br', $lead->email);
     }
 

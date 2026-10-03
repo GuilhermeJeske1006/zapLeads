@@ -16,8 +16,6 @@ use App\Services\Enrichment\WebsiteContactExtractor;
  */
 class WebResearchStep implements EnrichmentStep
 {
-    /** A number this good needs no research. */
-    private const RELIABLE = 70;
 
     public function __construct(
         private readonly AIService $ai,
@@ -27,7 +25,8 @@ class WebResearchStep implements EnrichmentStep
     {
         if (!config('services.enrichment.web_research')
             || $lead->fitScore() < (int) config('services.enrichment.paid_min_score', 70)
-            || ContactScorer::best($ctx, $lead->porte) >= self::RELIABLE) {
+            // A number already good enough to write to the owner needs no research.
+            || ContactScorer::best($ctx, $lead->porte) >= (int) config('enrichment.direto', 70)) {
             return;
         }
 

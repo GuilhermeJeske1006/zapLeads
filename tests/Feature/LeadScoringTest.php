@@ -69,8 +69,8 @@ class LeadScoringTest extends TestCase
             return [$lead->ai_insights['score_breakdown']['contatabilidade'], $lead->ai_insights['score_breakdown']['contatabilidade_estimada']];
         };
 
-        $this->assertSame([70, true], $breakdown('+55 47 99999-8888'));
-        $this->assertSame([20, true], $breakdown('+55 47 3322-1100'));
+        $this->assertSame([40, true], $breakdown('+55 47 99999-8888'));   // Google 25 + mobile 15
+        $this->assertSame([0, true], $breakdown('+55 47 3322-1100'));     // a landline isn't a WhatsApp until shown
         $this->assertSame([0, true], $breakdown(''));
     }
 
@@ -122,8 +122,8 @@ class LeadScoringTest extends TestCase
         $this->assertSame(85, $lead->fitScore());
         $this->assertSame(70, $lead->ai_insights['dor_score']);
         $this->assertSame('Avaliação recente diz que nunca respondem o WhatsApp', $lead->ai_insights['gancho']);
-        // 0.40*85 + 0.25*70 (Google mobile, estimated) + 0.20*70 = 65.5
-        $this->assertSame(66, $lead->lead_score);
+        // 0.40*85 + 0.25*85 (typed by hand 70 + mobile 15, estimated) + 0.20*70 = 69.25
+        $this->assertSame(69, $lead->lead_score);
     }
 
     public function test_pain_is_capped_until_there_are_reviews_or_site_text(): void
@@ -163,9 +163,9 @@ class LeadScoringTest extends TestCase
 
         $lead->refresh();
         $this->assertSame('done', $lead->enrichment_status);
-        $this->assertSame(70, $lead->contact_confidence);
+        $this->assertSame(40, $lead->contact_confidence);
         $this->assertFalse($lead->ai_insights['score_breakdown']['contatabilidade_estimada']);
-        $this->assertSame(56, $lead->lead_score); // 0.40*80 + 0.25*70 + 0.20*30 (no reviews: pain capped) = 55.5
+        $this->assertSame(48, $lead->lead_score); // 0.40*80 + 0.25*40 + 0.20*30 (no reviews: pain capped)
     }
 
     public function test_rescore_queues_prospect_leads_still_in_play_once_per_ten_minutes(): void

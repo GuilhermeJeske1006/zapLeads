@@ -179,7 +179,7 @@ class LeadScoringService
         }
 
         $ctx = new EnrichmentContext($lead, $lead->empresa?->country ?? 'BR');
-        $ctx->addPhone($lead->telefone, $lead->external_source === 'google_places' ? 'google_places' : 'manual');
+        $ctx->addPhone($lead->telefone, $lead->phoneOrigin());
 
         return ContactScorer::best($ctx, $lead->porte);
     }

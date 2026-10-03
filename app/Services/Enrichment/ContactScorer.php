@@ -3,31 +3,28 @@
 namespace App\Services\Enrichment;
 
 /**
- * How likely each number is to be a WhatsApp that reaches someone who decides. Explicit WhatsApp
- * evidence beats the line type: WhatsApp Business on a landline is common in Brazilian small
- * businesses.
+ * How likely each number is to be the owner's WhatsApp (0-100), by config/enrichment.php:
  *
- *   wa.me link on the company's own site .......... 95
- *   "WhatsApp: (47) ..." in the site text ......... 90
- *   WhatsApp link on its link-in-bio page ........ 90
- *   mobile from Google, the site or typed by hand . 70
- *   mobile from the CNPJ registry or web research . 55   (registry numbers are often the accountant's)
- *   other line types .............................. 30   (fixed_or_mobile, voip, unknown)
- *   landline without WhatsApp evidence ............ 20
- *   toll free ..................................... 10
- * plus 10 when two or more sources agree, plus 5 for MEI/ME mobiles (the owner's own phone, usually).
+ *   base of the best source ......... indicação 70, MEI registry 60, wa.me on the site 45, bio page 40,
+ *                                     registry 30, Google 25 ...
+ *   + mobile line ................... 15
+ *   + checked, no business profile .. 10   (a person's WhatsApp)
+ *   + two sources or more ........... 15
+ *   - big company (DEMAIS) .......... 20
+ *   checked and not on WhatsApp ..... 0
+ *
+ * Whether a number can be messaged on WhatsApp at all is reachable(): the check when it ran;
+ * before it, explicit evidence (wa.me, "WhatsApp:") or a mobile line.
  */
 final class ContactScorer
 {
-    private const WHATSAPP_BASE = ['website_wa_link' => 95, 'website_wa_text' => 90, 'linktree' => 90];
-    private const MOBILE_BASE = ['google_places' => 70, 'website_tel' => 70, 'linktree' => 70, 'manual' => 70, 'cnpj_receita' => 55, 'cnpj_receita_mei' => 55, 'web_research' => 55];
-
     /**
-     * One entry per phone number found.
+     * One entry per number in the context: every source that found it, the best one, the explicit
+     * WhatsApp evidence and the check, when it ran.
      *
-     * @return array<string, array{e164: string, valor: string, line_type: string, whatsapp: bool, decisor: bool, origem: string, origens: list<string>, confianca: int, evidencia: ?string}>
+     * @return array<string, array{e164: string, valor: string, line_type: string, whatsapp: bool, decisor: bool, origem: string, origens: list<string>, evidencia: ?string, check: ?array{tem: bool, business_name: ?string}}>
      */
-    public static function phones(EnrichmentContext $ctx, ?string $porte): array
+    public static function phones(EnrichmentContext $ctx): array
     {
         $groups = [];
         foreach ($ctx->signals as $signal) {
@@ -36,61 +33,75 @@ final class ContactScorer
             }
         }
 
-        $scored = [];
+        $phones = [];
         foreach ($groups as $e164 => $signals) {
-            $lineType = $ctx->lineType($e164);
-            $best = null;
-            $base = 0;
-
+            $origens = array_values(array_unique(array_map(fn (ContactSignal $s) => $s->origem, $signals)));
+            $best = $signals[0];
             foreach ($signals as $signal) {
-                $score = self::base($signal, $lineType);
-                if ($score > $base) {
-                    [$base, $best] = [$score, $signal];
+                if (self::base($signal->origem) > self::base($best->origem)) {
+                    $best = $signal;
                 }
             }
 
-            $origens = array_values(array_unique(array_map(fn (ContactSignal $s) => $s->origem, $signals)));
-            $whatsapp = (bool) array_filter($signals, fn (ContactSignal $s) => $s->whatsapp);
-            $reachesOwner = $whatsapp || $lineType === 'mobile';
-
-            $confianca = $base
-                + (count($origens) >= 2 ? 10 : 0)
-                + ($reachesOwner && in_array($porte, ['MEI', 'ME'], true) ? 5 : 0);
-
-            $scored[$e164] = [
+            $phones[$e164] = [
                 'e164'      => $e164,
                 'valor'     => $best->valor,
-                'line_type' => $lineType,
-                'whatsapp'  => $whatsapp,
+                'line_type' => $ctx->lineType($e164),
+                'whatsapp'  => (bool) array_filter($signals, fn (ContactSignal $s) => $s->whatsapp),
                 'decisor'   => (bool) array_filter($signals, fn (ContactSignal $s) => $s->decisor),
                 'origem'    => $best->origem,
                 'origens'   => $origens,
-                'confianca' => min(100, $confianca),
                 'evidencia' => self::evidence($signals),
+                'check'     => $ctx->whatsapp[$e164] ?? null,
             ];
         }
 
-        return $scored;
+        return $phones;
     }
 
-    /** The best confidence among the numbers found so far (0 when none). */
-    public static function best(EnrichmentContext $ctx, ?string $porte): int
+    /**
+     * @param  list<string>  $origens  every source that found the number
+     * @param  bool|null  $temWhatsApp  null when not checked
+     */
+    public static function score(array $origens, ?string $lineType, ?bool $temWhatsApp, ?string $businessName, ?string $porte): int
     {
-        return max([0, ...array_column(self::phones($ctx, $porte), 'confianca')]);
-    }
-
-    private static function base(ContactSignal $signal, string $lineType): int
-    {
-        if ($signal->whatsapp) {
-            return self::WHATSAPP_BASE[$signal->origem] ?? 55;
+        if ($temWhatsApp === false || $origens === []) {
+            return 0;
         }
 
-        return match ($lineType) {
-            'mobile'    => self::MOBILE_BASE[$signal->origem] ?? 55,
-            'fixed'     => 20,
-            'toll_free' => 10,
-            default     => 30,
-        };
+        $cfg = config('enrichment.pontuacao');
+        $score = max(array_map([self::class, 'base'], $origens))
+            + ($lineType === 'mobile' ? $cfg['celular'] : 0)
+            + ($temWhatsApp === true && $businessName === null ? $cfg['sem_business_name'] : 0)
+            + (count($origens) >= 2 ? $cfg['varias_fontes'] : 0)
+            + ($porte === 'DEMAIS' ? $cfg['porte_demais'] : 0);
+
+        return max(0, min(100, $score));
+    }
+
+    /** Whether it can be messaged on WhatsApp: the check says; unchecked, explicit evidence or a mobile line. */
+    public static function reachable(?bool $temWhatsApp, bool $evidence, ?string $lineType): bool
+    {
+        return $temWhatsApp ?? ($evidence || $lineType === 'mobile');
+    }
+
+    /** The best score among the numbers found so far that can be messaged (0 when none). */
+    public static function best(EnrichmentContext $ctx, ?string $porte): int
+    {
+        $best = 0;
+        foreach (self::phones($ctx) as $phone) {
+            $tem = $phone['check']['tem'] ?? null;
+            if (self::reachable($tem, $phone['whatsapp'], $phone['line_type'])) {
+                $best = max($best, self::score($phone['origens'], $phone['line_type'], $tem, $phone['check']['business_name'] ?? null, $porte));
+            }
+        }
+
+        return $best;
+    }
+
+    public static function base(string $origem): int
+    {
+        return (int) (config("enrichment.pontuacao.base.{$origem}") ?? config('enrichment.pontuacao.base_outros', 20));
     }
 
     /** @param list<ContactSignal> $signals */

@@ -42,6 +42,7 @@ class Lead extends Model
         'is_mei',
         'natureza_juridica',
         'descartado_em',
+        'estrategia',
         'razao_social',
         'decisor_nome',
         'decisor_cargo',
@@ -121,6 +122,12 @@ class Lead extends Model
         return $this->hasMany(LeadSocio::class);
     }
 
+    /** Where the lead's own phone came from, as a contact origem: the search provider, or typed by hand. */
+    public function phoneOrigin(): string
+    {
+        return $this->external_source ?: 'manual';
+    }
+
     /** The contact enrichment picked as the lead's WhatsApp (its value is leads.telefone). */
     public function primaryContact(): HasOne
     {
@@ -132,14 +139,14 @@ class Lead extends Model
     {
         return $this->enrichment_status === 'done'
             && $this->contact_confidence !== null
-            && $this->contact_confidence < LeadContact::MIN_WHATSAPP_CONFIDENCE;
+            && $this->contact_confidence < LeadContact::minWhatsAppConfidence();
     }
 
     /** Enriched: the primary contact reached the minimum confidence. Not yet: a mobile number by the numbering plan. */
     public function hasProbableWhatsApp(): bool
     {
         if ($this->enrichment_status === 'done' && $this->contact_confidence !== null) {
-            return $this->contact_confidence >= LeadContact::MIN_WHATSAPP_CONFIDENCE;
+            return $this->contact_confidence >= LeadContact::minWhatsAppConfidence();
         }
 
         return $this->telefone_e164 !== null && Phone::isLikelyWhatsApp($this->telefone_e164);

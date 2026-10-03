@@ -178,7 +178,7 @@ class ProspectingWizardTest extends TestCase
             ->set('soWhatsApp', false)
             ->assertSee(__('messages.enrichment_running'));
 
-        $lead->update(['enrichment_status' => 'done', 'contact_confidence' => 20, 'ai_insights' => ['gancho' => 'Nota 4,9 com 212 avaliações']]);
+        $lead->update(['enrichment_status' => 'done', 'contact_confidence' => 0, 'ai_insights' => ['gancho' => 'Nota 4,9 com 212 avaliações']]);
 
         $component->call('atualizar')
             ->assertSee(__('messages.no_whatsapp_call'))
@@ -192,7 +192,7 @@ class ProspectingWizardTest extends TestCase
         $this->lead($search, 'Fixo do Google', ['telefone' => '(47) 3322-1100', 'ai_insights' => ['rating' => 4.9]]);
         $this->lead($search, 'Celular com site', ['telefone' => '(47) 99111-2222', 'website' => 'https://exemplo.com.br', 'ai_insights' => ['rating' => 4.8]]);
         $this->lead($search, 'Nota baixa', ['telefone' => '(47) 99333-4444', 'ai_insights' => ['rating' => 3.9]]);
-        $this->lead($search, 'Enriquecido sem WhatsApp', ['telefone' => '(47) 99555-6666', 'enrichment_status' => 'done', 'contact_confidence' => 20]);
+        $this->lead($search, 'Enriquecido sem WhatsApp', ['telefone' => '(47) 99555-6666', 'enrichment_status' => 'done', 'contact_confidence' => 0]);
 
         $component = Livewire::test(ProspectingWizard::class, ['empresa' => $this->empresa])->call('abrirBusca', $search->id);
 

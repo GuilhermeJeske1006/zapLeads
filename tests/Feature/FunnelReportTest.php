@@ -34,7 +34,7 @@ class FunnelReportTest extends TestCase
         $this->lead('+55 47 99999-0001');                                    // found, mobile
         $this->lead('+55 47 3322-1100');                                     // landline, not enriched
         $this->lead('+55 47 3322-1101', enriched: 90);                       // landline with WhatsApp on the site
-        $this->lead('+55 47 99999-0002', enriched: 20);                      // mobile, enrichment found no WhatsApp
+        $this->lead('+55 47 99999-0002', enriched: 0);                       // mobile, enrichment found no WhatsApp
         $this->lead('+55 47 99999-0003', status: 'abordado', attempt: true);
         $this->lead('+55 47 99999-0004', status: 'descartado', attempt: true, replied: true); // dropped after replying
         $this->lead('+55 47 99999-0005', status: 'reuniao');                 // moved by hand

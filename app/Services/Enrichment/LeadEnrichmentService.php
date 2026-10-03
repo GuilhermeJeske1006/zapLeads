@@ -13,6 +13,7 @@ use App\Services\Enrichment\Steps\GooglePlaceDetailsStep;
 use App\Services\Enrichment\Steps\LineTypeStep;
 use App\Services\Enrichment\Steps\WebResearchStep;
 use App\Services\Enrichment\Steps\WebsiteScrapeStep;
+use App\Services\Enrichment\Steps\WhatsAppCheckStep;
 use App\Services\Scoring\LeadScoringService;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
@@ -31,6 +32,7 @@ class LeadEnrichmentService
         CnpjStep::class,
         WebResearchStep::class,
         LineTypeStep::class,
+        WhatsAppCheckStep::class,
     ];
 
     /** A lead enriched less than this long ago is not paid for again. */
@@ -152,7 +154,7 @@ class LeadEnrichmentService
 
         if ($contacts->isEmpty()) {
             if (trim((string) $lead->telefone) !== '') {
-                $origem = $lead->external_source === 'google_places' ? 'google_places' : 'manual';
+                $origem = $lead->phoneOrigin();
                 $ctx->addPhone($lead->telefone, $origem, evidencia: $origem === 'google_places' ? 'Google Maps' : null);
             }
             return;

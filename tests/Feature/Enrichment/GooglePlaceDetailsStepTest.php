@@ -55,7 +55,7 @@ class GooglePlaceDetailsStepTest extends TestCase
         $this->assertSame('Salão de beleza', $lead->dossie['segmento']);
         $this->assertSame(['terça-feira: 09:00–19:00'], $lead->horario_funcionamento['weekdayDescriptions']);
         $this->assertSame(212, $lead->ai_insights['user_ratings_total']);
-        $this->assertSame(70, $lead->contacts()->sole()->confianca);
+        $this->assertSame(40, $lead->contacts()->sole()->confianca); // Google 25 + mobile 15
     }
 
     public function test_permanently_closed_place_is_discarded(): void
