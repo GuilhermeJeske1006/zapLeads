@@ -6,6 +6,7 @@ use App\Models\Lead;
 use App\Services\Enrichment\Cnpj\CnpjLookup;
 use App\Services\Enrichment\EnrichmentContext;
 use App\Services\Enrichment\EnrichmentStep;
+use App\Support\Phone;
 use Illuminate\Support\Str;
 
 /**
@@ -25,6 +26,9 @@ class CnpjStep implements EnrichmentStep
 
     /** A big company lists dozens of directors; the first ones are enough. */
     private const MAX_SOCIOS = 30;
+
+    /** An accountant's address in the registry ("contabilidade@...", "escritorio.contabil@..."). */
+    private const ACCOUNTANT_EMAIL = '/contab|contador|escritorio|assessoria/i';
 
     public function __construct(
         private readonly CnpjLookup $lookup,
@@ -66,16 +70,71 @@ class CnpjStep implements EnrichmentStep
 
         $this->saveSocios($lead, $data['socios']);
 
+        $this->addRegistryContacts($lead, $ctx, $data);
+    }
+
+    /**
+     * The registry's phones and e-mail. Whoever filed the company wrote them, often its accountant:
+     * an accountant's e-mail, or (outside a MEI) a phone from another area code than the lead's,
+     * means they aren't the lead's and they are left out (with a note in the dossier).
+     */
+    private function addRegistryContacts(Lead $lead, EnrichmentContext $ctx, array $data): void
+    {
+        $email = $data['email'] ? strtolower(trim($data['email'])) : null;
+        $evidencia = "Receita Federal (CNPJ {$lead->cnpj})";
+        $accountant = $email !== null && preg_match(self::ACCOUNTANT_EMAIL, $email);
+        $leadAreas = self::areaCodes([$lead->telefone_e164, ...$ctx->phones()]);
+        $skipped = $accountant ? 'contador' : null;
+
         // In MEI/ME the registry phone is usually the owner's own; in a MEI the company is the person.
         $ownersPhone = in_array($data['porte'], ['MEI', 'ME'], true);
         $origem = $data['porte'] === 'MEI' ? 'cnpj_receita_mei' : 'cnpj_receita';
+
         foreach ($data['telefones'] as $phone) {
-            $ctx->addPhone($phone, $origem, decisor: $ownersPhone, evidencia: "Receita Federal (CNPJ {$lead->cnpj})");
+            $area = self::areaCodes([Phone::canonical($phone, $ctx->region)]);
+            if ($accountant || ($data['porte'] !== 'MEI' && $leadAreas !== [] && $area !== [] && array_intersect($area, $leadAreas) === [])) {
+                $skipped ??= 'outra_regiao';
+                continue;
+            }
+            $ctx->addPhone($phone, $origem, decisor: $ownersPhone, evidencia: $evidencia);
         }
 
-        if ($data['email']) {
-            $ctx->add('email', strtolower($data['email']), 'cnpj_receita', "Receita Federal (CNPJ {$lead->cnpj})");
+        if ($email !== null && !$accountant) {
+            $ctx->add('email', $email, 'cnpj_receita', $evidencia);
         }
+
+        $dossie = $lead->dossie ?? [];
+        unset($dossie['contato_receita_ignorado']);
+        if ($skipped !== null) {
+            $dossie['contato_receita_ignorado'] = $skipped;
+            $this->forgetRegistryContacts($lead, $accountant ? $email : null);
+        }
+        $lead->dossie = $dossie;
+    }
+
+    /** Registry contacts kept from an earlier run that only the registry had found. */
+    private function forgetRegistryContacts(Lead $lead, ?string $email): void
+    {
+        $lead->contacts()->get()
+            ->filter(fn ($contact) => array_diff($contact->origens ?: [$contact->origem], ['cnpj_receita', 'cnpj_receita_mei']) === [])
+            ->each->delete();
+
+        if ($email !== null && $lead->email === $email) {
+            $lead->email = null;
+        }
+    }
+
+    /** @return list<string> the Brazilian area codes (DDD) of these E.164 numbers */
+    private static function areaCodes(array $phones): array
+    {
+        $areas = [];
+        foreach ($phones as $phone) {
+            if (is_string($phone) && preg_match('/^\+55(\d{2})\d{8,9}$/', $phone, $m)) {
+                $areas[] = $m[1];
+            }
+        }
+
+        return array_values(array_unique($areas));
     }
 
 

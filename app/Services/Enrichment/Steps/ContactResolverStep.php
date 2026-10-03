@@ -130,6 +130,10 @@ class ContactResolverStep implements EnrichmentStep
 
         if ($primary && $primary->valor_e164 !== $lead->telefone_e164) {
             $lead->telefone = $primary->valor;
+        } elseif (!$primary && $lead->telefone_e164 && !$contacts->contains('valor_e164', $lead->telefone_e164)) {
+            // The phone shown was a contact since removed (an accountant's): back to the best one left.
+            $fallback = $contacts->filter(fn (LeadContact $c) => $c->isPhone())->sortByDesc('confianca')->first();
+            $lead->telefone = $fallback?->valor ?? $lead->telefone;
         }
 
         $lead->email = $lead->email ?: $contacts->firstWhere('tipo', 'email')?->valor;

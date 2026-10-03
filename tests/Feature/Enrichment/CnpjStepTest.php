@@ -43,7 +43,7 @@ class CnpjStepTest extends TestCase
         // ME: the registry mobile is probably the owner's. Registry 30 + mobile 15.
         $mobile = $lead->contacts()->where('valor_e164', '+5547999990000')->sole();
         $this->assertSame([45, true, 'cnpj_receita'], [$mobile->confianca, $mobile->provavel_decisor, $mobile->origem]);
-        $this->assertSame('financeiro@contabil.com.br', $lead->email);
+        $this->assertSame('contato@studiobella.com.br', $lead->email);
     }
 
     public function test_single_partner_or_mei_owner_is_the_decision_maker(): void
@@ -105,6 +105,47 @@ class CnpjStepTest extends TestCase
         $this->assertSame(['cnpj_receita_mei', true, ['cnpj_receita_mei']], [$phone->origem, $phone->provavel_decisor, $phone->origens]);
     }
 
+    public function test_registry_contacts_that_look_like_the_accountants_are_left_out(): void
+    {
+        Http::fake(['brasilapi.com.br/*' => Http::sequence()
+            ->push($this->receita(['email' => 'CONTABILIDADE@WECONTA.COM']))
+            ->push($this->receita(['ddd_telefone_1' => '4998400800']))
+            ->push($this->receita(['ddd_telefone_1' => '4998400800', 'opcao_pelo_mei' => true, 'qsa' => []])),
+        ]);
+        $accountant = $this->lead();
+        $accountant->update(['telefone' => '(47) 3212-5589']);
+        // An earlier run had taken the accountant's mobile as the lead's WhatsApp over Google's landline.
+        $accountant->contacts()->create([
+            'empresa_id' => $accountant->empresa_id, 'tipo' => 'telefone', 'valor' => '(47) 3212-5589', 'valor_e164' => '+554732125589',
+            'line_type' => 'fixed', 'origem' => 'google_places', 'origens' => ['google_places'], 'confianca' => 25,
+        ]);
+        $accountant->contacts()->create([
+            'empresa_id' => $accountant->empresa_id, 'tipo' => 'telefone', 'valor' => '4799990000', 'valor_e164' => '+5547999990000',
+            'line_type' => 'mobile', 'origem' => 'cnpj_receita', 'origens' => ['cnpj_receita'], 'confianca' => 45, 'is_primary' => true,
+        ]);
+        $accountant->update(['telefone' => '4799990000', 'email' => 'contabilidade@weconta.com']);
+        $otherArea = $this->lead('22333444000181');
+        $otherArea->update(['telefone' => '(47) 3212-5589']);
+        $mei = $this->lead('45678901000102');
+        $mei->update(['telefone' => '(47) 3212-5589']);
+
+        app(LeadEnrichmentService::class)->enrich($accountant);
+        app(LeadEnrichmentService::class)->enrich($otherArea);
+        app(LeadEnrichmentService::class)->enrich($mei);
+
+        $accountant->refresh();
+        $this->assertSame(['contador', null], [$accountant->dossie['contato_receita_ignorado'], $accountant->email]);
+        $this->assertFalse($accountant->contacts()->where('origem', 'cnpj_receita')->exists());
+        $this->assertSame('+554732125589', $accountant->telefone_e164, 'back to the Google number');
+
+        $this->assertSame('outra_regiao', $otherArea->fresh()->dossie['contato_receita_ignorado']);
+        $this->assertFalse($otherArea->contacts()->where('valor_e164', '+5549998400800')->exists());
+
+        // A MEI's owner may well have a mobile from another area code.
+        $this->assertTrue($mei->contacts()->where('valor_e164', '+5549998400800')->exists());
+        $this->assertArrayNotHasKey('contato_receita_ignorado', $mei->fresh()->dossie);
+    }
+
     public function test_inactive_company_is_discarded(): void
     {
         Http::fake(['brasilapi.com.br/*' => Http::response($this->receita(['descricao_situacao_cadastral' => 'BAIXADA']))]);
@@ -146,7 +187,7 @@ class CnpjStepTest extends TestCase
             'cnae_fiscal_descricao'        => 'Cabeleireiros, manicure e pedicure',
             'ddd_telefone_1'               => '4799990000',
             'ddd_telefone_2'               => '',
-            'email'                        => 'FINANCEIRO@CONTABIL.COM.BR',
+            'email'                        => 'CONTATO@STUDIOBELLA.COM.BR',
             'qsa'                          => [
                 ['nome_socio' => 'JOAO DA SILVA', 'codigo_qualificacao_socio' => 22, 'qualificacao_socio' => 'Sócio'],
                 ['nome_socio' => 'MARIA DE SOUZA', 'codigo_qualificacao_socio' => 49, 'qualificacao_socio' => 'Sócio-Administrador'],
