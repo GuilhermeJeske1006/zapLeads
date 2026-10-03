@@ -94,7 +94,8 @@ REGRAS INEGOCIÁVEIS:
 - Use SOMENTE fatos presentes em DADOS_DO_LEAD e DADOS_DA_EMPRESA. Nunca invente números, clientes, avaliações ou nomes. Todo número que você escrever precisa estar nos dados, igual (escrito como no idioma da mensagem: 4,9 em português).
 - Não acrescente julgamentos ou comparações que os dados não sustentam ("bem raro", "o melhor da cidade", "referência na região").
 - Se DADOS_DO_LEAD não tiver "gancho", não finja que conhece o lead.
-- Chame o contato pelo primeiro nome só se DADOS_DO_LEAD trouxer "decisor_primeiro_nome". Sem ele, não use nome de pessoa.
+- Chame o contato pelo primeiro nome só se DADOS_DO_LEAD trouxer "decisor_primeiro_nome" e a "estrategia" não for "pedir_indicacao". Fora disso, não use nome de pessoa.
+- Com "estrategia": "pedir_indicacao" o número é da empresa (recepção, atendimento), não do dono: quem lê não decide. Não venda para essa pessoa; o objetivo é que ela passe o contato de quem cuida do tema da oferta. Pode perguntar pelo decisor_primeiro_nome ("é com a Carla que falo sobre isso?"), nunca cumprimentar quem lê por ele.
 - Máximo 300 caracteres. 2 a 3 linhas curtas. No máximo 1 emoji.
 - Proibido: "Espero que esteja bem", "Meu nome é", "Gostaria de apresentar", "solução inovadora", "parceria", palavras em CAIXA ALTA, links.
 - Abra pelo mundo do lead, não pela empresa vendedora. Cite a empresa vendedora no máximo uma vez, de forma breve.
@@ -110,7 +111,23 @@ TAREFA: escreva a primeira mensagem para este lead em 3 variantes, uma de cada �
 Cada variante tem UMA pergunta fácil de responder. Ofereça algo útil antes de pedir (a oferta de entrada, uma ideia concreta) quando couber. Inclua uma saída leve em uma das variantes ("se não fizer sentido, me avisa que não mando mais").
 dor_hipotese: em uma frase, a dor mais provável do lead que a oferta resolve (situação, problema, implicação).
 gancho_usado: o fato do lead que a variante cita, em linguagem natural (ex.: "nota 4,9 com 41 avaliações no Google"), ou null.
+Com "estrategia": "pedir_indicacao", as 3 variantes terminam pedindo, curto e educado, com quem falar sobre o tema da oferta e o contato dessa pessoa (ex.: "com quem falo sobre agendamentos? Consegue me passar o contato?"); o ângulo muda só a abertura.
 TASK;
+
+    /** First message to the contact the lead's team passed on in a reply. */
+    private const OUTREACH_REFERRAL_TASK = <<<'TASK'
+TAREFA: a equipe do lead respondeu à nossa mensagem passando este contato como o de quem cuida do tema da oferta. Escreva a primeira mensagem para essa pessoa:
+- Abra dizendo, em poucas palavras, que a equipe do lead (cite o nome do lead) passou o contato. Não invente quem passou.
+- Não chame a pessoa pelo nome: ainda não se sabe quem ela é.
+- Em uma linha, o motivo do contato, ligado à dor provável ou à oferta, e termine com UMA pergunta fácil de responder.
+TASK;
+
+    private const SINGLE_MESSAGE_SCHEMA = [
+        'type' => 'object',
+        'properties' => ['mensagem' => ['type' => 'string']],
+        'required' => ['mensagem'],
+        'additionalProperties' => false,
+    ];
 
     /** Follow-ups of the cold cadence, by step goal. */
     private const FOLLOW_UP_TASKS = [
@@ -314,12 +331,21 @@ PROMPT;
             . "\n\nMensagens já enviadas, sem resposta:\n<enviadas>{$enviadas}</enviadas>\n\n"
             . self::leadBlock($lead) . self::corrections($correcoes);
 
-        $result = $this->structured('quality', self::outreachSystem($empresa, $idioma), $prompt, [
-            'type' => 'object',
-            'properties' => ['mensagem' => ['type' => 'string']],
-            'required' => ['mensagem'],
-            'additionalProperties' => false,
-        ], 3000, 'low');
+        $result = $this->structured('quality', self::outreachSystem($empresa, $idioma), $prompt, self::SINGLE_MESSAGE_SCHEMA, 3000, 'low');
+
+        return trim((string) ($result['mensagem'] ?? ''));
+    }
+
+    /**
+     * The first message to the contact the lead's team passed on (a referral). '' when the call failed.
+     *
+     * @param  list<string>  $correcoes  what was wrong with the previous attempt
+     */
+    public function gerarMensagemIndicacao(array $empresa, array $lead, string $idioma, array $correcoes = []): string
+    {
+        $prompt = self::OUTREACH_REFERRAL_TASK . "\n\n" . self::leadBlock($lead) . self::corrections($correcoes);
+
+        $result = $this->structured('quality', self::outreachSystem($empresa, $idioma), $prompt, self::SINGLE_MESSAGE_SCHEMA, 3000, 'low');
 
         return trim((string) ($result['mensagem'] ?? ''));
     }

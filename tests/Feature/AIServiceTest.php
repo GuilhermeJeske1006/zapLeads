@@ -97,6 +97,38 @@ class AIServiceTest extends TestCase
         $this->assertStringNotContainsString('CONTEXTO DE PROSPECÇÃO', $this->sentBody(1)['system']);
     }
 
+    public function test_the_companys_number_is_only_asked_for_the_owners_contact(): void
+    {
+        $this->fakeClaude([$this->answer('Obrigado!'), $this->answer('Que bom! Como vocês marcam hoje?')]);
+        $empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Agenda Fácil']);
+        // The company's number passed the owner's on: the lead is written to there now.
+        $lead = Lead::create(['empresa_id' => $empresa->id, 'nome' => 'Studio Bella', 'telefone' => '+55 47 99691-8841', 'estrategia' => 'direto']);
+        OutreachDraft::create(['empresa_id' => $empresa->id, 'lead_id' => $lead->id, 'status' => 'sent', 'etapa' => 0, 'texto_final' => 'Com quem falo sobre agendamentos?']);
+        $company = Conversation::create(['empresa_id' => $empresa->id, 'lead_id' => $lead->id, 'telefone' => '+554733334444', 'status' => 'active']);
+        $owner = Conversation::create(['empresa_id' => $empresa->id, 'lead_id' => $lead->id, 'telefone' => '+5547996918841', 'status' => 'active']);
+        $ai = app(AIService::class);
+
+        $ai->gerarMensagem($company);
+        $ai->gerarMensagem($owner);
+
+        $this->assertStringContainsString('Este número é da empresa (atendimento), não do decisor', $this->sentBody(0)['system']);
+        $this->assertStringNotContainsString('Este número é da empresa', $this->sentBody(1)['system']);
+    }
+
+    public function test_message_to_a_referred_contact_uses_quality_tier_and_the_lead_data(): void
+    {
+        $this->fakeClaude([$this->answer(['mensagem' => 'Oi! A equipe do Studio Bella me passou seu contato. Posso te mostrar uma ideia para a agenda?'])]);
+
+        $text = app(AIService::class)->gerarMensagemIndicacao(['nome' => 'Agenda Fácil'], ['nome' => 'Studio Bella', 'indicado_pela_equipe' => true], 'pt_BR');
+
+        $this->assertSame('Oi! A equipe do Studio Bella me passou seu contato. Posso te mostrar uma ideia para a agenda?', $text);
+        $body = $this->sentBody();
+        $this->assertSame(['claude-sonnet-5-5', 'low'], [$body['model'], $body['output_config']['effort']]);
+        $this->assertStringContainsString('passando este contato', $body['messages'][0]['content']);
+        $this->assertStringContainsString('"indicado_pela_equipe": true', $body['messages'][0]['content']);
+        $this->assertStringContainsString('pedir_indicacao', $body['system'][0]['text']);
+    }
+
     public function test_truncated_answer_is_discarded(): void
     {
         $this->fakeClaude([$this->answer('{"keywords": ["padar', stopReason: 'max_tokens')]);
