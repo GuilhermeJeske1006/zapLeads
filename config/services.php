@@ -55,8 +55,8 @@ return [
     ],
 
     'cnpj' => [
-        // Tried in order: brasilapi, minhareceita.
-        'providers' => explode(',', env('CNPJ_PROVIDERS', 'brasilapi,minhareceita')),
+        // Tried in order: receita (our copy, receita:import), brasilapi, minhareceita.
+        'providers' => explode(',', env('CNPJ_PROVIDERS', 'receita,brasilapi,minhareceita')),
     ],
 
     // Monthly CNPJ open data, imported into the "receita" connection by receita:import.

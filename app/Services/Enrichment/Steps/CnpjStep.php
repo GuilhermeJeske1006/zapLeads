@@ -3,31 +3,26 @@
 namespace App\Services\Enrichment\Steps;
 
 use App\Models\Lead;
-use App\Services\Enrichment\Cnpj\BrasilApiCnpjProvider;
-use App\Services\Enrichment\Cnpj\CnpjProviderInterface;
-use App\Services\Enrichment\Cnpj\MinhaReceitaCnpjProvider;
+use App\Services\Enrichment\Cnpj\CnpjLookup;
 use App\Services\Enrichment\EnrichmentContext;
 use App\Services\Enrichment\EnrichmentStep;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
- * Federal Revenue data for Brazilian leads whose site shows a CNPJ: size, status and who runs the
- * company (the managing partner, or the single partner). Registry phones are often the
- * accountant's, so they count little.
+ * Federal Revenue data for Brazilian leads with a CNPJ (CnpjMatchStep finds it): size, status and
+ * who runs the company (the managing partner, or the single partner). Registry phones are often
+ * the accountant's, so they count little.
  */
 class CnpjStep implements EnrichmentStep
 {
-    private const PROVIDERS = [
-        'brasilapi'    => BrasilApiCnpjProvider::class,
-        'minhareceita' => MinhaReceitaCnpjProvider::class,
-    ];
-
     /** Sócio-Administrador, Administrador, Titular (single-owner companies). */
     private const MANAGING_QUALIFICATIONS = [49, 5, 65];
 
     private const NAME_PARTICLES = ['da', 'das', 'de', 'do', 'dos', 'e'];
+
+    public function __construct(
+        private readonly CnpjLookup $lookup,
+    ) {}
 
     public function run(Lead $lead, EnrichmentContext $ctx): void
     {
@@ -35,7 +30,7 @@ class CnpjStep implements EnrichmentStep
             return;
         }
 
-        $data = $this->lookup($lead->cnpj);
+        $data = $this->lookup->find($lead->cnpj);
         if ($data === null) {
             return;
         }
@@ -72,37 +67,6 @@ class CnpjStep implements EnrichmentStep
         }
     }
 
-    /** First provider that answers; answers are cached for 30 days, failures aren't. */
-    private function lookup(string $cnpj): ?array
-    {
-        $key = "cnpj:{$cnpj}";
-        if (Cache::has($key)) {
-            return Cache::get($key);
-        }
-
-        foreach ((array) config('services.cnpj.providers', ['brasilapi', 'minhareceita']) as $name) {
-            $class = self::PROVIDERS[trim($name)] ?? null;
-            if ($class === null) {
-                continue;
-            }
-
-            try {
-                /** @var CnpjProviderInterface $provider */
-                $provider = app($class);
-                $data = $provider->lookup($cnpj);
-            } catch (\Throwable $e) {
-                Log::info('CNPJ provider failed', ['provider' => $name, 'error' => $e->getMessage()]);
-                continue;
-            }
-
-            if ($data !== null) {
-                Cache::put($key, $data, now()->addDays(30));
-                return $data;
-            }
-        }
-
-        return null;
-    }
 
     /** @return array{nome: string, cargo: string}|null */
     private static function decisor(array $data): ?array

@@ -62,6 +62,8 @@ class BrasilApiCnpjProvider implements CnpjProviderInterface
                 'qualificacao_codigo' => (int) ($socio['codigo_qualificacao_socio'] ?? 0),
                 'qualificacao'        => (string) ($socio['qualificacao_socio'] ?? ''),
             ], array_filter($data['qsa'] ?? [], fn ($socio) => !empty($socio['nome_socio'])))),
+            'uf'            => ($data['uf'] ?? '') ?: null,
+            'municipio'     => ($data['municipio'] ?? '') ?: null,
         ];
     }
 
