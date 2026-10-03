@@ -31,6 +31,9 @@ abstract class TestCase extends BaseTestCase
             'services.wuzapi.webhook_url' => 'https://zapleads.test/webhook/wuzapi',
             // Never the real Receita share (≈ 7 GB a month).
             'services.receita.base_url'   => 'https://receita.test/{mes}/',
+            // Rate caps are tested on their own; elsewhere they would only slow tests down.
+            'services.enrichment.per_host_per_minute' => 10_000,
+            'services.cnpj.per_minute'                => 10_000,
         ]);
     }
 

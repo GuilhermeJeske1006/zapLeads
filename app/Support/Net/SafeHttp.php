@@ -36,6 +36,12 @@ class SafeHttp
                 return null;
             }
 
+            // Politeness: a cap per host, shared by every worker (many leads sit on the same platform).
+            if (!Throttle::attempt('host:' . $target['host'], (int) config('services.enrichment.per_host_per_minute', 30))) {
+                Log::info('SafeHttp skipped a request: per-host limit reached', ['url' => $url]);
+                return null;
+            }
+
             try {
                 $response = Http::timeout($timeout)
                     ->withUserAgent(self::AGENT . '/1.0 (+' . config('app.url') . ')')

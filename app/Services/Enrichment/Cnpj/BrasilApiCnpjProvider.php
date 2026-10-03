@@ -2,16 +2,13 @@
 
 namespace App\Services\Enrichment\Cnpj;
 
+use App\Support\Net\Throttle;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 /** BrasilAPI (https://brasilapi.com.br), which serves the Federal Revenue's open CNPJ data. */
 class BrasilApiCnpjProvider implements CnpjProviderInterface
 {
-    /** The public APIs throttle; keep at least this long between calls. */
-    private const MIN_INTERVAL_MS = 100;
-
-    private static float $lastCallAt = 0;
 
     protected function url(string $cnpj): string
     {
@@ -20,7 +17,10 @@ class BrasilApiCnpjProvider implements CnpjProviderInterface
 
     public function lookup(string $cnpj): ?array
     {
-        $this->throttle();
+        // The public APIs throttle; a slot that doesn't come up lets the next provider answer.
+        if (!Throttle::attempt('cnpj:' . static::class, (int) config('services.cnpj.per_minute', 60))) {
+            throw new RuntimeException(static::class . ' rate limit reached');
+        }
 
         $response = Http::timeout(10)->acceptJson()->get($this->url($cnpj));
 
@@ -69,15 +69,5 @@ class BrasilApiCnpjProvider implements CnpjProviderInterface
             'municipio'         => ($data['municipio'] ?? '') ?: null,
             'natureza_juridica' => !empty($data['codigo_natureza_juridica']) ? str_pad((string) $data['codigo_natureza_juridica'], 4, '0', STR_PAD_LEFT) : null,
         ];
-    }
-
-    private function throttle(): void
-    {
-        $elapsedMs = (microtime(true) - self::$lastCallAt) * 1000;
-        if ($elapsedMs < self::MIN_INTERVAL_MS) {
-            usleep((int) ((self::MIN_INTERVAL_MS - $elapsedMs) * 1000));
-        }
-
-        self::$lastCallAt = microtime(true);
     }
 }
