@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * One way to reach a lead, with where it was found (origem/origens/evidencia), whether it is on
  * WhatsApp (tem_whatsapp, business_name: checked) and how likely it is to be the owner's WhatsApp
- * (confianca 0-100, ContactScorer).
+ * (confianca 0-100, ContactScorer; 100 once the owner is confirmed by their WhatsApp profile name).
  */
 class LeadContact extends Model
 {
@@ -34,15 +34,17 @@ class LeadContact extends Model
         'origens',
         'tem_whatsapp',
         'business_name',
+        'dono_confirmado_em',
     ];
 
     protected $casts = [
-        'confianca'        => 'integer',
-        'provavel_decisor' => 'boolean',
-        'is_primary'       => 'boolean',
-        'verificado_em'    => 'datetime',
-        'origens'          => 'array',
-        'tem_whatsapp'     => 'boolean',
+        'confianca'          => 'integer',
+        'provavel_decisor'   => 'boolean',
+        'is_primary'         => 'boolean',
+        'verificado_em'      => 'datetime',
+        'origens'            => 'array',
+        'tem_whatsapp'       => 'boolean',
+        'dono_confirmado_em' => 'datetime',
     ];
 
     public function lead(): BelongsTo

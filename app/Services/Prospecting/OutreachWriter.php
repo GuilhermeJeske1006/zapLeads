@@ -61,9 +61,38 @@ class OutreachWriter
         [$empresa, $leadData, $sources, $idioma] = $this->inputs($lead, array_filter(['dor_hipotese' => $dorHipotese]));
         // What the user already said to the lead may be repeated.
         $sources .= ' ' . implode(' ', $historico);
-        $needsQuestion = $objetivo === 'novo_angulo';
 
-        $text = $this->ai->gerarFollowUp($empresa, $leadData, $objetivo, $historico, $idioma);
+        return $this->single(
+            fn (array $correcoes) => $this->ai->gerarFollowUp($empresa, $leadData, $objetivo, $historico, $idioma, $correcoes),
+            $sources,
+            $objetivo === 'novo_angulo',
+        );
+    }
+
+    /**
+     * The first message to the contact the lead's team passed on, or null when no version passed
+     * review. The person isn't called by name: who they are is only known once they answer.
+     */
+    public function referralMessage(Lead $lead, ?string $dorHipotese): ?string
+    {
+        [$empresa, $leadData, $sources, $idioma] = $this->inputs(
+            $lead,
+            array_filter(['dor_hipotese' => $dorHipotese, 'indicado_pela_equipe' => true]),
+            without: ['decisor_primeiro_nome'],
+        );
+
+        return $this->single(fn (array $correcoes) => $this->ai->gerarMensagemIndicacao($empresa, $leadData, $idioma, $correcoes), $sources, needsQuestion: true);
+    }
+
+    /**
+     * One message written by $write (given the corrections), rewritten once with the reasons when
+     * it fails review. Null when no version passed.
+     *
+     * @param  callable(list<string>): string  $write  '' when the call failed
+     */
+    private function single(callable $write, string $sources, bool $needsQuestion): ?string
+    {
+        $text = $write([]);
         if ($text === '') {
             return null;
         }
@@ -73,7 +102,7 @@ class OutreachWriter
             return $text;
         }
 
-        $text = $this->ai->gerarFollowUp($empresa, $leadData, $objetivo, $historico, $idioma, array_map(self::describe(...), $violations));
+        $text = $write(array_map(self::describe(...), $violations));
 
         return $text !== '' && OutreachMessageValidator::violations($text, $sources, $needsQuestion) === [] ? $text : null;
     }
@@ -116,11 +145,14 @@ class OutreachWriter
         ], fn ($value) => $value !== null && $value !== '');
     }
 
-    /** @return array{0: array, 1: array, 2: string, 3: string} empresa data, lead data, sources text, language */
-    private function inputs(Lead $lead, array $extra = []): array
+    /**
+     * @param  list<string>  $without  lead data the message must not use
+     * @return array{0: array, 1: array, 2: string, 3: string} empresa data, lead data, sources text, language
+     */
+    private function inputs(Lead $lead, array $extra = [], array $without = []): array
     {
         $empresa = self::empresaData($lead->empresa);
-        $leadData = self::leadData($lead, $extra);
+        $leadData = array_diff_key(self::leadData($lead, $extra), array_flip($without));
 
         return [$empresa, $leadData, json_encode([$empresa, $leadData], JSON_UNESCAPED_UNICODE), (string) ($lead->empresa->locale ?: 'pt_BR')];
     }

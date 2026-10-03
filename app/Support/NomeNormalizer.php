@@ -28,6 +28,9 @@ final class NomeNormalizer
         'gen', 'general', 'mal', 'marechal', 'alm', 'almirante', 'brig', 'brigadeiro', 'sto', 'santo', 'sta', 'santa',
     ];
 
+    /** Words that join a person's names, and how people are addressed. */
+    private const NAME_PARTICLES = ['da', 'de', 'do', 'das', 'dos', 'e', 'sr', 'sra', 'srta', 'dona'];
+
     /** Company names (nome fantasia, razão social, a lead's name). */
     public static function nome(?string $name): string
     {
@@ -68,6 +71,32 @@ final class NomeNormalizer
         }
 
         return implode(' ', array_filter($words, fn (string $word) => !in_array($word, self::TITLES, true)));
+    }
+
+    /** A person's names only: "Dra. Carla de Souza 💅" → "carla souza". */
+    public static function pessoa(?string $name): string
+    {
+        $words = explode(' ', trim(preg_replace('/[^a-z]+/', ' ', self::ascii($name))));
+
+        return implode(' ', array_filter($words, fn (string $word) => strlen($word) >= 2
+            && !in_array($word, self::NAME_PARTICLES, true) && !in_array($word, self::TITLES, true)));
+    }
+
+    /**
+     * Whether a WhatsApp profile name is this person (a full name from the registry). The profile's
+     * first name must be one of the person's names; a profile with more words needs a second match.
+     * "Carla" and "Carla Souza" are Carla Souza da Silva; "Carla Mendes" and "Carla Studio Bella" are not.
+     */
+    public static function mesmaPessoa(?string $perfil, ?string $nome): bool
+    {
+        $profile = array_values(array_unique(array_filter(explode(' ', self::pessoa($perfil)))));
+        $names = array_values(array_filter(explode(' ', self::pessoa($nome))));
+
+        if ($profile === [] || $names === [] || strlen($profile[0]) < 3 || !in_array($profile[0], $names, true)) {
+            return false;
+        }
+
+        return count($profile) === 1 ? $profile[0] === $names[0] : count(array_intersect($profile, $names)) >= 2;
     }
 
     private static function ascii(?string $text): string

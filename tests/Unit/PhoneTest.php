@@ -65,4 +65,25 @@ class PhoneTest extends TestCase
             Phone::waMeLink('(47) 99691-8841', 'BR', "Oi, tudo bem?\nVocês atendem sábado?"),
         );
     }
+
+    public function test_finds_the_numbers_written_in_a_message(): void
+    {
+        $this->assertSame(['+5547996918841', '+554733334444'], Phone::findIn('fala com a Carla, 47 99691-8841 ou (47) 3333-4444'));
+        $this->assertSame(['+5547996918841', '+5547988887777'], Phone::findIn("Carla: +55 47 99691-8841\nJoão: 5547988887777"));
+        $this->assertSame(['+14155238886'], Phone::findIn('+1 415 523 8886'), 'with "+", any country');
+    }
+
+    public function test_a_number_without_area_code_takes_the_one_of_who_wrote_it(): void
+    {
+        $this->assertSame(['+5547996918841'], Phone::findIn('o cel dela é 99691-8841', 'BR', '+554733334444'));
+        $this->assertSame(['+554732221111'], Phone::findIn('fixo 3222-1111', 'BR', '+554733334444'));
+        $this->assertSame([], Phone::findIn('o cel dela é 99691-8841'), 'nobody to take it from');
+    }
+
+    public function test_documents_dates_and_prices_are_not_phones(): void
+    {
+        $text = 'CPF 123.456.789-09, CNPJ 12.345.678/0001-90, CEP 89010-000 ou 89010000, R$ 1.500,00, dia 03/10/2026, pedido 4521';
+
+        $this->assertSame([], Phone::findIn($text, 'BR', '+554733334444'));
+    }
 }

@@ -66,4 +66,25 @@ class NomeNormalizerTest extends TestCase
         $this->assertSame('sao jose dos pinhais', NomeNormalizer::lugar('SAO JOSE DOS PINHAIS'));
         $this->assertSame('rua sete de setembro', NomeNormalizer::lugar('Rua Sete de Setembro,'));
     }
+
+    public function test_person_names_without_titles_particles_and_emoji(): void
+    {
+        $this->assertSame('carla souza', NomeNormalizer::pessoa('Dra. Carla de Souza 💅'));
+        $this->assertSame('carla souza silva', NomeNormalizer::pessoa('CARLA SOUZA DA SILVA'));
+    }
+
+    public function test_a_whatsapp_profile_name_is_the_registry_person(): void
+    {
+        $this->assertTrue(NomeNormalizer::mesmaPessoa('Carla', 'CARLA SOUZA DA SILVA'));
+        $this->assertTrue(NomeNormalizer::mesmaPessoa('Carla Souza', 'CARLA SOUZA DA SILVA'));
+        $this->assertTrue(NomeNormalizer::mesmaPessoa('Carla Souza', 'MARIA CARLA SOUZA'));
+        $this->assertTrue(NomeNormalizer::mesmaPessoa('Sra. Carla 🌸', 'Carla Souza'));
+
+        $this->assertFalse(NomeNormalizer::mesmaPessoa('Carla Mendes', 'CARLA SOUZA'), 'another surname');
+        $this->assertFalse(NomeNormalizer::mesmaPessoa('Carla Studio Bella', 'CARLA SOUZA'));
+        $this->assertFalse(NomeNormalizer::mesmaPessoa('Carla', 'MARIA CARLA SOUZA'), 'a middle name alone');
+        $this->assertFalse(NomeNormalizer::mesmaPessoa('Studio Bella', 'CARLA SOUZA'));
+        $this->assertFalse(NomeNormalizer::mesmaPessoa('Jo', 'JO SILVA'), 'too short to tell');
+        $this->assertFalse(NomeNormalizer::mesmaPessoa('', 'CARLA SOUZA'));
+    }
 }

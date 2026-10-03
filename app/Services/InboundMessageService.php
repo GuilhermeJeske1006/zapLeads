@@ -15,13 +15,14 @@ use App\Models\SequenceEnrollment;
 use App\Models\WhatsAppChannel;
 use App\Services\Costs\UsageMeter;
 use App\Services\Prospecting\OutreachService;
+use App\Services\Prospecting\ReferralService;
 use App\Support\Phone;
 use Illuminate\Support\Facades\Log;
 
 /**
  * An inbound WhatsApp message: the webhook stores it, and what follows runs off the webhook so it
  * answers at once: the opt-out check (the fast model reads ambiguous messages), its confirmation,
- * and the bot.
+ * what the reply says about the owner (ReferralService) and the bot.
  */
 class InboundMessageService
 {
@@ -31,6 +32,7 @@ class InboundMessageService
         private readonly ChannelHealthService $health,
         private readonly UsageMeter $meter,
         private readonly OutreachService $outreach,
+        private readonly ReferralService $referrals,
     ) {}
 
     /**
@@ -109,8 +111,25 @@ class InboundMessageService
             fn () => $this->checkOptOut($empresa, $conversation, (string) $message->message),
         );
 
+        if (!$optedOut) {
+            $this->learnWhoTheOwnerIs($message);
+        }
+
         if (!$optedOut && $empresa->bot_ativo && $this->isBotActiveNow($empresa)) {
             AutoRespondJob::dispatch($conversation, (string) $message->message)->delay(now()->addSeconds(3));
+        }
+    }
+
+    /**
+     * The owner confirmed by their profile name, or another number passed on (ReferralService).
+     * Never fails the job: a retry would confirm an opt-out twice.
+     */
+    private function learnWhoTheOwnerIs(Message $message): void
+    {
+        try {
+            $this->referrals->learnFrom($message);
+        } catch (\Throwable $e) {
+            Log::warning('Referral check of an inbound message failed', ['message_id' => $message->id, 'error' => $e->getMessage()]);
         }
     }
 

@@ -342,6 +342,8 @@ return [
     'find_contacts' => 'Buscar contactos',
     'primary_contact' => 'principal',
     'probable_decision_maker' => 'probablemente decide',
+    'owner_confirmed' => 'dueño confirmado',
+    'owner_confirmed_hint' => 'El nombre del perfil de WhatsApp coincide con quien decide o un socio del registro.',
     'no_contacts_yet' => 'Ningún contacto además del teléfono registrado. Usa "Buscar contactos" para buscar en el sitio y en Google.',
     'contact_type_whatsapp' => 'WhatsApp',
     'contact_type_telefone' => 'Teléfono',
@@ -361,6 +363,7 @@ return [
     'contact_origin_web_research' => 'Búsqueda web',
     'contact_origin_twilio_lookup' => 'Twilio Lookup',
     'contact_origin_manual' => 'Registrado manualmente',
+    'contact_origin_indicacao' => 'Recomendación en la conversación',
 
     // Scoring v2
     'score_hint' => 'Score de 0 a 100: 40% encaje con tu cliente ideal, 25% probabilidad de hablar por WhatsApp, 20% señales de dolor, 15% cercanía.',
@@ -409,6 +412,8 @@ return [
     'outreach_angle_observacao' => 'Observación',
     'outreach_angle_dor_do_segmento' => 'Dolor del rubro',
     'outreach_angle_roteamento' => 'Derivación',
+    'outreach_angle_indicacao' => 'Recomendación',
+    'outreach_referred_contact' => 'Contacto recomendado por el equipo del lead',
     'outreach_follow_up_step' => 'Seguimiento :step de :total · :goal',
     'outreach_goal_valor' => 'valor',
     'outreach_goal_novo_angulo' => 'nuevo ángulo',

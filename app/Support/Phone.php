@@ -95,6 +95,40 @@ class Phone
         return self::util()->format($number, $sameCountry ? PhoneNumberFormat::NATIONAL : PhoneNumberFormat::INTERNATIONAL);
     }
 
+    /**
+     * Phone numbers written in a message ("47 99691-8841", "(47) 3333-4444", "+55 47 ..."), as E.164.
+     * Without "+", only numbers of $defaultRegion count (a CPF must not read as a US number). A
+     * number written without area code ("99691-8841") takes the one of $near, the number that wrote it.
+     *
+     * @return list<string>
+     */
+    public static function findIn(string $text, string $defaultRegion = 'BR', ?string $near = null): array
+    {
+        // Horizontal separators only: numbers on separate lines stay apart.
+        preg_match_all('/\+?\(?\d[\d \t().-]{6,20}\d/', $text, $matches);
+
+        $home = self::util()->getCountryCodeForRegion(strtoupper($defaultRegion));
+        $found = [];
+        foreach ($matches[0] as $raw) {
+            $digits = preg_replace('/\D/', '', $raw);
+            if (strlen($digits) < 8 || strlen($digits) > 15) {
+                continue;
+            }
+
+            $e164 = self::normalize($raw, $defaultRegion);
+            if ($e164 !== null && !str_starts_with($raw, '+') && self::parse($e164, 'ZZ')?->getCountryCode() !== $home) {
+                $e164 = null;
+            }
+
+            $e164 ??= strlen($digits) <= 9 ? self::inAreaOf($digits, $near) : null;
+            if ($e164 !== null) {
+                $found[] = $e164;
+            }
+        }
+
+        return array_values(array_unique($found));
+    }
+
     /** Opens a chat in the user's own WhatsApp, with $text ready to send. */
     public static function waMeLink(?string $raw, string $defaultRegion = 'BR', ?string $text = null): ?string
     {
@@ -106,6 +140,22 @@ class Phone
         $link = 'https://wa.me/' . ltrim($e164, '+');
 
         return ($text ?? '') !== '' ? $link . '?text=' . rawurlencode($text) : $link;
+    }
+
+    /**
+     * "99691-8841" written by +5547...: the local number in that area code. In Brazil only a
+     * 9-digit mobile or an 8-digit landline (2-5): a CEP ("89010-000") is not a phone.
+     */
+    private static function inAreaOf(string $local, ?string $near): ?string
+    {
+        $number = $near !== null ? self::parse($near, 'ZZ') : null;
+        if ($number === null || ($number->getCountryCode() === 55 && !preg_match('/^(9\d{8}|[2-5]\d{7})$/', $local))) {
+            return null;
+        }
+
+        $area = substr(self::util()->getNationalSignificantNumber($number), 0, self::util()->getLengthOfNationalDestinationCode($number));
+
+        return $area !== '' ? self::normalize('+' . $number->getCountryCode() . $area . $local) : null;
     }
 
     private static function parse(string $candidate, string $region): ?PhoneNumber

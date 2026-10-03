@@ -293,7 +293,7 @@
                                 @endif
                                 <x-lead-company :lead="$lead" class="mt-0.5" />
                                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-gray-400">
-                                    <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" />
+                                    <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" :confirmed="$lead->dono_confirmado_em !== null" />
                                     @if (!empty($ai['rating']))
                                         <span>★ {{ number_format((float) $ai['rating'], 1, ',', '') }} <span class="text-gray-400">({{ (int) ($ai['user_ratings_total'] ?? 0) }})</span></span>
                                     @endif

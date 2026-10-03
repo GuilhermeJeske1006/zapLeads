@@ -49,7 +49,7 @@
                             @if ($lead->cidade)
                                 <p class="text-xs text-gray-400 mt-0.5 truncate">{{ $lead->cidade }}</p>
                             @endif
-                            <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" />
+                            <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" :confirmed="$lead->dono_confirmado_em !== null" />
                             @if ($lead->isOptedOut())
                                 <p class="mt-1 text-xs text-red-300">{{ __('messages.opted_out_badge') }}</p>
                             @endif

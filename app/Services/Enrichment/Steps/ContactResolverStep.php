@@ -45,11 +45,16 @@ class ContactResolverStep implements EnrichmentStep
             } elseif (isset($ctx?->verified[$contact->valor_e164])) {
                 $contact->verificado_em = now();   // line type from Twilio Lookup
             }
+            if ($contact->dono_confirmado_em) {
+                $contact->tem_whatsapp = true;   // the owner wrote from it
+            }
             if ($contact->tem_whatsapp !== null) {
                 $contact->tipo = $contact->tem_whatsapp ? 'whatsapp' : 'telefone';
             }
 
-            $contact->confianca = ContactScorer::score($contact->origens ?: [$contact->origem], $contact->line_type, $contact->tem_whatsapp, $contact->business_name, $lead->porte);
+            $contact->confianca = $contact->dono_confirmado_em
+                ? 100
+                : ContactScorer::score($contact->origens ?: [$contact->origem], $contact->line_type, $contact->tem_whatsapp, $contact->business_name, $lead->porte);
             $contact->isDirty() && $contact->save();
         }
 

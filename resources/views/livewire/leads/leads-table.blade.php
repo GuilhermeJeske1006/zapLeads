@@ -160,7 +160,7 @@
                     <x-lead-company :lead="$lead" />
                     <div class="flex flex-wrap items-center gap-2">
                         <x-lead-status :status="$lead->status" />
-                        <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" />
+                        <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" :confirmed="$lead->dono_confirmado_em !== null" />
                     </div>
                     <div class="flex flex-wrap gap-2 pt-1">
                         @if ($waLink)
@@ -230,7 +230,7 @@
 
                         <td class="px-3 py-3">
                             <span class="text-gray-300 font-mono text-xs block truncate">{{ \App\Support\Phone::display($lead->telefone, $empresa->country) ?? '—' }}</span>
-                            <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" />
+                            <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" :confirmed="$lead->dono_confirmado_em !== null" />
                             @if ($website)
                                 <a href="{{ $website }}" target="_blank" rel="noopener noreferrer nofollow" title="{{ $website }}"
                                    class="block text-xs text-blue-300 hover:text-blue-200 mt-0.5 truncate max-w-full">{{ parse_url($website, PHP_URL_HOST) ?: $website }}</a>

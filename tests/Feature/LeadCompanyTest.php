@@ -95,6 +95,20 @@ class LeadCompanyTest extends TestCase
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'googleapis') || str_contains($request->url(), 'mp.com.br'));
     }
 
+    public function test_a_confirmed_owner_shows_in_the_dossier(): void
+    {
+        $lead = $this->lead(['decisor_nome' => 'Carla Souza', 'enrichment_status' => 'done', 'contact_confidence' => 100, 'dono_confirmado_em' => now(), 'estrategia' => 'direto']);
+        $lead->contacts()->create([
+            'empresa_id' => $this->empresa->id, 'tipo' => 'whatsapp', 'valor' => '+5547996918841', 'valor_e164' => '+5547996918841', 'line_type' => 'mobile',
+            'origem' => 'indicacao', 'origens' => ['indicacao'], 'confianca' => 100, 'is_primary' => true, 'tem_whatsapp' => true, 'dono_confirmado_em' => now(),
+        ]);
+
+        Livewire::test(LeadDossier::class, ['empresa' => $this->empresa])
+            ->dispatch('open-lead-dossier', id: $lead->id)
+            ->assertSee(__('messages.owner_confirmed'))
+            ->assertSee(__('messages.owner_confirmed_hint'));
+    }
+
     public function test_the_company_block_and_the_list_line(): void
     {
         $lead = $this->lead([

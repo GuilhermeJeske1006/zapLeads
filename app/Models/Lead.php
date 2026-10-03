@@ -57,6 +57,7 @@ class Lead extends Model
         'enriched_at',
         'contact_confidence',
         'dossie',
+        'dono_confirmado_em',
     ];
 
     protected $casts = [
@@ -75,6 +76,7 @@ class Lead extends Model
         'cnpj_candidatos' => 'array',
         'is_mei' => 'boolean',
         'descartado_em' => 'datetime',
+        'dono_confirmado_em' => 'datetime',
     ];
 
     protected static function booted(): void

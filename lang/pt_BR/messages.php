@@ -342,6 +342,8 @@ return [
     'find_contacts' => 'Buscar contatos',
     'primary_contact' => 'principal',
     'probable_decision_maker' => 'provável decisor',
+    'owner_confirmed' => 'dono confirmado',
+    'owner_confirmed_hint' => 'O nome do perfil do WhatsApp bate com o decisor ou um sócio da Receita.',
     'no_contacts_yet' => 'Nenhum contato além do telefone cadastrado. Use "Buscar contatos" para procurar no site, no Google e na Receita Federal.',
     'contact_type_whatsapp' => 'WhatsApp',
     'contact_type_telefone' => 'Telefone',
@@ -361,6 +363,7 @@ return [
     'contact_origin_web_research' => 'Pesquisa na web',
     'contact_origin_twilio_lookup' => 'Twilio Lookup',
     'contact_origin_manual' => 'Cadastrado manualmente',
+    'contact_origin_indicacao' => 'Indicação na conversa',
 
     // Scoring v2
     'score_hint' => 'Score de 0 a 100: 40% fit com seu cliente ideal, 25% chance de falar no WhatsApp, 20% sinais de dor, 15% proximidade.',
@@ -411,6 +414,8 @@ return [
     'outreach_angle_observacao' => 'Observação',
     'outreach_angle_dor_do_segmento' => 'Dor do segmento',
     'outreach_angle_roteamento' => 'Roteamento',
+    'outreach_angle_indicacao' => 'Indicação',
+    'outreach_referred_contact' => 'Contato indicado pela equipe do lead',
     'outreach_follow_up_step' => 'Follow-up :step de :total · :goal',
     'outreach_goal_valor' => 'valor',
     'outreach_goal_novo_angulo' => 'novo ângulo',

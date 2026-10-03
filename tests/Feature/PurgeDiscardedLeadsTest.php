@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Empresa;
 use App\Models\Lead;
+use App\Models\LeadContactOutcome;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -48,7 +49,9 @@ class PurgeDiscardedLeadsTest extends TestCase
         $this->artisan('leads:purge-discarded')->expectsOutputToContain('1 lead(s)')->assertSuccessful();
 
         $old->refresh();
-        $this->assertSame([0, 0, null, null, null], [$old->socios()->count(), $old->contacts()->count(), $old->decisor_nome, $old->cnpj_candidatos, $old->email]);
+        $this->assertSame([0, 0, null, null, null, null], [$old->socios()->count(), $old->contacts()->count(), $old->decisor_nome, $old->cnpj_candidatos, $old->email, $old->dono_confirmado_em]);
+        // What the sources were worth stays, without the contact.
+        $this->assertSame([[$old->id, null, 'cnpj_receita', 'dono']], LeadContactOutcome::where('lead_id', $old->id)->get()->map(fn ($o) => [$o->lead_id, $o->lead_contact_id, $o->origem, $o->resultado])->all());
         $this->assertSame('+5547999990000', $old->telefone_e164, 'the phone stays: no prospecting it again, opt-out still honored');
 
         foreach ([$recent, $active] as $kept) {
@@ -63,9 +66,11 @@ class PurgeDiscardedLeadsTest extends TestCase
         $lead = Lead::create([
             'empresa_id' => $this->empresa->id, 'nome' => 'Studio Bella', 'telefone' => '+55 47 99999-0000', 'status' => $status,
             'decisor_nome' => 'Maria de Souza', 'email' => 'maria@bella.com.br', 'cnpj_candidatos' => [['cnpj' => '11222333000181']],
+            'dono_confirmado_em' => now(),
         ]);
         $lead->socios()->create(['empresa_id' => $this->empresa->id, 'nome' => 'MARIA DE SOUZA', 'origem' => 'cnpj_receita']);
-        $lead->contacts()->create(['empresa_id' => $this->empresa->id, 'tipo' => 'whatsapp', 'valor' => '+5547999990000', 'origem' => 'cnpj_receita']);
+        $contact = $lead->contacts()->create(['empresa_id' => $this->empresa->id, 'tipo' => 'whatsapp', 'valor' => '+5547999990000', 'origem' => 'cnpj_receita', 'dono_confirmado_em' => now()]);
+        LeadContactOutcome::record($contact, LeadContactOutcome::DONO);
 
         return $lead;
     }

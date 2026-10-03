@@ -22,6 +22,9 @@ use App\Services\Costs\UsageMeter;
  */
 class OutreachService
 {
+    /** The variant of a first message to a referred contact. */
+    public const REFERRAL_ANGLE = 'indicacao';
+
     public function __construct(
         private readonly OutreachWriter $writer,
         private readonly OutreachScheduler $scheduler,
@@ -70,10 +73,11 @@ class OutreachService
     /**
      * Puts the lead in the review queue; the message is written in the background. A lead already
      * in the queue keeps its draft. No channel is needed: the user may send it from their own WhatsApp.
+     * $indicacao: the lead's team passed this number on (ReferralService), the message says so.
      *
      * @throws OutreachException
      */
-    public function request(Lead $lead, ?WhatsAppChannel $channel = null): OutreachDraft
+    public function request(Lead $lead, ?WhatsAppChannel $channel = null, bool $indicacao = false): OutreachDraft
     {
         $this->assertReachable($lead);
 
@@ -96,6 +100,7 @@ class OutreachService
             'lead_id'             => $lead->id,
             'whatsapp_channel_id' => ($channel ?? $empresa->defaultChannel())?->id,
             'status'              => 'generating',
+            'indicacao'           => $indicacao,
         ]);
 
         GenerateOutreachDraftJob::dispatch($draft->id);
@@ -112,7 +117,11 @@ class OutreachService
     {
         $written = $this->meter->within(
             ['empresa_id' => $draft->empresa_id, 'lead_id' => $draft->lead_id, 'origem' => 'abordagem'],
-            fn () => $draft->isFollowUp() ? $this->writeFollowUp($draft) : $this->writeFirst($draft),
+            fn () => match (true) {
+                $draft->isFollowUp() => $this->writeFollowUp($draft),
+                $draft->indicacao    => $this->writeReferral($draft),
+                default              => $this->writeFirst($draft),
+            },
         );
 
         if ($written === null) {
@@ -225,6 +234,7 @@ class OutreachService
 
         SendWhatsAppMessageJob::dispatch($message);
 
+        $this->approachReferred($draft);
         $draft->update(['status' => 'sent', 'sent_at' => now(), 'whatsapp_channel_id' => $channel->id]);
         $this->recordAttempt($draft, 'api', $text, $channel, $template['template'] ?? null);
         $this->cadence->onSent($draft);
@@ -245,6 +255,7 @@ class OutreachService
         $draft->update(['texto_final' => trim($texto), 'status' => 'sent', 'sent_at' => now()]);
 
         $draft->lead->markApproached();
+        $this->approachReferred($draft);
 
         $attempt = $this->recordAttempt($draft, 'assisted', $draft->texto_final);
         $this->cadence->onSent($draft);
@@ -394,6 +405,17 @@ class OutreachService
             ->first();
     }
 
+    /**
+     * The team's reply only passed the owner's contact on: the person it pointed to is approached
+     * now, with a cold cadence of their own (FollowUpCadence stops at "respondeu").
+     */
+    private function approachReferred(OutreachDraft $draft): void
+    {
+        if ($draft->indicacao && $draft->lead->status === 'respondeu') {
+            $draft->lead->update(['status' => 'abordado']);
+        }
+    }
+
     /** @throws OutreachException */
     private function assertStatus(OutreachDraft $draft, string $status): void
     {
@@ -440,8 +462,10 @@ class OutreachService
     private function writeFollowUp(OutreachDraft $draft): ?array
     {
         $objetivo = $this->cadence->goalOf($draft);
-        $historico = $draft->lead->outreachAttempts()->orderBy('id')->pluck('mensagem')->all();
-        $dorHipotese = OutreachDraft::where('lead_id', $draft->lead_id)->where('etapa', 0)->where('status', 'sent')->latest('id')->value('dor_hipotese');
+        // Since the last first message: a contact reached through a referral never saw what went to the company.
+        $since = $draft->lead->outreachAttempts()->where('etapa', 0)->max('id') ?? 0;
+        $historico = $draft->lead->outreachAttempts()->where('id', '>=', $since)->orderBy('id')->pluck('mensagem')->all();
+        $dorHipotese = $this->firstMessageSent($draft->lead_id)?->dor_hipotese;
 
         $text = $this->writer->followUp($draft->lead, $objetivo, $historico, $dorHipotese);
         if ($text === null) {
@@ -454,5 +478,30 @@ class OutreachService
             'texto_final'        => $text,
             'dor_hipotese'       => $dorHipotese,
         ];
+    }
+
+    /** @return array<string, mixed>|null */
+    private function writeReferral(OutreachDraft $draft): ?array
+    {
+        // The pain found for the company holds for the person its team pointed to.
+        $dorHipotese = $this->firstMessageSent($draft->lead_id)?->dor_hipotese;
+
+        $text = $this->writer->referralMessage($draft->lead, $dorHipotese);
+        if ($text === null) {
+            return null;
+        }
+
+        // Not an A/B angle (AngleExperiment counts only AIService::ANGULOS).
+        return [
+            'variantes'          => [['angulo' => self::REFERRAL_ANGLE, 'mensagem' => $text, 'gancho_usado' => null]],
+            'variante_escolhida' => self::REFERRAL_ANGLE,
+            'texto_final'        => $text,
+            'dor_hipotese'       => $dorHipotese,
+        ];
+    }
+
+    private function firstMessageSent(int $leadId): ?OutreachDraft
+    {
+        return OutreachDraft::where('lead_id', $leadId)->where('etapa', 0)->where('status', 'sent')->latest('id')->first();
     }
 }

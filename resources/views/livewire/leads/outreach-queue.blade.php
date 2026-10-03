@@ -104,6 +104,11 @@
                                     {{ __('messages.outreach_follow_up_step', ['step' => $draft->etapa, 'total' => count(\App\Services\Prospecting\FollowUpCadence::STEPS), 'goal' => __('messages.outreach_goal_' . $draft->variante_escolhida)]) }}
                                 </span>
                             @endif
+                            @if ($draft->indicacao)
+                                <span class="text-xs px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">
+                                    {{ __('messages.outreach_referred_contact') }}
+                                </span>
+                            @endif
                         </div>
 
                         @if (!$draft->isFollowUp() && count($draft->variantes ?? []) > 1)

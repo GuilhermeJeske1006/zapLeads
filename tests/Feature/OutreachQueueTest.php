@@ -43,6 +43,13 @@ class OutreachQueueTest extends TestCase
             ->assertDontSee('Outra Loja');
     }
 
+    public function test_a_message_to_a_referred_contact_is_marked(): void
+    {
+        $this->draft($this->lead('Studio Bella', '(47) 99280-1006'))->update(['indicacao' => true]);
+
+        Livewire::test(OutreachQueue::class, ['empresa' => $this->empresa])->assertSee(__('messages.outreach_referred_contact'));
+    }
+
     public function test_drafts_of_another_empresa_cannot_be_touched(): void
     {
         $foreign = $this->draft($this->lead('Outra Loja', '(47) 99999-0000', $this->empresa()));

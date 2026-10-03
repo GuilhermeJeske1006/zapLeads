@@ -34,6 +34,7 @@ class PurgeDiscardedLeads extends Command
                     $lead->contacts()->delete();
                     $lead->forceFill([
                         'decisor_nome' => null, 'decisor_cargo' => null, 'cnpj_candidatos' => null, 'email' => null, 'instagram' => null,
+                        'dono_confirmado_em' => null,
                     ])->save();
                     $purged++;
                 }

@@ -7,7 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * A message to a prospect, reviewed before it goes out: the first one (etapa 0, written in three
- * angles to pick from) or a follow-up of the cold cadence (etapa 1..n).
+ * angles to pick from, or to the contact the lead's team passed on when indicacao) or a follow-up
+ * of the cold cadence (etapa 1..n).
  *
  * generating → draft → approved (scheduled on the channel) → sent, or skipped / failed.
  */
@@ -30,14 +31,17 @@ class OutreachDraft extends Model
         'etapa',
         'dor_hipotese',
         'sequence_enrollment_id',
+        'indicacao',
     ];
 
     protected $attributes = [
-        'etapa' => 0,
+        'etapa'     => 0,
+        'indicacao' => false,
     ];
 
     protected $casts = [
         'etapa'         => 'integer',
+        'indicacao'     => 'boolean',
         'variantes'     => 'array',
         'scheduled_for' => 'datetime',
         'sent_at'       => 'datetime',

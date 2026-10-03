@@ -141,6 +141,9 @@
                             {{ $lead->decisor_nome }}
                             @if ($lead->decisor_cargo) <span class="text-gray-400">· {{ $lead->decisor_cargo }}</span> @endif
                         </p>
+                        @if ($lead->dono_confirmado_em)
+                            <p class="text-xs text-emerald-300 mt-0.5">{{ __('messages.owner_confirmed_hint') }}</p>
+                        @endif
                         <p class="text-xs text-gray-400 mt-0.5">
                             @if (isset($dossie['decisor_fonte']))
                                 {{ __('messages.decision_maker_source_web') }}
@@ -168,7 +171,7 @@
                         </button>
                     </div>
 
-                    <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$contatos->firstWhere('is_primary', true)?->origem" />
+                    <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$contatos->firstWhere('is_primary', true)?->origem" :confirmed="$lead->dono_confirmado_em !== null" />
                     @if ($lead->estrategia)
                         <p class="text-xs text-gray-300">{{ __('messages.strategy_' . $lead->estrategia) }}</p>
                     @endif
@@ -187,7 +190,11 @@
                                         <span class="text-gray-400">{{ __('messages.contact_type_' . $contato->tipo) }}:</span>
                                         <span class="font-mono">{{ $shown }}</span>
                                         @if ($contato->is_primary) <span class="text-xs text-emerald-300">· {{ __('messages.primary_contact') }}</span> @endif
-                                        @if ($contato->provavel_decisor) <span class="text-xs text-violet-300">· {{ __('messages.probable_decision_maker') }}</span> @endif
+                                        @if ($contato->dono_confirmado_em)
+                                            <span class="text-xs text-emerald-300" title="{{ __('messages.owner_confirmed_hint') }}">· {{ __('messages.owner_confirmed') }}</span>
+                                        @elseif ($contato->provavel_decisor)
+                                            <span class="text-xs text-violet-300">· {{ __('messages.probable_decision_maker') }}</span>
+                                        @endif
                                     </p>
                                     <p class="text-xs text-gray-400 break-words">
                                         {{ __('messages.contact_origin_label', ['origem' => __('messages.contact_origin_' . $contato->origem)]) }}@if ($contato->evidencia) — {{ $contato->evidencia }}@endif

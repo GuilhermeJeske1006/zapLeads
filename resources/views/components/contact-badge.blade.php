@@ -1,4 +1,4 @@
-@props(['status' => null, 'confidence' => null, 'origin' => null])
+@props(['status' => null, 'confidence' => null, 'origin' => null, 'confirmed' => false])
 
 {{-- What enrichment found about reaching the lead on WhatsApp; the tooltip says where the number came from. --}}
 @php
@@ -29,11 +29,15 @@
                 @endfor
             </span>
             <span class="tabular-nums">{{ $confidence }}</span>
+            @if ($confirmed)
+                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+            @endif
         @endif
 
         <span class="sr-only">
             {{ $noWhatsApp ? __('messages.no_whatsapp_call_hint') : __('messages.whatsapp_confidence_hint') }}
             @if ($originLabel) {{ __('messages.contact_origin_label', ['origem' => $originLabel]) }} @endif
+            @if ($confirmed) {{ __('messages.owner_confirmed_hint') }} @endif
         </span>
 
         <span aria-hidden="true"
@@ -42,6 +46,9 @@
             {{ $noWhatsApp ? __('messages.no_whatsapp_call_hint') : __('messages.whatsapp_confidence_hint') }}
             @if ($originLabel)
                 <span class="block mt-1 text-gray-300">{{ __('messages.contact_origin_label', ['origem' => $originLabel]) }}</span>
+            @endif
+            @if ($confirmed)
+                <span class="block mt-1 text-emerald-300">{{ __('messages.owner_confirmed_hint') }}</span>
             @endif
         </span>
     </span>

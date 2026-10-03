@@ -89,6 +89,33 @@ class LeadEnrichmentService
         }
     }
 
+    /**
+     * Phones learned outside a run (a number the lead's team passed on in a conversation): checked
+     * on WhatsApp and scored with the lead's other contacts, which may change the primary. No paid
+     * steps and no AI.
+     *
+     * @param  list<string>  $phones  as written
+     */
+    public function addPhones(Lead $lead, array $phones, string $origem, ?string $evidencia = null, bool $decisor = false): void
+    {
+        $ctx = new EnrichmentContext($lead, $lead->empresa?->country ?? 'BR');
+        $this->seed($lead, $ctx);
+
+        foreach ($phones as $phone) {
+            $ctx->addPhone($phone, $origem, decisor: $decisor, evidencia: $evidencia);
+        }
+
+        try {
+            app(WhatsAppCheckStep::class)->run($lead, $ctx);
+        } catch (\Throwable $e) {
+            Log::warning('WhatsApp check of added phones failed', ['lead_id' => $lead->id, 'error' => $e->getMessage()]);
+        }
+
+        app(ContactResolverStep::class)->run($lead, $ctx);
+        $this->scoring->score($lead);
+        $lead->save();
+    }
+
     private function run(Lead $lead, bool $companyOnly = false): void
     {
         $lead->update(['enrichment_status' => 'running']);
