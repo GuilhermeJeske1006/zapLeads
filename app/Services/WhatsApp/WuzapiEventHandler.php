@@ -7,6 +7,7 @@ use App\Models\Message;
 use App\Models\WhatsAppChannel;
 use App\Services\InboundMessageService;
 use App\Support\Phone;
+use App\Support\VCard;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -95,7 +96,8 @@ class WuzapiEventHandler
             return;
         }
 
-        [$text, $media] = $this->contentOf($message);
+        $locale = $channel->empresa?->locale ?: 'pt_BR';
+        [$text, $media] = $this->contentOf($message, $locale, $channel->empresa?->country ?? 'BR');
         if ($text === null && $media === null) {
             return; // nothing a person wrote (e.g. a key distribution message)
         }
@@ -103,7 +105,7 @@ class WuzapiEventHandler
         $this->inbound->store(
             $channel,
             $contact,
-            $text ?? __("messages.inbound_media_{$media}", [], $channel->empresa?->locale ?: 'pt_BR'),
+            $text ?? __("messages.inbound_media_{$media}", [], $locale),
             isset($info['ID']) ? (string) $info['ID'] : null,
             isset($info['PushName']) && $info['PushName'] !== '' ? mb_substr((string) $info['PushName'], 0, 255) : null,
         );
@@ -183,8 +185,14 @@ class WuzapiEventHandler
      * @param array<string, mixed> $message
      * @return array{?string, ?string} the text (or caption) and the media kind
      */
-    private function contentOf(array $message): array
+    private function contentOf(array $message, string $locale, string $region): array
     {
+        // A shared contact is shown with its name and phones: the chat reads it, and so does the
+        // referral check (ReferralService) when a company passes on the owner's contact.
+        if ($cards = $this->contactCards($message, $locale, $region)) {
+            return [$cards, 'contact'];
+        }
+
         $text = $message['conversation'] ?? $message['extendedTextMessage']['text'] ?? null;
         $media = null;
 
@@ -199,5 +207,32 @@ class WuzapiEventHandler
         $text = trim((string) $text);
 
         return [$text !== '' ? $text : null, $media];
+    }
+
+    /**
+     * "Cartão de contato: Carla Souza — (47) 99691-8841", one line per card; null when there is none.
+     *
+     * @param array<string, mixed> $message
+     */
+    private function contactCards(array $message, string $locale, string $region): ?string
+    {
+        $cards = isset($message['contactMessage']) ? [$message['contactMessage']] : ($message['contactsArrayMessage']['contacts'] ?? []);
+
+        $lines = [];
+        foreach (is_array($cards) ? $cards : [] as $card) {
+            if (!is_array($card)) {
+                continue;
+            }
+
+            $parsed = VCard::parse((string) ($card['vcard'] ?? ''));
+            $nome = $parsed['nome'] ?? (trim((string) ($card['displayName'] ?? '')) ?: null);
+            $phones = implode(', ', array_map(fn (string $raw) => Phone::display($raw, $region) ?? $raw, $parsed['telefones']));
+
+            if ($nome !== null || $phones !== '') {
+                $lines[] = __('messages.inbound_contact_card', ['contato' => implode(' — ', array_filter([$nome, $phones]))], $locale);
+            }
+        }
+
+        return $lines ? implode("\n", $lines) : null;
     }
 }

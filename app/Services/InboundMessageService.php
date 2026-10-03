@@ -73,6 +73,8 @@ class InboundMessageService
             'last_message_at' => now(),
             'last_inbound_at' => now(),
             'unread_count'    => $conversation->unread_count + 1,
+            // Compared with the decision maker's name to confirm the owner (ReferralService).
+            'perfil_nome'     => $profileName ?? $conversation->perfil_nome,
         ]);
 
         broadcast(new NewMessageReceived($message, $conversation));

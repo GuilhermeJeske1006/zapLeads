@@ -218,6 +218,7 @@ return [
     'inbound_media_location' => '[ubicación]',
     'inbound_media_contact' => '[contacto]',
     'inbound_media_contacts' => '[contactos]',
+    'inbound_contact_card' => 'Tarjeta de contacto: :contato',
     'inbound_media_other' => '[mensaje]',
 
     // Plantillas de WhatsApp

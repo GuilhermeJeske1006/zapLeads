@@ -158,6 +158,32 @@ class WuzapiWebhookTest extends TestCase
         $this->assertSame(['Vi no site', 'Esse modelo', '[imagem]', '[audio]'], Message::orderBy('id')->pluck('message')->all());
     }
 
+    public function test_a_shared_contact_shows_its_name_and_phones(): void
+    {
+        $vcard = "BEGIN:VCARD\nVERSION:3.0\nFN:Carla Souza\nitem1.TEL;waid=5547996918841:+55 47 99691-8841\nEND:VCARD";
+
+        $this->postEvent($this->message(['Message' => ['contactMessage' => ['displayName' => 'Carla', 'vcard' => $vcard]]]))->assertNoContent();
+        $this->postEvent($this->message(['Message' => ['contactsArrayMessage' => ['displayName' => '2 contatos', 'contacts' => [
+            ['displayName' => 'João', 'vcard' => "BEGIN:VCARD\nTEL:+55 47 98888-7777\nEND:VCARD"],
+            ['displayName' => 'Sem número', 'vcard' => "BEGIN:VCARD\nFN:Ana\nEND:VCARD"],
+        ]]]]))->assertNoContent();
+
+        $this->assertSame([
+            'Cartão de contato: Carla Souza — (47) 99691-8841',
+            "Cartão de contato: João — (47) 98888-7777\nCartão de contato: Ana",
+        ], Message::orderBy('id')->pluck('message')->all());
+    }
+
+    public function test_the_profile_name_is_kept_up_to_date_on_the_conversation(): void
+    {
+        $this->postEvent($this->message())->assertNoContent();
+        $this->postEvent($this->message(['Info' => ['PushName' => 'Carla Souza']]))->assertNoContent();
+        $this->postEvent($this->message(['Info' => ['PushName' => '']]))->assertNoContent();
+
+        $conversation = Conversation::sole();
+        $this->assertSame(['Carla', 'Carla Souza'], [$conversation->nome_contato, $conversation->perfil_nome]);
+    }
+
     public function test_own_messages_groups_broadcasts_reactions_and_edits_are_not_inbound(): void
     {
         $this->postEvent($this->message(['Info' => ['IsFromMe' => true]]))->assertNoContent();

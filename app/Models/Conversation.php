@@ -15,7 +15,7 @@ class Conversation extends Model
 
     protected $fillable = [
         'empresa_id', 'whatsapp_channel_id', 'lead_id', 'telefone', 'telefone_e164', 'nome_contato',
-        'last_message', 'last_message_at', 'last_inbound_at', 'unread_count', 'status',
+        'last_message', 'last_message_at', 'last_inbound_at', 'unread_count', 'status', 'perfil_nome',
     ];
 
     protected $casts = [

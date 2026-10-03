@@ -218,6 +218,7 @@ return [
     'inbound_media_location' => '[localização]',
     'inbound_media_contact' => '[contato]',
     'inbound_media_contacts' => '[contatos]',
+    'inbound_contact_card' => 'Cartão de contato: :contato',
     'inbound_media_other' => '[mensagem]',
 
     // Templates do WhatsApp
