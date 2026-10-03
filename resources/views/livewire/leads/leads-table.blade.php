@@ -157,6 +157,7 @@
                     <p class="text-xs text-gray-400">
                         {{ collect([$lead->cidade, $lead->distancia_km ? number_format($lead->distancia_km, 1, ',', '') . ' km' : null])->filter()->join(' · ') }}
                     </p>
+                    <x-lead-company :lead="$lead" />
                     <div class="flex flex-wrap items-center gap-2">
                         <x-lead-status :status="$lead->status" />
                         <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" />
@@ -222,6 +223,7 @@
                                     @if ($lead->endereco)
                                         <p class="text-gray-400 text-xs truncate" title="{{ $lead->endereco }}">{{ $lead->endereco }}</p>
                                     @endif
+                                    <x-lead-company :lead="$lead" />
                                 </div>
                             </div>
                         </td>

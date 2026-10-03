@@ -21,9 +21,11 @@ class EnrichLeadJob implements ShouldQueue
     // Up to 5 page reads of 8 s plus Place Details, CNPJ and an optional web search.
     public int $timeout = 120;
 
+    /** $companyOnly: the user picked the company; only its registry data and the contacts again. */
     public function __construct(
         public readonly int $leadId,
         public readonly ?int $searchId = null,
+        public readonly bool $companyOnly = false,
     ) {
         $this->onQueue('enrichment');
     }
@@ -35,7 +37,7 @@ class EnrichLeadJob implements ShouldQueue
         }
 
         if ($lead = Lead::find($this->leadId)) {
-            $enrichment->enrich($lead, $this->searchId);
+            $enrichment->enrich($lead, $this->searchId, $this->companyOnly);
         }
     }
 

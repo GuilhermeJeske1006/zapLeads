@@ -35,6 +35,12 @@ class LeadEnrichmentService
         WhatsAppCheckStep::class,
     ];
 
+    /** After the user picks the company: its registry data and the contacts, no paid steps. */
+    private const COMPANY_STEPS = [
+        CnpjStep::class,
+        WhatsAppCheckStep::class,
+    ];
+
     /** A lead enriched less than this long ago is not paid for again. */
     private const FRESH_DAYS = 30;
 
@@ -43,23 +49,54 @@ class LeadEnrichmentService
         private readonly UsageMeter $meter,
     ) {}
 
-    /** $searchId: the search whose batch asked for it, which pays for it (null for "Buscar contatos"). */
-    public function enrich(Lead $lead, ?int $searchId = null): void
+    /**
+     * $searchId: the search whose batch asked for it, which pays for it (null for "Buscar contatos").
+     * $companyOnly: only the registry and the contacts again (the user picked the company).
+     */
+    public function enrich(Lead $lead, ?int $searchId = null, bool $companyOnly = false): void
     {
         $this->meter->within(
             ['empresa_id' => $lead->empresa_id, 'prospecting_search_id' => $searchId, 'lead_id' => $lead->id, 'origem' => 'enriquecimento'],
-            fn () => $this->run($lead),
+            fn () => $this->run($lead, $companyOnly),
         );
     }
 
-    private function run(Lead $lead): void
+    /**
+     * "Escolher empresa": the user's choice among the CNPJ candidates ($cnpj null: none of them).
+     * Never replaced by a later match; the company's registry data and contacts are read again.
+     */
+    public function chooseCompany(Lead $lead, ?string $cnpj): void
+    {
+        $lead->fill([
+            'cnpj'              => $cnpj,
+            'cnpj_match_status' => $cnpj !== null ? CnpjMatchResult::ENCONTRADO : CnpjMatchResult::NAO_ENCONTRADO,
+            'cnpj_match_metodo' => 'manual',
+            'cnpj_match_score'  => null,
+            'cnpj_candidatos'   => null,
+        ]);
+
+        if ($lead->isDirty('cnpj')) {
+            // Data of the company that was there before.
+            $lead->fill(['razao_social' => null, 'porte' => null, 'is_mei' => null, 'natureza_juridica' => null, 'decisor_nome' => null, 'decisor_cargo' => null]);
+            $lead->socios()->delete();
+        }
+
+        $lead->save();
+
+        if ($cnpj !== null) {
+            $lead->update(['enrichment_status' => 'pending']);
+            EnrichLeadJob::dispatch($lead->id, companyOnly: true);
+        }
+    }
+
+    private function run(Lead $lead, bool $companyOnly = false): void
     {
         $lead->update(['enrichment_status' => 'running']);
 
         $ctx = new EnrichmentContext($lead, $lead->empresa?->country ?? 'BR');
         $this->seed($lead, $ctx);
 
-        foreach (self::STEPS as $step) {
+        foreach ($companyOnly ? self::COMPANY_STEPS : self::STEPS as $step) {
             if ($ctx->discarded !== null) {
                 break;
             }
@@ -78,7 +115,11 @@ class LeadEnrichmentService
             }
         } else {
             app(ContactResolverStep::class)->run($lead, $ctx);
-            $this->rescore($lead);
+            if ($companyOnly) {
+                $this->scoring->score($lead);   // a company choice changes contacts, not fit or pain: no AI call
+            } else {
+                $this->rescore($lead);
+            }
         }
 
         $lead->fill(['enrichment_status' => 'done', 'enriched_at' => now()])->save();

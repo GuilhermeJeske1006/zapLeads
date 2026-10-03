@@ -67,6 +67,31 @@ class LeadDossier extends Component
         $this->dispatch('toast', type: 'success', message: __('messages.enrichment_queued', ['nome' => $lead->nome]));
     }
 
+    /** "Escolher empresa": one of the lead's own CNPJ candidates (the value comes from the browser). */
+    public function escolherEmpresa(string $cnpj): void
+    {
+        $lead = $this->lead();
+        if (!in_array($cnpj, array_column($lead->cnpj_candidatos ?? [], 'cnpj'), true)) {
+            return;
+        }
+
+        app(LeadEnrichmentService::class)->chooseCompany($lead, $cnpj);
+        $this->dispatch('lead-updated');
+        $this->dispatch('toast', type: 'success', message: __('messages.company_chosen'));
+    }
+
+    /** "Nenhuma destas": the lead isn't any of the candidates; the search won't suggest them again. */
+    public function nenhumaEmpresa(): void
+    {
+        $lead = $this->lead();
+        if ($lead->cnpj_match_status !== 'ambiguo') {
+            return;
+        }
+
+        app(LeadEnrichmentService::class)->chooseCompany($lead, null);
+        $this->dispatch('lead-updated');
+    }
+
     /** "Ele respondeu": the lead answered a message the system didn't see. */
     public function registrarResposta(): void
     {
@@ -155,6 +180,7 @@ class LeadDossier extends Component
         return view('livewire.leads.lead-dossier', [
             'lead'      => $lead,
             'contatos'  => $lead->contacts()->orderByDesc('is_primary')->orderByDesc('confianca')->get(),
+            'socios'    => $lead->socios()->orderByRaw("tipo = 'pj'")->orderBy('id')->get(),
             'draft'     => $draft,
             'timeline'  => $this->timeline($lead),
             'waitingReply' => $lead->outreachAttempts->whereNull('responded_at')->isNotEmpty(),

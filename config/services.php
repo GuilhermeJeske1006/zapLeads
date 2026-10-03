@@ -54,11 +54,14 @@ return [
         'web_research_max_uses' => (int) env('ENRICHMENT_WEB_RESEARCH_MAX_USES', 3),
         // LGPD: partners and contacts of discarded leads are deleted after this many days (leads:purge-discarded).
         'discarded_retention_days' => (int) env('LEAD_DISCARDED_RETENTION_DAYS', 90),
+        // Requests per minute to one host while reading lead sites (shared by every worker).
+        'per_host_per_minute'   => (int) env('ENRICHMENT_PER_HOST_PER_MINUTE', 30),
     ],
 
     'cnpj' => [
         // Tried in order: receita (our copy, receita:import), brasilapi, minhareceita.
         'providers' => explode(',', env('CNPJ_PROVIDERS', 'receita,brasilapi,minhareceita')),
+        'per_minute' => (int) env('CNPJ_API_PER_MINUTE', 60),   // calls per public API (BrasilAPI, Minha Receita)
     ],
 
     // Monthly CNPJ open data, imported into the "receita" connection by receita:import.

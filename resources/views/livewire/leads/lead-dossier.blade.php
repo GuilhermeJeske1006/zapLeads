@@ -62,6 +62,77 @@
 
                 <x-score-breakdown :lead="$lead->toArray()" />
 
+                {{-- Empresa (CNPJ) --}}
+                <section aria-labelledby="dossier-empresa" class="bg-gray-800/60 rounded-xl p-4 space-y-3">
+                    <h3 id="dossier-empresa" class="text-xs font-semibold text-gray-300">{{ __('messages.company_registry') }}</h3>
+
+                    @if ($lead->cnpj)
+                        <div>
+                            <p class="text-sm text-white break-words">{{ $lead->razao_social ?? __('messages.company_loading') }}</p>
+                            <p class="text-xs text-gray-400">
+                                CNPJ <span class="font-mono">{{ \App\Support\Cnpj::format($lead->cnpj) }}</span>
+                                @if ($lead->is_mei) · MEI @elseif ($lead->porte) · {{ $lead->porte }} @endif
+                            </p>
+                            @if ($lead->cnpj_match_metodo)
+                                <p class="text-xs text-gray-400">{{ __('messages.cnpj_found_by_' . $lead->cnpj_match_metodo) }}</p>
+                            @endif
+                            @if (isset($dossie['contato_receita_ignorado']))
+                                <p class="text-xs text-amber-300 mt-1">{{ __('messages.registry_contact_ignored_' . $dossie['contato_receita_ignorado']) }}</p>
+                            @endif
+                        </div>
+
+                        @if ($socios->isNotEmpty())
+                            <div>
+                                <p class="text-xs text-gray-400">{{ __('messages.partners') }}</p>
+                                <ul class="mt-1 space-y-0.5">
+                                    @foreach ($socios as $socio)
+                                        <li class="text-sm text-gray-200 break-words">
+                                            {{ $socio->nome }}@if ($socio->qualificacao) <span class="text-gray-400">· {{ $socio->qualificacao }}</span>@endif
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endif
+                    @elseif ($lead->cnpj_match_status === 'ambiguo')
+                        <p class="text-sm text-amber-200">{{ __('messages.cnpj_ambiguous') }}</p>
+                        <ul class="space-y-2">
+                            @foreach ($lead->cnpj_candidatos ?? [] as $candidato)
+                                <li class="flex items-start justify-between gap-3 rounded-lg border border-gray-700 p-3">
+                                    <div class="min-w-0 text-sm">
+                                        <p class="text-white break-words">{{ $candidato['nome_fantasia'] ?: $candidato['razao_social'] }}</p>
+                                        @if ($candidato['nome_fantasia'] && $candidato['razao_social'])
+                                            <p class="text-xs text-gray-400 break-words">{{ $candidato['razao_social'] }}</p>
+                                        @endif
+                                        <p class="text-xs text-gray-400 break-words">
+                                            {{ collect([$candidato['endereco'], \Illuminate\Support\Str::title($candidato['municipio'] ?? '')])->filter()->join(' · ') }}
+                                        </p>
+                                        <p class="text-xs text-gray-400">
+                                            CNPJ <span class="font-mono">{{ \App\Support\Cnpj::format($candidato['cnpj']) }}</span>
+                                            · {{ __('messages.cnpj_match_points', ['pontos' => $candidato['score']]) }}
+                                            @if (!empty($candidato['evidencias']))
+                                                · {{ collect($candidato['evidencias'])->map(fn ($e) => __('messages.cnpj_evidence_' . $e))->join(', ') }}
+                                            @endif
+                                        </p>
+                                    </div>
+                                    <button type="button" wire:click="escolherEmpresa(@js($candidato['cnpj']))" wire:loading.attr="disabled"
+                                            class="shrink-0 px-2.5 py-1 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50
+                                                   focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                                        {{ __('messages.choose_this_company') }}
+                                    </button>
+                                </li>
+                            @endforeach
+                        </ul>
+                        <button type="button" wire:click="nenhumaEmpresa" wire:loading.attr="disabled"
+                                class="text-xs text-gray-400 hover:text-gray-200 underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                            {{ __('messages.none_of_these_companies') }}
+                        </button>
+                    @else
+                        <p class="text-sm text-gray-400">
+                            {{ $lead->cnpj_match_status === 'nao_encontrado' ? __('messages.cnpj_not_found') : __('messages.cnpj_not_searched') }}
+                        </p>
+                    @endif
+                </section>
+
                 {{-- Decisor --}}
                 <section aria-labelledby="dossier-decisor" class="bg-gray-800/60 rounded-xl p-4">
                     <h3 id="dossier-decisor" class="text-xs font-semibold text-gray-300">{{ __('messages.decision_maker') }}</h3>
@@ -98,6 +169,9 @@
                     </div>
 
                     <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$contatos->firstWhere('is_primary', true)?->origem" />
+                    @if ($lead->estrategia)
+                        <p class="text-xs text-gray-300">{{ __('messages.strategy_' . $lead->estrategia) }}</p>
+                    @endif
 
                     <ul class="space-y-3">
                         @forelse ($contatos as $contato)
@@ -118,6 +192,11 @@
                                     <p class="text-xs text-gray-400 break-words">
                                         {{ __('messages.contact_origin_label', ['origem' => __('messages.contact_origin_' . $contato->origem)]) }}@if ($contato->evidencia) — {{ $contato->evidencia }}@endif
                                     </p>
+                                    @if ($isPhone && $contato->tem_whatsapp !== null)
+                                        <p class="text-xs {{ $contato->tem_whatsapp ? 'text-emerald-300' : 'text-amber-300' }} break-words">
+                                            {{ $contato->tem_whatsapp ? __('messages.whatsapp_checked') : __('messages.whatsapp_checked_none') }}@if ($contato->business_name) · {{ __('messages.whatsapp_business_profile', ['nome' => $contato->business_name]) }}@endif
+                                        </p>
+                                    @endif
                                 </div>
                                 <div class="flex items-center gap-2 shrink-0">
                                     @if ($isPhone)
