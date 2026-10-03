@@ -127,6 +127,8 @@ class WuzapiProvider implements WhatsAppProvider
             'phone'      => '+' . ltrim((string) ($user['Query'] ?? ''), '+'),
             'onWhatsApp' => (bool) ($user['IsInWhatsapp'] ?? false),
             'contactId'  => ($user['JID'] ?? '') !== '' ? (string) $user['JID'] : null,
+            // A WhatsApp Business account's name; empty for a personal one.
+            'businessName' => trim((string) ($user['VerifiedName'] ?? '')) ?: null,
         ], $data['Users'] ?? []);
     }
 

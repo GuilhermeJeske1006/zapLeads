@@ -17,6 +17,7 @@ class WuzapiException extends RuntimeException
         public readonly string $errorCode,
         public readonly ?int $status = null,
         ?\Throwable $previous = null,
+        public readonly ?int $retryAfter = null,
     ) {
         parent::__construct($message, $status ?? 0, $previous);
     }
@@ -30,6 +31,7 @@ class WuzapiException extends RuntimeException
         $code = match (true) {
             $response->status() === 401                                       => 'unauthorized',
             $response->status() === 404                                       => 'not_found',
+            $response->status() === 429                                       => 'rate_limited',
             str_contains($text, 'already connected')                          => 'already_connected',
             str_contains($text, 'already logged in')                          => 'already_linked',
             str_contains($text, 'no session'), str_contains($text, 'not connected'),
@@ -38,7 +40,12 @@ class WuzapiException extends RuntimeException
             default                                                           => 'request_failed',
         };
 
-        return new self($error !== '' ? $error : "WuzAPI answered {$response->status()}", $code, $response->status());
+        $retryAfter = $response->header('Retry-After');
+
+        return new self(
+            $error !== '' ? $error : "WuzAPI answered {$response->status()}", $code, $response->status(),
+            retryAfter: is_numeric($retryAfter) ? (int) $retryAfter : null,
+        );
     }
 
     public static function connection(ConnectionException $e): self

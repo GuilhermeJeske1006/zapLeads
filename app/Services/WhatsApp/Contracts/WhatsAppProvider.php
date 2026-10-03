@@ -55,7 +55,8 @@ interface WhatsAppProvider
      * Which numbers have WhatsApp. Asks WhatsApp through the instance, which must be linked.
      *
      * @param list<string> $phones E.164, at most 50
-     * @return list<array{phone: string, onWhatsApp: bool, contactId: ?string}>
+     * @return list<array{phone: string, onWhatsApp: bool, contactId: ?string, businessName: ?string}>
+     *         businessName: the WhatsApp Business profile name, null for a personal account
      */
     public function checkNumbers(WhatsAppChannel $channel, array $phones): array;
 }

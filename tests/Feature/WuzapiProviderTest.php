@@ -158,14 +158,14 @@ class WuzapiProviderTest extends TestCase
     public function test_check_numbers_takes_at_most_fifty(): void
     {
         $this->fakeWuzapi(['wuzapi.test/user/check' => Http::response(['code' => 200, 'success' => true, 'data' => ['Users' => [
-            ['IsInWhatsapp' => true, 'JID' => '5547992801006@s.whatsapp.net', 'Query' => '5547992801006', 'VerifiedName' => ''],
+            ['IsInWhatsapp' => true, 'JID' => '5547992801006@s.whatsapp.net', 'Query' => '5547992801006', 'VerifiedName' => 'Studio Bella'],
             ['IsInWhatsapp' => false, 'JID' => '', 'Query' => '5547911112222', 'VerifiedName' => ''],
         ]]])]);
 
         $this->assertSame([], $this->provider()->checkNumbers($this->channel, []));
         $this->assertSame([
-            ['phone' => '+5547992801006', 'onWhatsApp' => true, 'contactId' => '5547992801006@s.whatsapp.net'],
-            ['phone' => '+5547911112222', 'onWhatsApp' => false, 'contactId' => null],
+            ['phone' => '+5547992801006', 'onWhatsApp' => true, 'contactId' => '5547992801006@s.whatsapp.net', 'businessName' => 'Studio Bella'],
+            ['phone' => '+5547911112222', 'onWhatsApp' => false, 'contactId' => null, 'businessName' => null],
         ], $this->provider()->checkNumbers($this->channel, ['+5547992801006', '+5547911112222']));
         Http::assertSent(fn (Request $request) => $request['Phone'] === ['5547992801006', '5547911112222']);
 
