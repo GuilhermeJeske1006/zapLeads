@@ -15,3 +15,6 @@ Schedule::command('whatsapp:check-channels')->hourly()->withoutOverlapping();
 // CNPJ open data: the Receita publishes around the 12th; on the 20th the month is out. Runs on the
 // "receita" queue (php artisan queue:work receita --queue=receita --timeout=14400).
 Schedule::job(new ImportReceitaJob)->monthlyOn(20, '03:00')->withoutOverlapping();
+
+// LGPD: personal data of leads discarded more than LEAD_DISCARDED_RETENTION_DAYS (90) ago.
+Schedule::command('leads:purge-discarded')->dailyAt('04:30')->withoutOverlapping();

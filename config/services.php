@@ -52,6 +52,8 @@ return [
         'paid_min_score'        => (int) env('ENRICHMENT_PAID_MIN_SCORE', 70), // fit needed for paid steps (web search, Lookup)
         'web_research'          => (bool) env('ENRICHMENT_WEB_RESEARCH', false),
         'web_research_max_uses' => (int) env('ENRICHMENT_WEB_RESEARCH_MAX_USES', 3),
+        // LGPD: partners and contacts of discarded leads are deleted after this many days (leads:purge-discarded).
+        'discarded_retention_days' => (int) env('LEAD_DISCARDED_RETENTION_DAYS', 90),
     ],
 
     'cnpj' => [
