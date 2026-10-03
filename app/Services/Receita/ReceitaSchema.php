@@ -66,6 +66,7 @@ class ReceitaSchema
         'CREATE INDEX estabelecimentos_telefone1_idx ON %1$s.estabelecimentos (telefone1)',
         'CREATE INDEX estabelecimentos_telefone2_idx ON %1$s.estabelecimentos (telefone2)',
         'CREATE INDEX estabelecimentos_cep_idx ON %1$s.estabelecimentos (cep)',
+        'CREATE INDEX estabelecimentos_cnpj_basico_idx ON %1$s.estabelecimentos (cnpj_basico)',
         'CREATE INDEX estabelecimentos_nome_busca_trgm ON %1$s.estabelecimentos USING gin (nome_busca public.gin_trgm_ops)',
         'ALTER TABLE %1$s.empresas ADD PRIMARY KEY (cnpj_basico)',
         'CREATE INDEX empresas_razao_busca_trgm ON %1$s.empresas USING gin (razao_busca public.gin_trgm_ops)',
