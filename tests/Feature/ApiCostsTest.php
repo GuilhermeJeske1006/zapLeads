@@ -90,7 +90,7 @@ class ApiCostsTest extends TestCase
 
     public function test_enrichment_from_a_search_batch_is_charged_to_the_search(): void
     {
-        config(['services.google_places.key' => 'test-key']);
+        config(['places.provider' => 'google', 'services.google_places.key' => 'test-key']);
         Http::fake(['places.googleapis.com/*' => Http::response(['businessStatus' => 'OPERATIONAL'])]);
         $search = $this->search();
         $lead = Lead::create([
@@ -109,7 +109,7 @@ class ApiCostsTest extends TestCase
 
     public function test_failed_places_request_is_not_billed(): void
     {
-        config(['services.google_places.key' => 'test-key']);
+        config(['places.provider' => 'google', 'services.google_places.key' => 'test-key']);
         Http::fake(['places.googleapis.com/*' => Http::response(['error' => ['message' => 'quota']], 429)]);
         $lead = Lead::create(['empresa_id' => $this->empresa->id, 'nome' => 'X', 'telefone' => '', 'external_source' => 'google_places', 'external_id' => 'ChIJx']);
 

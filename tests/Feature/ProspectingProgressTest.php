@@ -29,7 +29,7 @@ class ProspectingProgressTest extends TestCase
     {
         parent::setUp();
 
-        config(['services.google_places.key' => 'test-key']);
+        config(['places.provider' => 'google', 'services.google_places.key' => 'test-key']);
         $this->empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Embalagens SC', 'cidade' => 'Blumenau']);
     }
 
@@ -108,7 +108,7 @@ class ProspectingProgressTest extends TestCase
 
     public function test_failed_search_stores_a_message_the_user_can_act_on(): void
     {
-        config(['services.google_places.key' => null, 'services.mapbox.token' => null]);
+        config(['places.provider' => 'google', 'services.google_places.key' => null, 'services.mapbox.token' => null]);
 
         $search = $this->runSearch();
 

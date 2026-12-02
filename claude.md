@@ -24,6 +24,7 @@ php artisan queue:work receita --queue=receita --timeout=14400  # the monthly Re
 
 Migrate + seed: `php artisan migrate --seed`
 Receita (local CNPJ data, Postgres): `docker compose up -d receita-db`, then `php artisan migrate --database=receita --path=database/migrations/receita`; load with `php artisan receita:import` (≈ 7 GB download for the month; zips deleted once read)
+Places (prospecting search, free): `brew install duckdb` once, then `php artisan places:import` (Overture Maps Places for `PLACES_UFS` into `storage/app/places/places.sqlite`; monthly via the scheduler)
 Master admin: `php artisan make:master-admin`
 
 ## Auth
@@ -37,7 +38,11 @@ Master admin: `php artisan make:master-admin`
 ```
 ANTHROPIC_API_KEY=
 MAPBOX_TOKEN=
-GOOGLE_PLACES_API_KEY=           # prospecting + Place Details
+PLACES_PROVIDER=overture         # overture (local, free) | google (billed) | mapbox
+PLACES_UFS=SC                    # states imported by places:import; empty = whole country
+PLACES_MIN_CONFIDENCE=0.4        # Overture's certainty that a place exists
+PLACES_DUCKDB_BIN=duckdb
+GOOGLE_PLACES_API_KEY=           # only with PLACES_PROVIDER=google (search + Place Details)
 ENRICHMENT_WEB_RESEARCH=false    # web search on Claude, US$ 10 / 1,000 searches
 TWILIO_LOOKUP_ENABLED=false      # line type lookup, paid per query
 TWILIO_SID=
@@ -116,7 +121,8 @@ app/
     Geo/Distance.php
     Geo/GeocodingService.php
     Prospecting/ProspectingService.php
-    Prospecting/Providers/     # GooglePlacesProvider, MapboxPlacesProvider
+    Prospecting/Providers/     # OvertureProvider (default), GooglePlacesProvider, MapboxPlacesProvider
+    Places/                    # local Overture copy: OvertureImporter (places:import), PlacesDatabase (SQLite)
     Prospecting/OutreachService.php  # review queue, 24h window, templates
     Enrichment/                # LeadEnrichmentService + Steps/ (Place Details, site, CNPJ, web research, Lookup, resolver)
     Receita/                   # local CNPJ copy: ReceitaImporter (receita:import), ReceitaDownloader, ReceitaSchema
@@ -178,6 +184,7 @@ Webhook: `POST /webhook/twilio` — receives inbound messages, fires `NewMessage
 - `Empresa` scopes all tenant data — always filter by `empresa_id`
 - Public catalog routes are guest-accessible; everything else requires auth + onboarding
 - AI: every Claude call goes through `AIService` (`structured()` for JSON via structured outputs, `text()` for prose) with a tier — `fast` (Haiku: keywords, ranking, classification; never pass effort) or `quality` (Sonnet 5.5: messages people read; effort `low`, maxTokens ≥ 2000 since thinking counts). Clamp numbers yourself: schemas can't express min/max. Tests fake the API with a Guzzle `MockHandler` transporter bound to `Anthropic\Client`.
+- Places search: `PLACES_PROVIDER` (config/places.php) picks one provider; a missing local copy never falls back to a paid one. `overture` is a `CategorySearchProvider`: `AIService::escolherCategoriasLocais` (Haiku) picks categories present around the point and name words (terms `barber_shop`, `nome:barbearia|manicure`); ranking is confidence + mobile phone − distance. Imported places keep Google-style `endereco` (read by `App\Support\Endereco`); social profile URLs are not stored as `website`. No ratings or reviews, and `GooglePlaceDetailsStep` only runs with `google`. A search result with a number the empresa already has (`telefone_e164`, internet/manual lead) updates that lead instead of creating one. Data: Overture Maps Foundation (CDLA Permissive 2.0; Foursquare records Apache 2.0).
 - Lead CNPJ: `CnpjMatchStep` (`CnpjMatcher`) finds it in the Receita copy by phone (with and without the ninth digit), by the site's CNPJ (`leads.cnpj_site`; outside the imported states through BrasilAPI) or by name + address (score ≥ `RECEITA_MATCH_MIN` and `RECEITA_MATCH_GAP` ahead of another company); otherwise `cnpj_match_status = ambiguo` with `cnpj_candidatos` for the user. `leads.cnpj` only holds a confirmed CNPJ; `cnpj_match_metodo = manual` is never overwritten. The lead's city/UF/CEP come from `endereco` (`App\Support\Endereco`), not `leads.cidade` (that is the search's city). `CnpjStep` then reads the company through `CnpjLookup` (local copy first, then BrasilAPI/Minha Receita, cached 30 days): porte, `is_mei`, `natureza_juridica`, the decision maker (`decisor_nome`: managing or single partner among people; a MEI's owner) and `lead_socios` (name, role, age range; never the CPF). A MEI's registry phone gets origem `cnpj_receita_mei`. Registry phones/e-mail that look like the accountant's (an accountant e-mail, or outside a MEI another area code than the lead's) are left out, with `dossie.contato_receita_ignorado`. Ambiguous leads: "Escolher empresa" in `LeadDossier` (only the lead's own `cnpj_candidatos`) → `LeadEnrichmentService::chooseCompany()` → `EnrichLeadJob(companyOnly)`: registry + WhatsApp check + contacts, no paid steps, score without AI. `lead_contacts.origens` lists every source of a number.
 - Lead contacts: `WhatsAppCheckStep` asks WhatsApp through the empresa's linked number (`WhatsAppNumberChecker`, 50 per call, answers cached `ENRICHMENT_WHATSAPP_CHECK_DAYS`, paused on 429) which numbers have WhatsApp (`lead_contacts.tem_whatsapp`) and which are business profiles (`business_name`). `ContactScorer` gives each number the chance of being the owner's WhatsApp from `config/enrichment.php` (base by source + mobile + personal WhatsApp + several sources − big company; 0 when not on WhatsApp). The primary contact (→ `leads.telefone`, `contact_confidence`) is the best number with WhatsApp (checked, or unchecked with a wa.me/"WhatsApp:" or a mobile line) at `ENRICHMENT_CONTACT_MIN` or more; `leads.estrategia` is `direto` from `ENRICHMENT_CONTACT_DIRECT`, else `pedir_indicacao`, null without one (`contact_confidence` 0 = no WhatsApp). After changing the weights: `php artisan leads:rescore-contacts`.
 - Referrals (indicação pela conversa): `ReferralService` runs on every inbound message of a prospect (`InboundMessageService::process`, after the opt-out check). The WhatsApp profile name (`conversations.perfil_nome`; WuzAPI `PushName`, Twilio `ProfileName`) matching the decision maker or a partner (`NomeNormalizer::mesmaPessoa`) confirms the owner: contact `dono_confirmado_em`, confidence 100, `leads.dono_confirmado_em`. Otherwise a phone in the reply (`Phone::findIn`, which also reads contact cards: `WuzapiEventHandler` turns a vCard into "Cartão de contato: nome — telefone") becomes a contact with origem `indicacao` (`LeadEnrichmentService::addPhones`: WhatsApp check + rescore, no paid steps); when it becomes the primary, `OutreachService::request(indicacao: true)` queues the first message to it (`OutreachWriter::referralMessage`, variant `indicacao`, outside the A/B). Sending it moves the lead from `respondeu` back to `abordado`, so the cold cadence runs again for that person; its follow-ups only repeat what was sent since that message. Each case lands in `lead_contact_outcomes` (dono/empresa by origem); `php artisan leads:contact-sources` shows the owner rate per source to tune `config/enrichment.php`.

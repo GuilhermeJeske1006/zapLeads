@@ -19,7 +19,7 @@ class GooglePlaceDetailsStepTest extends TestCase
     {
         parent::setUp();
 
-        config(['services.google_places.key' => 'test-key']);
+        config(['places.provider' => 'google', 'services.google_places.key' => 'test-key']);
         Http::preventStrayRequests();
     }
 

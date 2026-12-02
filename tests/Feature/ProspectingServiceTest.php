@@ -31,7 +31,7 @@ class ProspectingServiceTest extends TestCase
     {
         parent::setUp();
 
-        config(['services.google_places.key' => 'test-key']);
+        config(['places.provider' => 'google', 'services.google_places.key' => 'test-key']);
         Bus::fake();
         $this->empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Embalagens SC', 'cidade' => 'Blumenau']);
     }

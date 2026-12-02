@@ -10,16 +10,20 @@ use App\Services\Costs\UsageMeter;
 use App\Services\Enrichment\LeadEnrichmentService;
 use App\Services\Geo\Distance;
 use App\Services\Geo\GeocodingService;
+use App\Services\Places\PlacesDatabase;
+use App\Services\Prospecting\Providers\CategorySearchProvider;
 use App\Services\Prospecting\Providers\GooglePlacesProvider;
 use App\Services\Prospecting\Providers\MapboxPlacesProvider;
+use App\Services\Prospecting\Providers\OvertureProvider;
 use App\Services\Prospecting\Providers\PlacesProviderException;
 use App\Services\Prospecting\Providers\PlacesProviderInterface;
 use App\Services\Scoring\LeadScoringService;
+use App\Support\Phone;
 use Illuminate\Support\Facades\Log;
 
 class ProspectingService
 {
-    /** Google Text Search serves at most 3 pages (60 places) per query. */
+    /** Pages per search term. Google Text Search serves at most 3 (60 places). */
     private const MAX_PAGES = 3;
 
     private PlacesProviderInterface $places;
@@ -31,20 +35,17 @@ class ProspectingService
         private readonly LeadEnrichmentService $enrichment,
         private readonly LeadScoringService $scoring,
         private readonly UsageMeter $meter,
+        PlacesDatabase $database,
     ) {
         $googleKey   = (string) config('services.google_places.key');
         $mapboxToken = (string) config('services.mapbox.token');
 
-        if ($googleKey) {
-            $this->places        = new GooglePlacesProvider($googleKey);
-            $this->placesEnabled = true;
-        } elseif ($mapboxToken) {
-            $this->places        = new MapboxPlacesProvider($mapboxToken);
-            $this->placesEnabled = true;
-        } else {
-            $this->places        = new MapboxPlacesProvider('');
-            $this->placesEnabled = false;
-        }
+        // Chosen explicitly: a missing local copy never falls back to a paid provider.
+        [$this->places, $this->placesEnabled] = match ((string) config('places.provider')) {
+            'google' => [new GooglePlacesProvider($googleKey), $googleKey !== ''],
+            'mapbox' => [new MapboxPlacesProvider($mapboxToken), $mapboxToken !== ''],
+            default  => [new OvertureProvider($database), $database->exists()],
+        };
     }
 
     /**
@@ -66,7 +67,9 @@ class ProspectingService
         $radiusKm = (float) $search->radius_km;
 
         if (!$this->placesEnabled) {
-            return $this->fail($search, 'messages.search_error_no_provider');
+            return $this->fail($search, $this->places instanceof CategorySearchProvider
+                ? 'messages.search_error_places_not_imported'
+                : 'messages.search_error_no_provider');
         }
 
         if ($customLat !== null && $customLng !== null) {
@@ -83,9 +86,18 @@ class ProspectingService
         $search->update(['status' => 'running', 'latitude' => $coords['lat'], 'longitude' => $coords['lng']]);
         $search->advance('keywords');
 
-        $keywords = $this->ai->gerarKeywordsProspeccao($search->descricao_empresa, $search->tipo_cliente, $empresa->segmentos_excluidos);
-        if (empty($keywords)) {
-            $keywords = $this->fallbackKeywords($search->tipo_cliente);
+        if ($this->places instanceof CategorySearchProvider) {
+            // Before the AI call: nothing is spent on an area the local copy doesn't have.
+            $categories = $this->places->categoriesNear($coords['lat'], $coords['lng'], self::meters($radiusKm));
+            if ($categories === []) {
+                return $this->fail($search, 'messages.search_error_places_no_coverage');
+            }
+            $keywords = $this->categoryTerms($search, $categories);
+        } else {
+            $keywords = $this->ai->gerarKeywordsProspeccao($search->descricao_empresa, $search->tipo_cliente, $empresa->segmentos_excluidos);
+            if (empty($keywords)) {
+                $keywords = $this->fallbackKeywords($search->tipo_cliente);
+            }
         }
 
         $search->update(['keywords' => $keywords]);
@@ -101,7 +113,8 @@ class ProspectingService
                 try {
                     $lead = $this->upsertLeadFromPlace($empresa, $search, $p, $radiusKm, $coords, $searchCity);
                     if ($lead) {
-                        $leads[] = $lead;
+                        // Two places can be one lead (same number).
+                        $leads[$lead->id] = $lead;
                     }
                 } catch (\Throwable $e) {
                     Log::warning('ProspectingService upsertLeadFromPlace failed', [
@@ -110,6 +123,8 @@ class ProspectingService
                     ]);
                 }
             }
+
+            $leads = array_values($leads);
 
             Log::debug('ProspectingService leads upserted', ['count' => count($leads), 'empresa_id' => $empresa->id]);
 
@@ -156,9 +171,10 @@ class ProspectingService
      */
     private function collectPlaces(array $keywords, array $center, float $radiusKm, int $maxResults): array
     {
-        $radiusMeters = (int) round(max(1, $radiusKm) * 1000);
+        $radiusMeters = self::meters($radiusKm);
         $pageTokens = array_fill_keys($keywords, null);
         $collected = [];
+        $phones = [];
 
         for ($round = 0; $round < self::MAX_PAGES && $pageTokens && count($collected) < $maxResults; $round++) {
             $pages = [];
@@ -183,6 +199,15 @@ class ProspectingService
                 // The provider searches a rectangle; its corners are outside the radius.
                 if (Distance::haversineKm($center['lat'], $center['lng'], (float) $place['lat'], (float) $place['lng']) > $radiusKm) {
                     continue;
+                }
+
+                // The same number listed twice is one conversation.
+                $phone = Phone::canonical($place['phone'] ?? null);
+                if ($phone !== null && isset($phones[$phone])) {
+                    continue;
+                }
+                if ($phone !== null) {
+                    $phones[$phone] = true;
                 }
 
                 $collected[$externalId] = $place;
@@ -254,6 +279,22 @@ class ProspectingService
             'types' => $place['types'] ?? null,
         ];
 
+        // Known by its number from another provider or typed by hand: the same business, not a new
+        // lead (it may be in conversation, discarded or opted out).
+        if (!$lead && ($e164 = Phone::canonical($payload['telefone'], $empresa->country ?? 'BR'))) {
+            $known = Lead::query()
+                ->where('empresa_id', $empresa->id)
+                ->where('telefone_e164', $e164)
+                ->whereIn('source', ['internet', 'manual'])
+                ->orderBy('id')
+                ->first();
+
+            if ($known) {
+                $known->update(['prospecting_search_id' => $search->id, 'distancia_km' => $payload['distancia_km'], 'is_nearby' => $isNearby]);
+                return $known->fresh();
+            }
+        }
+
         if ($lead) {
             // Refreshes the place data but keeps what was learned about the lead (AI insights, and the
             // primary contact chosen by enrichment, which may not be Google's number).
@@ -268,6 +309,34 @@ class ProspectingService
             'empresa_id' => $empresa->id,
             'ai_insights' => $placeInsights,
         ]);
+    }
+
+    /**
+     * Search terms for a category provider: the categories and name words the AI picks; without
+     * an answer, the words of the ideal customer as name words.
+     *
+     * @param  array<string, int>  $categories
+     * @return list<string>
+     */
+    private function categoryTerms(ProspectingSearch $search, array $categories): array
+    {
+        $chosen = $this->ai->escolherCategoriasLocais($search->descricao_empresa, $search->tipo_cliente, $search->empresa->segmentos_excluidos, $categories);
+        $nomes = $chosen['nomes'];
+
+        if ($chosen['categorias'] === [] && $nomes === []) {
+            // "Pizzarias" must find "Pizzaria do Zé".
+            $nomes = array_map(fn (string $termo) => preg_replace('/s$/iu', '', $termo), $this->fallbackKeywords($search->tipo_cliente));
+        }
+
+        // All name words in one term: they catch miscategorized places without taking turns from the categories.
+        return $nomes === []
+            ? $chosen['categorias']
+            : [...$chosen['categorias'], CategorySearchProvider::NOME . implode(CategorySearchProvider::OU, $nomes)];
+    }
+
+    private static function meters(float $radiusKm): int
+    {
+        return (int) round(max(1, $radiusKm) * 1000);
     }
 
     private function ensureStoreCoords(Empresa $empresa): ?array

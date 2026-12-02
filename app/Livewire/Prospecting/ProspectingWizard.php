@@ -538,7 +538,7 @@ class ProspectingWizard extends Component
             'history'    => $this->empresa->prospectingSearches()->latest('id')->limit(self::HISTORY)->get(),
             'pendingDrafts' => $this->empresa->outreachDrafts()->whereIn('status', ['generating', 'draft'])->count(),
             'enrichment' => $search?->stage === 'enriching' ? $search->enrichmentProgress() : null,
-            'placesLimited' => !config('services.google_places.key'),
+            'placesLimited' => config('places.provider') === 'mapbox',
         ]);
     }
 }

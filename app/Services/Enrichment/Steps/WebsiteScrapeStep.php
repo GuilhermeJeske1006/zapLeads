@@ -151,13 +151,13 @@ class WebsiteScrapeStep implements EnrichmentStep
 
         if (preg_match('/(^|\.)instagram\.com$/', $host)) {
             if ($handle = WebsiteContactExtractor::instagramHandle($site)) {
-                $ctx->add('instagram', $handle, 'google_places', "perfil informado como site ({$where})");
+                $ctx->add('instagram', $handle, $lead->external_source ?: 'google_places', "perfil informado como site ({$where})");
             }
             return true;
         }
 
         if (preg_match('/(^|\.)(facebook\.com|fb\.com)$/', $host)) {
-            $ctx->add('facebook', strtok($site, '?'), 'google_places', 'perfil informado como site');
+            $ctx->add('facebook', strtok($site, '?'), $lead->external_source ?: 'google_places', 'perfil informado como site');
             return true;
         }
 

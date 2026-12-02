@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Log;
 /**
  * Place Details for Google leads: opening hours, status and the reviews that show the lead's pain.
  * The search already paid for phone and site; this call adds what personalizes the message, so it
- * only runs for the top leads.
+ * only runs for the top leads. Billed: only while Google is the places provider.
  */
 class GooglePlaceDetailsStep implements EnrichmentStep
 {
@@ -24,7 +24,7 @@ class GooglePlaceDetailsStep implements EnrichmentStep
     public function run(Lead $lead, EnrichmentContext $ctx): void
     {
         $key = (string) config('services.google_places.key');
-        if ($lead->external_source !== 'google_places' || !$lead->external_id || $key === '') {
+        if (config('places.provider') !== 'google' || $lead->external_source !== 'google_places' || !$lead->external_id || $key === '') {
             return;
         }
 

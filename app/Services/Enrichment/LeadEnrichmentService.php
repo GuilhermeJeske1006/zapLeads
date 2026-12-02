@@ -223,7 +223,9 @@ class LeadEnrichmentService
         if ($contacts->isEmpty()) {
             if (trim((string) $lead->telefone) !== '') {
                 $origem = $lead->phoneOrigin();
-                $ctx->addPhone($lead->telefone, $origem, evidencia: $origem === 'google_places' ? 'Google Maps' : null);
+                // Every contact says where it came from (LGPD).
+                $evidencia = ['google_places' => 'Google Maps', 'overture' => 'Overture Maps'][$origem] ?? null;
+                $ctx->addPhone($lead->telefone, $origem, evidencia: $evidencia);
             }
             return;
         }

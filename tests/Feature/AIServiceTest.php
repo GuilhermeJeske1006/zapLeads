@@ -38,6 +38,19 @@ class AIServiceTest extends TestCase
         $this->assertArrayNotHasKey('fallbacks', $body);
     }
 
+    public function test_place_categories_are_chosen_from_the_list_by_the_fast_tier(): void
+    {
+        $this->fakeClaude([$this->answer(['categorias' => ['bakery', 'inventada', 'bakery'], 'nomes' => [' padaria ', '']])]);
+
+        $result = app(AIService::class)->escolherCategoriasLocais('Fornecedor de embalagens', 'Padarias', null, ['bakery' => 12, 'cafe' => 3]);
+
+        $this->assertSame(['categorias' => ['bakery'], 'nomes' => ['padaria']], $result);
+        $body = $this->sentBody();
+        $this->assertSame('claude-haiku-4-5-20251001', $body['model']);
+        $this->assertStringContainsString('bakery (12), cafe (3)', $body['messages'][0]['content']);
+        $this->assertArrayNotHasKey('effort', $body['output_config']);
+    }
+
     public function test_first_message_uses_quality_tier_with_cached_seller_data_and_three_angles(): void
     {
         $this->fakeClaude([$this->answer([

@@ -49,7 +49,7 @@ class AIService
     ];
 
     private const EVALUATION_SYSTEM = <<<'SYSTEM'
-Você avalia leads (empresas encontradas no Google Maps) para uma empresa que quer vender para eles. Avalie TODOS os leads da lista:
+Você avalia leads (empresas encontradas em mapas e diretórios públicos) para uma empresa que quer vender para eles. Avalie TODOS os leads da lista:
 
 - fit (0-100): quanto o lead combina com o cliente ideal e tende a comprar a oferta. 90-100: segmento e porte exatos do cliente ideal. 70-89: bom encaixe, com alguma dúvida. 40-69: encaixe parcial. 0-39: fora do perfil. Lead de um segmento excluído: no máximo 10.
 - motivo: uma frase curta e concreta sobre o fit, baseada só nos dados do lead.
@@ -258,6 +258,47 @@ TASK;
         }
 
         return $evaluated;
+    }
+
+    /**
+     * For searching a places database by category: which of the categories found around the point
+     * match the ideal customer, and which words in a business name do (for miscategorized places).
+     * Both empty when the call failed.
+     *
+     * @param  array<string, int>  $categorias  category => places around the point
+     * @return array{categorias: list<string>, nomes: list<string>}
+     */
+    public function escolherCategoriasLocais(string $descricaoEmpresa, string $tipoCliente, ?string $segmentosExcluidos, array $categorias): array
+    {
+        $excluir = trim((string) $segmentosExcluidos) !== '' ? "\nSegmentos excluídos (não escolha): {$segmentosExcluidos}" : '';
+        $lista = implode(', ', array_map(fn (string $nome, int $total) => "{$nome} ({$total})", array_keys($categorias), $categorias));
+
+        $prompt = <<<PROMPT
+Empresa: {$descricaoEmpresa}
+Cliente ideal: {$tipoCliente}{$excluir}
+
+Categorias de empresas existentes na região, com a quantidade de cada uma:
+<categorias>{$lista}</categorias>
+
+categorias: de 3 a 12 itens da lista que correspondem ao cliente ideal, os mais importantes primeiro. Copie o nome exatamente como está na lista, sem a quantidade.
+nomes: de 0 a 6 palavras em português que costumam aparecer no NOME desse tipo de empresa (ex.: "barbearia", "marmitaria"), no singular, uma palavra cada. Só palavras que não servem a outros ramos: nada como "loja", "studio", "centro", "clínica" ou "estética".
+PROMPT;
+
+        $strings = ['type' => 'array', 'items' => ['type' => 'string']];
+        $result = $this->structured('fast', 'Você é especialista em prospecção comercial.', $prompt, [
+            'type' => 'object',
+            'properties' => ['categorias' => $strings, 'nomes' => $strings],
+            'required' => ['categorias', 'nomes'],
+            'additionalProperties' => false,
+        ], 800);
+
+        $clean = fn (mixed $itens) => array_values(array_unique(array_filter(array_map(fn ($i) => is_string($i) ? trim($i) : '', (array) $itens))));
+
+        return [
+            // Only names that really are in the list: a made up category finds nothing.
+            'categorias' => array_slice(array_values(array_filter($clean($result['categorias'] ?? []), fn (string $c) => isset($categorias[$c]))), 0, 12),
+            'nomes'      => array_slice($clean($result['nomes'] ?? []), 0, 6),
+        ];
     }
 
     public function gerarKeywordsProspeccao(string $descricaoEmpresa, string $tipoCliente, ?string $segmentosExcluidos = null): array

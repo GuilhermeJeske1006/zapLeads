@@ -75,7 +75,7 @@ class LeadCompanyTest extends TestCase
 
     public function test_the_choice_reads_only_the_registry_and_the_contacts(): void
     {
-        config(['services.google_places.key' => 'places-key', 'services.cnpj.providers' => ['brasilapi']]);
+        config(['places.provider' => 'google', 'services.google_places.key' => 'places-key', 'services.cnpj.providers' => ['brasilapi']]);
         Http::preventStrayRequests();
         Http::fake(['brasilapi.com.br/api/cnpj/v1/33444555000181' => Http::response([
             'razao_social' => 'MARCOS PEREIRA 03288979144', 'descricao_situacao_cadastral' => 'ATIVA', 'opcao_pelo_mei' => true,

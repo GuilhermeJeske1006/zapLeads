@@ -16,5 +16,9 @@ Schedule::command('whatsapp:check-channels')->hourly()->withoutOverlapping();
 // "receita" queue (php artisan queue:work receita --queue=receita --timeout=14400).
 Schedule::job(new ImportReceitaJob)->monthlyOn(20, '03:00')->withoutOverlapping();
 
+// Places for prospecting (Overture Maps): released monthly around the 18th; skipped when already loaded.
+Schedule::command('places:import')->monthlyOn(25, '02:00')->withoutOverlapping()
+    ->when(fn () => config('places.provider') === 'overture');
+
 // LGPD: personal data of leads discarded more than LEAD_DISCARDED_RETENTION_DAYS (90) ago.
 Schedule::command('leads:purge-discarded')->dailyAt('04:30')->withoutOverlapping();

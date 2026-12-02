@@ -18,6 +18,7 @@ return [
             'cnpj_receita'     => 30,   // often the accountant's
             'website_tel'      => 25,
             'google_places'    => 25,
+            'overture'         => 25,   // public listings (Overture Maps), mostly from the business' own page
             'web_research'     => 25,
         ],
         'base_outros'       => 20,
