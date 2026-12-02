@@ -1,0 +1,62 @@
+<?php
+
+namespace App\Notifications;
+
+use App\Models\Lead;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Notifications\Notification;
+use Illuminate\Support\Str;
+
+/**
+ * Tells the empresa's owner the bot got a prospect to a point that needs a person: a meeting was
+ * agreed (its time still to be confirmed) or the conversation has to be taken over.
+ */
+class ProspectNeedsYou extends Notification implements ShouldQueue
+{
+    use Queueable;
+
+    public const MEETING = 'meeting';
+
+    public const HUMAN = 'human';
+
+    public function __construct(
+        public readonly Lead $lead,
+        public readonly string $motivo,
+    ) {}
+
+    /** @return list<string> */
+    public function via(object $notifiable): array
+    {
+        return ['mail'];
+    }
+
+    public function toMail(object $notifiable): MailMessage
+    {
+        $dados = ['nome' => self::plain($this->lead->nome), 'quando' => self::plain((string) $this->lead->reuniao_quando)];
+        $meeting = $this->motivo === self::MEETING;
+
+        return (new MailMessage)
+            ->subject(__("messages.prospect_{$this->motivo}_mail_subject", $dados))
+            ->greeting(__('messages.mail_greeting', ['nome' => $notifiable->name]))
+            ->line(__("messages.prospect_{$this->motivo}_mail_line", $dados))
+            ->line(__('messages.prospect_mail_phone', ['telefone' => self::plain((string) ($this->lead->telefone_e164 ?? $this->lead->telefone))]))
+            ->action(
+                __($meeting ? 'messages.prospect_mail_open_lead' : 'messages.prospect_mail_open_chat'),
+                $meeting ? route('leads.index', ['busca' => $this->lead->nome]) : route('chat.index'),
+            )
+            ->salutation(__('messages.mail_salutation', ['app' => config('app.name')]));
+    }
+
+    /**
+     * Names and times come from third parties and the mail is rendered as Markdown: no links or
+     * formatting of theirs may end up in an e-mail we send.
+     */
+    private static function plain(string $text): string
+    {
+        $text = preg_replace(['~\b(?:https?://|www\.)\S+~iu', '~[\[\]()<>*_`#|\\\\]~u', '~\s+~u'], ['', '', ' '], $text);
+
+        return Str::limit(trim($text), 120);
+    }
+}

@@ -5,6 +5,8 @@ namespace App\Jobs;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Services\AIService;
+use App\Services\Prospecting\OutreachService;
+use App\Services\Prospecting\ReplyPlaybook;
 use App\Services\WhatsAppService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -23,7 +25,7 @@ class AutoRespondJob implements ShouldQueue
         private string $incomingText,
     ) {}
 
-    public function handle(AIService $ai, WhatsAppService $whatsApp): void
+    public function handle(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach): void
     {
         $empresa = $this->conversation->empresa;
 
@@ -32,7 +34,25 @@ class AutoRespondJob implements ShouldQueue
             return;
         }
 
-        $aiResponse = $ai->gerarMensagem($this->conversation, $this->incomingText);
+        // A prospect: the conversation skill leads, and may tell us a meeting was agreed.
+        if ($playbook = ReplyPlaybook::for($this->conversation)) {
+            $reply = $ai->conduzirProspeccao($this->conversation, $playbook);
+
+            // Recorded even if no text goes out: the contact already said yes.
+            if ($reply && $reply['reuniao_quando'] !== null) {
+                $outreach->bookMeeting($playbook['lead'], $reply['reuniao_quando']);
+            }
+
+            $aiResponse = $reply['mensagem'] ?? '';
+
+            // Asked for a person, or the contact is left unanswered (failed or rejected reply).
+            $unanswered = $aiResponse === '' && ($reply['etapa'] ?? null) !== 'automatica';
+            if ($unanswered || ($reply['etapa'] ?? null) === 'humano') {
+                $outreach->askForHuman($this->conversation, $playbook['lead']);
+            }
+        } else {
+            $aiResponse = $ai->gerarMensagem($this->conversation, $this->incomingText);
+        }
 
         if (empty($aiResponse)) {
             return;

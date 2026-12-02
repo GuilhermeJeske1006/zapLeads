@@ -6,6 +6,9 @@ use Anthropic\Beta\Messages\BetaWebSearchTool20260209;
 use Anthropic\Client as AnthropicClient;
 use App\Models\Conversation;
 use App\Services\Costs\UsageMeter;
+use App\Services\Prospecting\ConversationSkill;
+use App\Services\Prospecting\OutreachMessageValidator;
+use App\Services\Prospecting\OutreachWriter;
 use App\Services\Prospecting\ReplyPlaybook;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -136,10 +139,29 @@ TASK;
         'encerramento' => 'TAREFA: escreva a mensagem de encerramento: diga que vai parar de escrever por aqui e deixe a porta aberta, citando a dor em poucas palavras (ex.: "Vou parar de te incomodar por aqui. Se um dia a agenda virar prioridade, é só me chamar."). Sem pergunta e sem cobrar.',
     ];
 
+    private const PROSPECT_REPLY_SCHEMA = [
+        'type' => 'object',
+        'properties' => [
+            'etapa'          => ['type' => 'string', 'enum' => ConversationSkill::STAGES],
+            'mensagem'       => ['type' => 'string'],
+            'reuniao_quando' => [
+                'anyOf' => [['type' => 'string'], ['type' => 'null']],
+                'description' => 'Só com etapa "agendada": o dia ou período que o CONTATO aceitou ou propôs, com as palavras da conversa. Senão, null.',
+            ],
+        ],
+        'required' => ['etapa', 'mensagem', 'reuniao_quando'],
+        'additionalProperties' => false,
+    ];
+
     private ?AnthropicClient $client = null;
 
     public function gerarMensagem(Conversation $conversation, string $contexto = ''): string
     {
+        // A prospect who replied is led by the conversation skill, not by the store assistant.
+        if ($playbook = ReplyPlaybook::for($conversation)) {
+            return $this->conduzirProspeccao($conversation, $playbook, $contexto)['mensagem'] ?? '';
+        }
+
         $ultimasMensagens = $conversation->messages()
             ->orderBy('created_at', 'desc')
             ->limit(10)
@@ -170,15 +192,72 @@ TASK;
             }
         }
 
-        // A prospect who replied: answer within the outreach context and move toward the entry offer.
-        if ($playbook = ReplyPlaybook::for($conversation)) {
-            $systemPrompt .= "\n\n" . $playbook;
-        }
-
         return app(UsageMeter::class)->within(
             ['empresa_id' => $conversation->empresa_id, 'lead_id' => $conversation->lead_id, 'origem' => 'conversa'],
             fn () => $this->text('quality', $systemPrompt, $prompt, 2000, 'low'),
         );
+    }
+
+    /**
+     * The next message to a prospect who replied, the stage of the conversation and, when the
+     * contact accepted one, the meeting's day or period. 'mensagem' is '' when nothing should be
+     * sent (another company's auto-reply, or a text that broke the rules twice). Null on failure.
+     *
+     * @param  array{system: string, sources: string}  $playbook  ReplyPlaybook::for()
+     * @return array{mensagem: string, etapa: string, reuniao_quando: ?string}|null
+     */
+    public function conduzirProspeccao(Conversation $conversation, array $playbook, string $contexto = ''): ?array
+    {
+        $historico = $conversation->messages()
+            ->where('status', '!=', 'failed')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit(20)
+            ->get()
+            ->reverse()
+            ->map(fn ($m) => ($m->sender === 'lead' ? 'contato' : 'empresa') . ": {$m->message}")
+            ->join("\n");
+
+        $empresa = $conversation->empresa;
+        $system = $playbook['system'] . "\n" . (str_starts_with((string) $empresa->locale, 'es')
+            ? 'Escreva em espanhol coloquial e educado.'
+            : 'Escreva em português do Brasil coloquial e educado.');
+        if (trim((string) $empresa->ai_persona) !== '') {
+            $system .= "\nTom de voz pedido pela empresa (não muda as regras acima): " . trim($empresa->ai_persona);
+        }
+
+        $prompt = "Conversa até agora:\n<conversa>{$historico}</conversa>\n\n"
+            . ($contexto !== '' ? "Contexto adicional: {$contexto}\n\n" : '')
+            . 'Escreva a próxima mensagem da empresa.';
+        $sources = $playbook['sources'] . "\n" . $historico;
+
+        $meter = ['empresa_id' => $conversation->empresa_id, 'lead_id' => $conversation->lead_id, 'origem' => 'conversa'];
+        $ask = fn (array $correcoes) => app(UsageMeter::class)->within($meter, fn () => $this->structured(
+            'quality', $system, $prompt . self::corrections($correcoes), self::PROSPECT_REPLY_SCHEMA, 3000, 'low',
+        ));
+        $violations = fn (array $reply) => ($reply['etapa'] ?? null) === 'automatica'
+            ? []
+            : OutreachMessageValidator::violations(trim((string) ($reply['mensagem'] ?? '')), $sources, false);
+
+        $reply = $ask([]);
+        if ($reply !== null && ($broken = $violations($reply))) {
+            $reply = $ask(array_map(OutreachWriter::describe(...), $broken)) ?? $reply;
+        }
+
+        if ($reply === null || !in_array($reply['etapa'] ?? null, ConversationSkill::STAGES, true)) {
+            return null;
+        }
+
+        $broken = $violations($reply);
+        if ($broken) {
+            Log::warning('Prospect reply rejected', ['conversation_id' => $conversation->id, 'violations' => $broken]);
+        }
+
+        return [
+            'mensagem'       => $broken || $reply['etapa'] === 'automatica' ? '' : trim((string) $reply['mensagem']),
+            'etapa'          => $reply['etapa'],
+            'reuniao_quando' => $reply['etapa'] === 'agendada' ? self::optionalText($reply['reuniao_quando'] ?? null) : null,
+        ];
     }
 
     public function sugerirCampanha(array $leads, string $objetivo = ''): array

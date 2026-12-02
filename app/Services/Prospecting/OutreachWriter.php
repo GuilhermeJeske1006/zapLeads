@@ -177,7 +177,7 @@ class OutreachWriter
     }
 
     /** A violation code in words the model acts on. */
-    private static function describe(string $violation): string
+    public static function describe(string $violation): string
     {
         [$code, $detail] = array_pad(explode(':', $violation, 2), 2, '');
 

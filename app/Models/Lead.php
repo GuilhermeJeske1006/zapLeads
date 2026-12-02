@@ -58,6 +58,8 @@ class Lead extends Model
         'contact_confidence',
         'dossie',
         'dono_confirmado_em',
+        'reuniao_quando',
+        'reuniao_combinada_em',
     ];
 
     protected $casts = [
@@ -77,6 +79,7 @@ class Lead extends Model
         'is_mei' => 'boolean',
         'descartado_em' => 'datetime',
         'dono_confirmado_em' => 'datetime',
+        'reuniao_combinada_em' => 'datetime',
     ];
 
     protected static function booted(): void

@@ -12,7 +12,9 @@ use App\Models\OutreachAttempt;
 use App\Models\OutreachDraft;
 use App\Models\WhatsAppChannel;
 use App\Models\WhatsAppTemplate;
+use App\Notifications\ProspectNeedsYou;
 use App\Services\Costs\UsageMeter;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * The one place that decides whether and how a prospect is approached. Nothing goes out without
@@ -22,6 +24,9 @@ use App\Services\Costs\UsageMeter;
  */
 class OutreachService
 {
+    /** One "needs you" e-mail per conversation in this window. */
+    private const HUMAN_ALERT_HOURS = 12;
+
     /** The variant of a first message to a referred contact. */
     public const REFERRAL_ANGLE = 'indicacao';
 
@@ -325,6 +330,42 @@ class OutreachService
         if (in_array($status, FollowUpCadence::FINAL_STATUSES, true)) {
             $this->cadence->stop($lead, 'stopped');
         }
+    }
+
+    /**
+     * The contact accepted a day or period for a meeting: the lead moves to "reuniao" with what
+     * was said, for someone to confirm the time. Later funnel stages and discarded leads are kept.
+     * The owner is e-mailed when the meeting is new or its day changed.
+     */
+    public function bookMeeting(Lead $lead, string $quando): void
+    {
+        if (!in_array($lead->status ?? 'novo', ['novo', 'abordado', 'respondeu', 'reuniao'], true)) {
+            return;
+        }
+
+        $quando = mb_substr($quando, 0, 160);
+        // The model repeats the agreed time in later turns: that is the same meeting.
+        if ($lead->status === 'reuniao' && mb_strtolower((string) $lead->reuniao_quando) === mb_strtolower($quando)) {
+            return;
+        }
+
+        $lead->update(['reuniao_quando' => $quando, 'reuniao_combinada_em' => now()]);
+        $this->setStatus($lead, 'reuniao');
+        $this->tellOwner($lead, ProspectNeedsYou::MEETING);
+    }
+
+    /** The bot can't carry this conversation on: the owner is e-mailed, once in a while. */
+    public function askForHuman(Conversation $conversation, Lead $lead): void
+    {
+        if (Cache::add("prospect_needs_human:{$conversation->id}", true, now()->addHours(self::HUMAN_ALERT_HOURS))) {
+            $this->tellOwner($lead, ProspectNeedsYou::HUMAN);
+        }
+    }
+
+    private function tellOwner(Lead $lead, string $motivo): void
+    {
+        $empresa = $lead->empresa;
+        $empresa?->user?->notify((new ProspectNeedsYou($lead, $motivo))->locale($empresa->locale ?: 'pt_BR'));
     }
 
     /**

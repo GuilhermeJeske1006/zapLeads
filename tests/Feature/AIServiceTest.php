@@ -8,7 +8,12 @@ use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Models\User;
+use App\Jobs\AutoRespondJob;
+use App\Notifications\ProspectNeedsYou;
+use Illuminate\Support\Facades\Notification;
 use App\Services\AIService;
+use App\Services\Prospecting\OutreachService;
+use App\Services\Prospecting\ReplyPlaybook;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -86,7 +91,7 @@ class AIServiceTest extends TestCase
 
     public function test_reply_to_a_prospect_follows_the_outreach_playbook(): void
     {
-        $this->fakeClaude([$this->answer('Que bom! Como vocês marcam hoje?'), $this->answer('Oi! Em que posso ajudar?')]);
+        $this->fakeClaude([$this->prospectReply('Que bom! Como vocês marcam hoje?'), $this->answer('Oi! Em que posso ajudar?')]);
         $empresa = Empresa::create([
             'user_id' => User::factory()->create()->id, 'nome' => 'Agenda Fácil', 'oferta_de_entrada' => 'Demo de 10 minutos',
         ]);
@@ -104,6 +109,8 @@ class AIServiceTest extends TestCase
 
         $system = $this->sentBody(0)['system'];
         $this->assertStringContainsString('CONTEXTO DE PROSPECÇÃO', $system);
+        $this->assertStringContainsString('# Conversa até a reunião', $system);
+        $this->assertStringNotContainsString('source: https://', $system);
         $this->assertStringContainsString('Demo de 10 minutos', $system);
         $this->assertStringContainsString('Perde clientes sem resposta', $system);
         $this->assertStringContainsString('Oi! Vocês ainda marcam horário só pelo WhatsApp?', $system);
@@ -112,7 +119,7 @@ class AIServiceTest extends TestCase
 
     public function test_the_companys_number_is_only_asked_for_the_owners_contact(): void
     {
-        $this->fakeClaude([$this->answer('Obrigado!'), $this->answer('Que bom! Como vocês marcam hoje?')]);
+        $this->fakeClaude([$this->prospectReply('Obrigado!'), $this->prospectReply('Que bom! Como vocês marcam hoje?')]);
         $empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Agenda Fácil']);
         // The company's number passed the owner's on: the lead is written to there now.
         $lead = Lead::create(['empresa_id' => $empresa->id, 'nome' => 'Studio Bella', 'telefone' => '+55 47 99691-8841', 'estrategia' => 'direto']);
@@ -140,6 +147,114 @@ class AIServiceTest extends TestCase
         $this->assertStringContainsString('passando este contato', $body['messages'][0]['content']);
         $this->assertStringContainsString('"indicado_pela_equipe": true', $body['messages'][0]['content']);
         $this->assertStringContainsString('pedir_indicacao', $body['system'][0]['text']);
+    }
+
+    public function test_a_reply_that_breaks_the_rules_twice_is_not_sent_but_the_meeting_is_kept(): void
+    {
+        $bad = fn () => $this->prospectReply('Fechado! Veja em www.exemplo.com, 30% mais clientes.', 'agendada', 'quinta à tarde');
+        $this->fakeClaude([$bad(), $bad()]);
+        [$conversation] = $this->prospect();
+        $ai = app(AIService::class);
+
+        $reply = $ai->conduzirProspeccao($conversation, ReplyPlaybook::for($conversation));
+
+        $this->assertSame(['mensagem' => '', 'etapa' => 'agendada', 'reuniao_quando' => 'quinta à tarde'], $reply);
+        $this->assertCount(2, $this->sent);
+        $this->assertStringContainsString('tem link', $this->sentBody(1)['messages'][0]['content']);
+    }
+
+    public function test_the_bot_books_the_meeting_the_prospect_accepted(): void
+    {
+        $this->fakeClaude([$this->prospectReply('Combinado, quinta à tarde. Alguém da equipe confirma o horário.', 'agendada', 'quinta à tarde')]);
+        $this->fakeWuzapi();
+        [$conversation, $lead] = $this->prospect();
+        $conversation->empresa->update(['bot_ativo' => true]);
+        $conversation->messages()->create(['sender' => 'lead', 'message' => 'Pode ser quinta à tarde', 'type' => 'text', 'status' => 'delivered']);
+
+        AutoRespondJob::dispatchSync($conversation, 'Pode ser quinta à tarde');
+
+        $lead->refresh();
+        $this->assertSame(['reuniao', 'quinta à tarde'], [$lead->status, $lead->reuniao_quando]);
+        $this->assertNotNull($lead->reuniao_combinada_em);
+        $this->assertStringContainsString('contato: Pode ser quinta à tarde', $this->sentBody()['messages'][0]['content']);
+    }
+
+    public function test_the_owner_is_emailed_once_per_meeting(): void
+    {
+        Notification::fake();
+        [, $lead] = $this->prospect();
+        $outreach = app(OutreachService::class);
+
+        $outreach->bookMeeting($lead, 'quinta à tarde');
+        $outreach->bookMeeting($lead, 'Quinta à tarde');
+        Notification::assertSentToTimes($lead->empresa->user, ProspectNeedsYou::class, 1);
+
+        $outreach->bookMeeting($lead, 'sexta de manhã [clique](http://golpe.example)');
+        Notification::assertSentToTimes($lead->empresa->user, ProspectNeedsYou::class, 2);
+
+        app()->setLocale('pt_BR');
+        $mail = (new ProspectNeedsYou($lead, ProspectNeedsYou::MEETING))->toMail($lead->empresa->user);
+        $this->assertStringContainsString('Studio Bella', $mail->subject);
+        $this->assertStringContainsString('sexta de manhã clique', $mail->subject);
+        $this->assertStringNotContainsString('golpe.example', $mail->subject . implode(' ', $mail->introLines));
+    }
+
+    public function test_the_owner_is_emailed_when_the_bot_needs_a_person_without_repeating(): void
+    {
+        Notification::fake();
+        $this->fakeClaude([
+            $this->prospectReply('Alguém da equipe te responde por aqui.', 'humano'),
+            $this->prospectReply('Alguém da equipe já vai responder.', 'humano'),
+        ]);
+        $this->fakeWuzapi();
+        [$conversation, $lead] = $this->prospect();
+        $conversation->empresa->update(['bot_ativo' => true]);
+
+        AutoRespondJob::dispatchSync($conversation, 'Quero falar com uma pessoa');
+        AutoRespondJob::dispatchSync($conversation, 'Oi?');
+
+        Notification::assertSentToTimes($lead->empresa->user, ProspectNeedsYou::class, 1);
+        Notification::assertSentTo($lead->empresa->user, ProspectNeedsYou::class, fn (ProspectNeedsYou $n) => $n->motivo === ProspectNeedsYou::HUMAN);
+    }
+
+    public function test_a_failed_reply_asks_for_a_person_and_an_auto_reply_does_not(): void
+    {
+        Notification::fake();
+        $this->fakeClaude([$this->prospectReply('', 'automatica')]);
+        [$conversation, $lead] = $this->prospect();
+        $conversation->empresa->update(['bot_ativo' => true]);
+
+        AutoRespondJob::dispatchSync($conversation, 'Digite 1 para agendar');
+        Notification::assertNothingSent();
+
+        // No answer left in the fake: the call fails.
+        AutoRespondJob::dispatchSync($conversation, 'Como funciona?');
+        Notification::assertSentTo($lead->empresa->user, ProspectNeedsYou::class);
+    }
+
+    public function test_a_meeting_never_moves_a_lead_back_in_the_funnel(): void
+    {
+        [, $lead] = $this->prospect();
+        $lead->update(['status' => 'proposta']);
+
+        app(OutreachService::class)->bookMeeting($lead, 'sexta de manhã');
+
+        $this->assertSame(['proposta', null], [$lead->fresh()->status, $lead->fresh()->reuniao_quando]);
+    }
+
+    /** @return array{0: Conversation, 1: Lead} a lead we wrote to first, and their conversation */
+    private function prospect(): array
+    {
+        $empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Agenda Fácil']);
+        $lead = Lead::create(['empresa_id' => $empresa->id, 'nome' => 'Studio Bella', 'telefone' => '+55 47 99999-8888', 'status' => 'respondeu']);
+        OutreachDraft::create(['empresa_id' => $empresa->id, 'lead_id' => $lead->id, 'status' => 'sent', 'etapa' => 0, 'texto_final' => 'Como vocês marcam hoje?']);
+
+        return [Conversation::create(['empresa_id' => $empresa->id, 'lead_id' => $lead->id, 'telefone' => '+5547999998888', 'status' => 'active']), $lead];
+    }
+
+    private function prospectReply(string $mensagem, string $etapa = 'diagnostico', ?string $quando = null): Response
+    {
+        return $this->answer(['etapa' => $etapa, 'mensagem' => $mensagem, 'reuniao_quando' => $quando]);
     }
 
     public function test_truncated_answer_is_discarded(): void

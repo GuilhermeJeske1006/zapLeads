@@ -59,6 +59,9 @@
                         <span class="text-xs px-2 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30">{{ __('messages.opted_out_badge') }}</span>
                     @endif
                 </div>
+                @if ($lead->reuniao_quando)
+                    <p class="text-sm text-violet-300 break-words">{{ __('messages.meeting_agreed', ['quando' => $lead->reuniao_quando]) }}</p>
+                @endif
 
                 <x-score-breakdown :lead="$lead->toArray()" />
 
