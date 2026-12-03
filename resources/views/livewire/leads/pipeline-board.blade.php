@@ -18,7 +18,7 @@
         <p class="w-full text-xs text-gray-400">{{ __('messages.pipeline_hint') }}</p>
     </div>
 
-    <div class="flex gap-3 overflow-x-auto pb-3 snap-x snap-mandatory" role="list" aria-label="{{ __('messages.pipeline_title') }}">
+    <div class="relative flex gap-3 overflow-x-auto pb-3 snap-x snap-mandatory" role="list" aria-label="{{ __('messages.pipeline_title') }}">
         @foreach ($columns as $status => $leads)
             @php $total = (int) ($counts[$status] ?? 0); @endphp
             <section role="listitem" aria-labelledby="pipeline-col-{{ $status }}"
