@@ -5,6 +5,7 @@ namespace App\Services;
 use Anthropic\Beta\Messages\BetaWebSearchTool20260209;
 use Anthropic\Client as AnthropicClient;
 use App\Models\Conversation;
+use App\Services\Agenda\AvailabilityService;
 use App\Services\Costs\UsageMeter;
 use App\Services\Prospecting\ConversationSkill;
 use App\Services\Prospecting\OutreachMessageValidator;
@@ -148,8 +149,16 @@ TASK;
                 'anyOf' => [['type' => 'string'], ['type' => 'null']],
                 'description' => 'Só com etapa "agendada": o dia ou período que o CONTATO aceitou ou propôs, com as palavras da conversa. Senão, null.',
             ],
+            'reuniao_inicio' => [
+                'anyOf' => [['type' => 'string'], ['type' => 'null']],
+                'description' => 'Só quando há AGENDA e o CONTATO aceitou um dia E uma hora que estão em HORARIOS_LIVRES: "AAAA-MM-DD HH:MM". Senão, null.',
+            ],
+            'reuniao_cancelada' => [
+                'type' => 'boolean',
+                'description' => 'true só quando o CONTATO desmarcou a reunião já marcada e não escolheu outro horário.',
+            ],
         ],
-        'required' => ['etapa', 'mensagem', 'reuniao_quando'],
+        'required' => ['etapa', 'mensagem', 'reuniao_quando', 'reuniao_inicio', 'reuniao_cancelada'],
         'additionalProperties' => false,
     ];
 
@@ -203,8 +212,8 @@ TASK;
      * contact accepted one, the meeting's day or period. 'mensagem' is '' when nothing should be
      * sent (another company's auto-reply, or a text that broke the rules twice). Null on failure.
      *
-     * @param  array{system: string, sources: string}  $playbook  ReplyPlaybook::for()
-     * @return array{mensagem: string, etapa: string, reuniao_quando: ?string}|null
+     * @param  array{system: string, sources: string, slots?: list<\DateTimeInterface>, booked?: ?\DateTimeInterface}  $playbook  ReplyPlaybook::for()
+     * @return array{mensagem: string, etapa: string, reuniao_quando: ?string, reuniao_inicio: ?string, reuniao_cancelada: bool}|null
      */
     public function conduzirProspeccao(Conversation $conversation, array $playbook, string $contexto = ''): ?array
     {
@@ -235,9 +244,11 @@ TASK;
         $ask = fn (array $correcoes) => app(UsageMeter::class)->within($meter, fn () => $this->structured(
             'quality', $system, $prompt . self::corrections($correcoes), self::PROSPECT_REPLY_SCHEMA, 3000, 'low',
         ));
+        // Dates and times of the agenda may be quoted; any other number must come from the data.
+        $times = array_values(array_filter([...($playbook['slots'] ?? []), $playbook['booked'] ?? null]));
         $violations = fn (array $reply) => ($reply['etapa'] ?? null) === 'automatica'
             ? []
-            : OutreachMessageValidator::violations(trim((string) ($reply['mensagem'] ?? '')), $sources, false);
+            : OutreachMessageValidator::violations(AvailabilityService::withoutTimes(trim((string) ($reply['mensagem'] ?? '')), $times), $sources, false);
 
         $reply = $ask([]);
         if ($reply !== null && ($broken = $violations($reply))) {
@@ -257,6 +268,8 @@ TASK;
             'mensagem'       => $broken || $reply['etapa'] === 'automatica' ? '' : trim((string) $reply['mensagem']),
             'etapa'          => $reply['etapa'],
             'reuniao_quando' => $reply['etapa'] === 'agendada' ? self::optionalText($reply['reuniao_quando'] ?? null) : null,
+            'reuniao_inicio' => $reply['etapa'] === 'agendada' ? self::optionalText($reply['reuniao_inicio'] ?? null) : null,
+            'reuniao_cancelada' => ($reply['reuniao_cancelada'] ?? false) === true,
         ];
     }
 

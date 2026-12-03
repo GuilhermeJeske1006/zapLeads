@@ -19,6 +19,7 @@ class OutreachException extends RuntimeException
         'not_pending'         => 'messages.outreach_not_pending',
         'no_whatsapp'         => 'messages.lead_no_whatsapp',
         'channel_paused'      => 'messages.outreach_channel_paused',
+        'lead_moved'          => 'messages.outreach_lead_moved',
     ];
 
     public function __construct(public readonly string $reason)

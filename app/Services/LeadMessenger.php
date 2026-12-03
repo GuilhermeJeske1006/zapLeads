@@ -27,17 +27,19 @@ class LeadMessenger
     public const NO_CHANNEL = 'no_channel';
 
     /** @return string one of the outcome constants; only SENT and TEMPLATE queued a message */
-    public function send(Lead $lead, string $text, ?string $imageUrl = null): string
+    /** $conversation: the one to write in, when it may be with another number of the lead's (a referral). */
+    public function send(Lead $lead, string $text, ?string $imageUrl = null, ?Conversation $conversation = null): string
     {
         if ($lead->isOptedOut()) {
             return self::OPTED_OUT;
         }
 
-        if (!$lead->telefone_e164) {
+        $phone = $conversation?->telefone_e164 ?? $lead->telefone_e164;
+        if (!$phone) {
             return self::INVALID_PHONE;
         }
 
-        $conversation = Conversation::where('empresa_id', $lead->empresa_id)->where('telefone_e164', $lead->telefone_e164)->first();
+        $conversation ??= Conversation::where('empresa_id', $lead->empresa_id)->where('telefone_e164', $phone)->first();
         if ($conversation?->status === 'blocked') {
             return self::OPTED_OUT;
         }

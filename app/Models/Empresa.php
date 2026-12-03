@@ -41,11 +41,34 @@ class Empresa extends Model
         'provas_sociais',
         'oferta_de_entrada',
         'segmentos_excluidos',
+        'piloto_ativo',
+        'piloto_abordagens_dia',
+        'piloto_buscas_dia',
+        'piloto_gasto_dia_usd',
+        'piloto_ultima_execucao_at',
+        'agenda_ativa',
+        'agenda_dias',
+        'agenda_inicio',
+        'agenda_fim',
+        'agenda_duracao',
+        'agenda_antecedencia_horas',
+        'agenda_horizonte_dias',
+        'agenda_token',
     ];
 
     protected $casts = [
         'prospeccao_envio_automatico' => 'boolean',
         'provas_sociais' => 'array',
+        'piloto_ativo' => 'boolean',
+        'piloto_abordagens_dia' => 'integer',
+        'piloto_buscas_dia' => 'integer',
+        'piloto_gasto_dia_usd' => 'float',
+        'piloto_ultima_execucao_at' => 'datetime',
+        'agenda_ativa' => 'boolean',
+        'agenda_dias' => 'array',
+        'agenda_duracao' => 'integer',
+        'agenda_antecedencia_horas' => 'integer',
+        'agenda_horizonte_dias' => 'integer',
     ];
 
     protected $attributes = [
@@ -53,6 +76,17 @@ class Empresa extends Model
         'timezone' => 'America/Sao_Paulo',
         'currency' => 'BRL',
         'locale'   => 'pt_BR',
+        // The database defaults, so a model just created reads them too.
+        'piloto_ativo'              => false,
+        'piloto_abordagens_dia'     => 10,
+        'piloto_buscas_dia'         => 2,
+        'piloto_gasto_dia_usd'      => 2,
+        'agenda_ativa'              => false,
+        'agenda_inicio'             => '09:00',
+        'agenda_fim'                => '18:00',
+        'agenda_duracao'            => 30,
+        'agenda_antecedencia_horas' => 3,
+        'agenda_horizonte_dias'     => 14,
     ];
 
     public static array $countryDefaults = [
@@ -71,6 +105,16 @@ class Empresa extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function meetings(): HasMany
+    {
+        return $this->hasMany(Meeting::class);
+    }
+
+    public function autopilotEvents(): HasMany
+    {
+        return $this->hasMany(AutopilotEvent::class);
     }
 
     public function produtos(): HasMany

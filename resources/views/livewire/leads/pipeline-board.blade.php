@@ -51,7 +51,7 @@
                             @endif
                             <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" :confirmed="$lead->dono_confirmado_em !== null" />
                             @if ($lead->reuniao_quando)
-                                <p class="mt-1 text-xs text-violet-300 break-words">{{ __('messages.meeting_agreed', ['quando' => $lead->reuniao_quando]) }}</p>
+                                <p class="mt-1 text-xs text-violet-300 break-words">{{ __($lead->reuniao_reservada ? 'messages.meeting_booked' : 'messages.meeting_agreed', ['quando' => $lead->reuniao_quando]) }}</p>
                             @endif
                             @if ($lead->isOptedOut())
                                 <p class="mt-1 text-xs text-red-300">{{ __('messages.opted_out_badge') }}</p>

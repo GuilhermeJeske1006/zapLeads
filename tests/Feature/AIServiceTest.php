@@ -158,7 +158,7 @@ class AIServiceTest extends TestCase
 
         $reply = $ai->conduzirProspeccao($conversation, ReplyPlaybook::for($conversation));
 
-        $this->assertSame(['mensagem' => '', 'etapa' => 'agendada', 'reuniao_quando' => 'quinta à tarde'], $reply);
+        $this->assertSame(['mensagem' => '', 'etapa' => 'agendada', 'reuniao_quando' => 'quinta à tarde', 'reuniao_inicio' => null, 'reuniao_cancelada' => false], $reply);
         $this->assertCount(2, $this->sent);
         $this->assertStringContainsString('tem link', $this->sentBody(1)['messages'][0]['content']);
     }

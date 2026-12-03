@@ -117,6 +117,11 @@ class Lead extends Model
         return $this->hasMany(Conversation::class);
     }
 
+    public function meetings(): HasMany
+    {
+        return $this->hasMany(Meeting::class);
+    }
+
     public function contacts(): HasMany
     {
         return $this->hasMany(LeadContact::class);

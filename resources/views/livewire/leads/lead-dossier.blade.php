@@ -60,7 +60,7 @@
                     @endif
                 </div>
                 @if ($lead->reuniao_quando)
-                    <p class="text-sm text-violet-300 break-words">{{ __('messages.meeting_agreed', ['quando' => $lead->reuniao_quando]) }}</p>
+                    <p class="text-sm text-violet-300 break-words">{{ __($lead->meetings()->scheduled()->exists() ? 'messages.meeting_booked' : 'messages.meeting_agreed', ['quando' => $lead->reuniao_quando]) }}</p>
                 @endif
 
                 <x-score-breakdown :lead="$lead->toArray()" />

@@ -13,6 +13,7 @@ use App\Models\OutreachDraft;
 use App\Models\WhatsAppChannel;
 use App\Models\WhatsAppTemplate;
 use App\Notifications\ProspectNeedsYou;
+use App\Services\Agenda\MeetingService;
 use App\Services\Costs\UsageMeter;
 use Illuminate\Support\Facades\Cache;
 
@@ -36,6 +37,8 @@ class OutreachService
         private readonly FollowUpCadence $cadence,
         private readonly UsageMeter $meter,
         private readonly AngleExperiment $experiment,
+        private readonly LeadFunnel $funnel,
+        private readonly MeetingService $meetings,
     ) {}
 
     /** @throws OutreachException when the lead can't receive WhatsApp messages */
@@ -203,6 +206,7 @@ class OutreachService
 
         $lead = $draft->lead;
         $this->assertReachableByApi($lead);
+        $this->assertStillWanted($draft);
         $channel = $this->channelFor($draft);
         $template = $this->templateFor($draft, $channel);
         $text = $template ? $template['template']->render($template['variables']) : $draft->texto_final;
@@ -245,6 +249,21 @@ class OutreachService
         $this->cadence->onSent($draft);
 
         return $message;
+    }
+
+    /**
+     * An approved message may wait days for its slot: not for a lead discarded meanwhile, or to a
+     * number that wrote to us after the approval.
+     *
+     * @throws OutreachException
+     */
+    private function assertStillWanted(OutreachDraft $draft): void
+    {
+        $wroteSince = $this->conversationOf($draft)?->last_inbound_at?->gt($draft->updated_at);
+
+        if ($draft->lead->status === 'descartado' || $wroteSince) {
+            throw new OutreachException('lead_moved');
+        }
     }
 
     /**
@@ -321,14 +340,11 @@ class OutreachService
     /** Moves the lead in the funnel (pipeline, lists). Past "abordado" the cold cadence has nothing left to do. */
     public function setStatus(Lead $lead, string $status): void
     {
-        if (!array_key_exists($status, Lead::STATUSES)) {
-            return;
-        }
+        $this->funnel->move($lead, $status);
 
-        $lead->update(['status' => $status]);
-
-        if (in_array($status, FollowUpCadence::FINAL_STATUSES, true)) {
-            $this->cadence->stop($lead, 'stopped');
+        // A discarded lead is no longer expected.
+        if ($status === 'descartado') {
+            $this->meetings->cancelAll($lead, notify: false);
         }
     }
 

@@ -26,6 +26,9 @@ class ProspectingService
     /** Pages per search term. Google Text Search serves at most 3 (60 places). */
     private const MAX_PAGES = 3;
 
+    /** Pages per term when skipping known places on the local copy, where paging costs nothing. */
+    private const MAX_PAGES_NEW_ONLY = 25;
+
     private PlacesProviderInterface $places;
     private bool $placesEnabled = false;
 
@@ -104,7 +107,7 @@ class ProspectingService
         $search->advance('searching', ['keywords' => count($keywords)]);
 
         try {
-            $collected = $this->collectPlaces($keywords, $coords, $radiusKm, $maxResults);
+            $collected = $this->collectPlaces($keywords, $coords, $radiusKm, $maxResults, $this->knownPlaces($search));
 
             Log::debug('ProspectingService collected places', ['count' => count($collected), 'empresa_id' => $empresa->id]);
 
@@ -169,14 +172,15 @@ class ProspectingService
      * Up to $maxResults places inside the radius, taken in turns from each keyword's results so the
      * first keywords don't crowd out the others. Keywords with more results are paged in later rounds.
      */
-    private function collectPlaces(array $keywords, array $center, float $radiusKm, int $maxResults): array
+    private function collectPlaces(array $keywords, array $center, float $radiusKm, int $maxResults, ?array $known = null): array
     {
         $radiusMeters = self::meters($radiusKm);
         $pageTokens = array_fill_keys($keywords, null);
         $collected = [];
-        $phones = [];
+        $phones = $known['phones'] ?? [];
+        $maxPages = $known !== null && $this->places instanceof CategorySearchProvider ? self::MAX_PAGES_NEW_ONLY : self::MAX_PAGES;
 
-        for ($round = 0; $round < self::MAX_PAGES && $pageTokens && count($collected) < $maxResults; $round++) {
+        for ($round = 0; $round < $maxPages && $pageTokens && count($collected) < $maxResults; $round++) {
             $pages = [];
 
             foreach ($pageTokens as $keyword => $token) {
@@ -192,7 +196,7 @@ class ProspectingService
 
             foreach ($this->interleave($pages) as $place) {
                 $externalId = (string) ($place['external_id'] ?? '');
-                if ($externalId === '' || isset($collected[$externalId])) {
+                if ($externalId === '' || isset($collected[$externalId]) || isset($known['ids'][$externalId])) {
                     continue;
                 }
 
@@ -219,6 +223,28 @@ class ProspectingService
         }
 
         return array_values($collected);
+    }
+
+    /**
+     * For a search that only wants businesses the empresa doesn't have yet (the autopilot's): the
+     * places and numbers it has. Null for a user's search, which shows everything around.
+     *
+     * @return array{ids: array<string, true>, phones: array<string, true>}|null
+     */
+    private function knownPlaces(ProspectingSearch $search): ?array
+    {
+        if (empty($search->filtros['apenas_novos'])) {
+            return null;
+        }
+
+        $leads = Lead::where('empresa_id', $search->empresa_id)
+            // A job retry must find again what its own first attempt saved.
+            ->where(fn ($q) => $q->whereNull('prospecting_search_id')->orWhere('prospecting_search_id', '!=', $search->id));
+
+        return [
+            'ids'    => array_fill_keys((clone $leads)->where('external_source', $this->places->name())->pluck('external_id')->filter()->all(), true),
+            'phones' => array_fill_keys((clone $leads)->pluck('telefone_e164')->filter()->all(), true),
+        ];
     }
 
     /** [[a1, a2, a3], [b1]] → [a1, b1, a2, a3] */

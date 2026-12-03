@@ -13,6 +13,7 @@ use App\Models\OutreachAttempt;
 use App\Models\OutreachDraft;
 use App\Models\SequenceEnrollment;
 use App\Models\WhatsAppChannel;
+use App\Services\Agenda\MeetingService;
 use App\Services\Costs\UsageMeter;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Prospecting\ReferralService;
@@ -33,6 +34,7 @@ class InboundMessageService
         private readonly UsageMeter $meter,
         private readonly OutreachService $outreach,
         private readonly ReferralService $referrals,
+        private readonly MeetingService $meetings,
     ) {}
 
     /**
@@ -116,7 +118,7 @@ class InboundMessageService
         }
 
         if (!$optedOut && $empresa->bot_ativo && $this->isBotActiveNow($empresa)) {
-            AutoRespondJob::dispatch($conversation, (string) $message->message)->delay(now()->addSeconds(3));
+            AutoRespondJob::dispatch($conversation, (string) $message->message, $message->id)->delay(now()->addSeconds(3));
         }
     }
 
@@ -151,6 +153,8 @@ class InboundMessageService
 
         Lead::whereKey($leadIds)->update(['opted_out_at' => now()]);
         $conversation->update(['status' => 'blocked']);
+
+        Lead::whereKey($leadIds)->get()->each(fn (Lead $lead) => $this->meetings->cancelAll($lead));
 
         SequenceEnrollment::whereIn('lead_id', $leadIds)
             ->where('status', 'active')

@@ -4,6 +4,8 @@ namespace App\Jobs;
 
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Services\Agenda\AvailabilityService;
+use App\Services\Agenda\MeetingService;
 use App\Services\AIService;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Prospecting\ReplyPlaybook;
@@ -20,12 +22,16 @@ class AutoRespondJob implements ShouldQueue
 
     public int $tries = 1;
 
+    /** Bot replies to one conversation in 24h: past this, two bots may be talking to each other. */
+    public const DAILY_LIMIT = 15;
+
     public function __construct(
         private Conversation $conversation,
         private string $incomingText,
+        private ?int $messageId = null,
     ) {}
 
-    public function handle(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach): void
+    public function handle(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability): void
     {
         $empresa = $this->conversation->empresa;
 
@@ -34,21 +40,52 @@ class AutoRespondJob implements ShouldQueue
             return;
         }
 
+        // Messages sent in a burst get one answer, from the job of the last one.
+        if ($this->messageId !== null && $this->conversation->messages()->where('sender', 'lead')->where('id', '>', $this->messageId)->exists()) {
+            return;
+        }
+
+        $playbook = ReplyPlaybook::for($this->conversation);
+
+        $sentToday = $this->conversation->messages()
+            ->where('ai_generated', true)
+            ->where('created_at', '>', now()->subDay())
+            ->count();
+        if ($sentToday >= self::DAILY_LIMIT) {
+            if ($playbook) {
+                $outreach->askForHuman($this->conversation, $playbook['lead']);
+            }
+            return;
+        }
+
         // A prospect: the conversation skill leads, and may tell us a meeting was agreed.
-        if ($playbook = ReplyPlaybook::for($this->conversation)) {
+        if ($playbook) {
             $reply = $ai->conduzirProspeccao($this->conversation, $playbook);
+            $aiResponse = $reply['mensagem'] ?? '';
+            $lead = $playbook['lead'];
 
             // Recorded even if no text goes out: the contact already said yes.
-            if ($reply && $reply['reuniao_quando'] !== null) {
-                $outreach->bookMeeting($playbook['lead'], $reply['reuniao_quando']);
+            if ($reply && $reply['reuniao_inicio'] !== null && $playbook['agenda']) {
+                $locale = $empresa->locale ?: 'pt_BR';
+                $meeting = $meetings->book($lead, $reply['reuniao_inicio'], $this->conversation);
+                if (!$meeting) {
+                    // The time is gone or was never free: don't confirm what isn't booked.
+                    $aiResponse = __('messages.meeting_time_unavailable', [], $locale);
+                    $outreach->askForHuman($this->conversation, $lead);
+                } elseif ($aiResponse === '') {
+                    // Booked, but the AI's text broke a rule: the contact still gets the confirmation.
+                    $aiResponse = __('messages.meeting_confirmed', ['quando' => $availability->label($empresa, $meeting->starts_at)], $locale);
+                }
+            } elseif ($reply && $reply['reuniao_cancelada'] && $playbook['agenda']) {
+                $meetings->cancelAll($lead);
+            } elseif ($reply && $reply['reuniao_quando'] !== null && !$meetings->upcoming($lead)) {
+                $outreach->bookMeeting($lead, $reply['reuniao_quando']);
             }
-
-            $aiResponse = $reply['mensagem'] ?? '';
 
             // Asked for a person, or the contact is left unanswered (failed or rejected reply).
             $unanswered = $aiResponse === '' && ($reply['etapa'] ?? null) !== 'automatica';
             if ($unanswered || ($reply['etapa'] ?? null) === 'humano') {
-                $outreach->askForHuman($this->conversation, $playbook['lead']);
+                $outreach->askForHuman($this->conversation, $lead);
             }
         } else {
             $aiResponse = $ai->gerarMensagem($this->conversation, $this->incomingText);

@@ -12,6 +12,11 @@ Artisan::command('inspire', function () {
 // Channel link state (WuzAPI, in case a webhook was missed) and opt-out rate: pauses prospecting on numbers at risk.
 Schedule::command('whatsapp:check-channels')->hourly()->withoutOverlapping();
 
+// Autopilot: queues the day's first messages and searches for more leads (empresas that turned it on).
+Schedule::command('autopilot:run')->everyTenMinutes()->withoutOverlapping();
+
+Schedule::command('meetings:remind')->everyFifteenMinutes()->withoutOverlapping();
+
 // CNPJ open data: the Receita publishes around the 12th; on the 20th the month is out. Runs on the
 // "receita" queue (php artisan queue:work receita --queue=receita --timeout=14400).
 Schedule::job(new ImportReceitaJob)->monthlyOn(20, '03:00')->withoutOverlapping();

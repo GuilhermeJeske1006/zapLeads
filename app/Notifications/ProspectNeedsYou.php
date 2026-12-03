@@ -3,6 +3,9 @@
 namespace App\Notifications;
 
 use App\Models\Lead;
+use App\Models\Meeting;
+use App\Services\Agenda\AvailabilityService;
+use App\Services\Agenda\IcsCalendar;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -21,9 +24,15 @@ class ProspectNeedsYou extends Notification implements ShouldQueue
 
     public const HUMAN = 'human';
 
+    /** A time is booked on the agenda (MeetingService), nothing left to confirm. */
+    public const SCHEDULED = 'scheduled';
+
+    public const CANCELLED = 'cancelled';
+
     public function __construct(
         public readonly Lead $lead,
         public readonly string $motivo,
+        public readonly ?int $meetingId = null,
     ) {}
 
     /** @return list<string> */
@@ -34,10 +43,14 @@ class ProspectNeedsYou extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
-        $dados = ['nome' => self::plain($this->lead->nome), 'quando' => self::plain((string) $this->lead->reuniao_quando)];
-        $meeting = $this->motivo === self::MEETING;
+        $booked = $this->meetingId ? Meeting::with('lead', 'empresa')->find($this->meetingId) : null;
+        $quando = $booked
+            ? app(AvailabilityService::class)->label($booked->empresa, $booked->starts_at)
+            : (string) $this->lead->reuniao_quando;
+        $dados = ['nome' => self::plain($this->lead->nome), 'quando' => self::plain($quando)];
+        $meeting = $this->motivo !== self::HUMAN;
 
-        return (new MailMessage)
+        $mail = (new MailMessage)
             ->subject(__("messages.prospect_{$this->motivo}_mail_subject", $dados))
             ->greeting(__('messages.mail_greeting', ['nome' => $notifiable->name]))
             ->line(__("messages.prospect_{$this->motivo}_mail_line", $dados))
@@ -47,6 +60,12 @@ class ProspectNeedsYou extends Notification implements ShouldQueue
                 $meeting ? route('leads.index', ['busca' => $this->lead->nome]) : route('chat.index'),
             )
             ->salutation(__('messages.mail_salutation', ['app' => config('app.name')]));
+
+        if ($booked && $this->motivo === self::SCHEDULED) {
+            $mail->attachData(app(IcsCalendar::class)->render([$booked]), 'reuniao.ics', ['mime' => 'text/calendar']);
+        }
+
+        return $mail;
     }
 
     /**

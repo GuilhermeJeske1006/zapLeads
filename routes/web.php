@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\AgendaFeedController;
+use App\Http\Controllers\AutopilotController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\LangController;
@@ -20,6 +22,12 @@ use Illuminate\Support\Facades\Route;
 
 // Language switcher
 Route::get('/lang/{locale}', [LangController::class, 'switch'])->name('lang.switch');
+
+// Calendar subscription (no auth: calendar apps can't log in; the token in the URL is the credential)
+Route::get('/agenda/{token}.ics', AgendaFeedController::class)
+    ->where('token', '[A-Za-z0-9]{40}')
+    ->middleware('throttle:60,1')
+    ->name('agenda.feed');
 
 // Public catalog
 Route::get('/loja/{slug}', [PublicCatalogoController::class, 'show'])->name('catalogo.show');
@@ -80,6 +88,7 @@ Route::middleware(['auth', 'set.locale', 'onboarding'])->group(function () {
     Route::get('/chat', fn () => view('chat.index'))->name('chat.index');
     Route::get('/leads', [LeadController::class, 'index'])->name('leads.index');
     Route::get('/prospeccao', [ProspectingController::class, 'index'])->name('prospeccao.index');
+    Route::get('/piloto', [AutopilotController::class, 'index'])->name('piloto.index');
 });
 
 // Admin (master admin only)
