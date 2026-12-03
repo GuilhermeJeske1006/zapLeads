@@ -865,6 +865,7 @@ return [
     'weekday_5' => 'Sex',
     'weekday_6' => 'Sáb',
     'weekday_7' => 'Dom',
+    'prospect_scheduled_mail_moved' => 'Esta reunião foi remarcada: antes era :quando. Se você adicionou o convite antigo ao calendário, apague-o.',
     'meeting_ics_summary' => 'Reunião com :nome',
     'meeting_ics_phone' => 'WhatsApp: :telefone',
     'meeting_confirmed' => 'Combinado: :quando. Até lá!',

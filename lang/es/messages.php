@@ -863,6 +863,7 @@ return [
     'weekday_5' => 'Vie',
     'weekday_6' => 'Sáb',
     'weekday_7' => 'Dom',
+    'prospect_scheduled_mail_moved' => 'Esta reunión fue reprogramada: antes era :quando. Si agregaste la invitación anterior a tu calendario, elimínala.',
     'meeting_ics_summary' => 'Reunión con :nome',
     'meeting_ics_phone' => 'WhatsApp: :telefone',
     'meeting_confirmed' => 'Listo: :quando. ¡Hasta entonces!',

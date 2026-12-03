@@ -78,8 +78,15 @@ class AutoRespondJob implements ShouldQueue
                 }
             } elseif ($reply && $reply['reuniao_cancelada'] && $playbook['agenda']) {
                 $meetings->cancelAll($lead);
-            } elseif ($reply && $reply['reuniao_quando'] !== null && !$meetings->upcoming($lead)) {
-                $outreach->bookMeeting($lead, $reply['reuniao_quando']);
+            } elseif ($reply && ($reply['etapa'] ?? null) === 'agendada' && !$meetings->upcoming($lead)) {
+                if ($reply['reuniao_quando'] !== null) {
+                    $outreach->bookMeeting($lead, $reply['reuniao_quando']);
+                }
+                // With the agenda on, "agreed" without a bookable time must not read as confirmed.
+                if ($playbook['agenda']) {
+                    $aiResponse = __('messages.meeting_time_unavailable', [], $empresa->locale ?: 'pt_BR');
+                    $outreach->askForHuman($this->conversation, $lead);
+                }
             }
 
             // Asked for a person, or the contact is left unanswered (failed or rejected reply).

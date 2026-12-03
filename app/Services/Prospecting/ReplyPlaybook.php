@@ -86,7 +86,8 @@ final class ReplyPlaybook
 
         return [
             'system'  => $system,
-            'sources' => "{$empresa}\n{$leadData}\n{$entrada}\n{$first->texto_final}",
+            // The meeting's length is ours to quote too.
+            'sources' => "{$empresa}\n{$leadData}\n{$entrada}\n{$first->texto_final}" . ($offersAgenda ? "\n{$conversation->empresa->agenda_duracao} minutos" : ''),
             'lead'    => $lead,
             'agenda'  => $offersAgenda,
             'slots'   => $slots,

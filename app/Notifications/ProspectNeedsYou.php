@@ -33,6 +33,8 @@ class ProspectNeedsYou extends Notification implements ShouldQueue
         public readonly Lead $lead,
         public readonly string $motivo,
         public readonly ?int $meetingId = null,
+        /** The time the meeting had before it was moved. */
+        public readonly ?string $antes = null,
     ) {}
 
     /** @return list<string> */
@@ -60,6 +62,11 @@ class ProspectNeedsYou extends Notification implements ShouldQueue
                 $meeting ? route('leads.index', ['busca' => $this->lead->nome]) : route('chat.index'),
             )
             ->salutation(__('messages.mail_salutation', ['app' => config('app.name')]));
+
+        // The old invite has no cancellation of its own: the owner removes it by hand.
+        if ($this->antes !== null) {
+            $mail->line(__('messages.prospect_scheduled_mail_moved', ['quando' => self::plain($this->antes)]));
+        }
 
         if ($booked && $this->motivo === self::SCHEDULED) {
             $mail->attachData(app(IcsCalendar::class)->render([$booked]), 'reuniao.ics', ['mime' => 'text/calendar']);

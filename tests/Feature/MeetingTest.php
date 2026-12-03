@@ -200,6 +200,38 @@ class MeetingTest extends TestCase
         $this->assertSame([], $playbook['slots']);
     }
 
+    public function test_agreed_without_a_bookable_time_is_not_confirmed_to_the_contact(): void
+    {
+        $lead = $this->prospect();
+        $conversation = $this->conversation($lead);
+        $this->aiReplies('Combinado, quinta às 15h!', null, etapa: 'agendada');
+
+        $this->respond($conversation, 'quinta às 15h');
+
+        $this->assertSame(0, Meeting::count());
+        $this->assertSame(__('messages.meeting_time_unavailable', [], 'pt_BR'), $conversation->messages()->where('sender', 'user')->value('message'));
+        Notification::assertSentTo($this->empresa->user, ProspectNeedsYou::class);
+    }
+
+    public function test_the_meeting_length_may_be_quoted(): void
+    {
+        $this->empresa->update(['agenda_duracao' => 45]);
+        $playbook = ReplyPlaybook::for($this->conversation($this->prospect())->fresh());
+
+        $this->assertStringContainsString('45 minutos', $playbook['sources']);
+    }
+
+    public function test_moving_a_meeting_tells_the_owner_the_old_time(): void
+    {
+        $lead = $this->prospect();
+        $this->meetings()->book($lead, '2026-12-03 15:00');
+        $this->meetings()->book($lead->fresh(), '2026-12-04 10:00');
+        app()->setLocale('pt_BR');
+
+        Notification::assertSentTo($this->empresa->user, ProspectNeedsYou::class, fn (ProspectNeedsYou $n) => $n->antes === 'quinta, 03/12 às 15:00'
+            && str_contains(implode(' ', $n->toMail($this->empresa->user)->outroLines), '03/12 às 15:00'));
+    }
+
     public function test_the_bot_cancels_when_the_contact_calls_it_off(): void
     {
         $lead = $this->prospect();
@@ -334,13 +366,13 @@ class MeetingTest extends TestCase
         app()->call([new AutoRespondJob($conversation->fresh(), $text, $message->id), 'handle']);
     }
 
-    private function aiReplies(string $mensagem, ?string $inicio, bool $cancelled = false): void
+    private function aiReplies(string $mensagem, ?string $inicio, bool $cancelled = false, ?string $etapa = null): void
     {
         $ai = Mockery::mock(AIService::class);
         $ai->shouldReceive('conduzirProspeccao')->once()->andReturn([
             'mensagem'          => $mensagem,
-            'etapa'             => $inicio ? 'agendada' : 'diagnostico',
-            'reuniao_quando'    => $inicio ? 'quinta às 15h' : null,
+            'etapa'             => $etapa ?? ($inicio ? 'agendada' : 'diagnostico'),
+            'reuniao_quando'    => $inicio || $etapa === 'agendada' ? 'quinta às 15h' : null,
             'reuniao_inicio'    => $inicio,
             'reuniao_cancelada' => $cancelled,
         ]);

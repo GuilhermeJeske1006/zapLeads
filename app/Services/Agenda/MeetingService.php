@@ -78,7 +78,8 @@ class MeetingService
             'reuniao_combinada_em' => now(),
         ]);
         $this->funnel->move($lead, 'reuniao');
-        $this->tellOwner($lead, ProspectNeedsYou::SCHEDULED, $meeting);
+        $antes = $current ? $this->availability->label($empresa, $current->starts_at) : null;
+        $this->tellOwner($lead, ProspectNeedsYou::SCHEDULED, $meeting, $antes);
 
         return $meeting;
     }
@@ -129,10 +130,10 @@ class MeetingService
         }
     }
 
-    private function tellOwner(Lead $lead, string $motivo, Meeting $meeting): void
+    private function tellOwner(Lead $lead, string $motivo, Meeting $meeting, ?string $antes = null): void
     {
         $this->cadence->stop($lead, 'stopped');
         $empresa = $lead->empresa;
-        $empresa?->user?->notify((new ProspectNeedsYou($lead, $motivo, $meeting->id))->locale($empresa->locale ?: 'pt_BR'));
+        $empresa?->user?->notify((new ProspectNeedsYou($lead, $motivo, $meeting->id, $antes))->locale($empresa->locale ?: 'pt_BR'));
     }
 }

@@ -26,8 +26,11 @@ class LeadMessenger
     public const INVALID_PHONE = 'invalid_phone';
     public const NO_CHANNEL = 'no_channel';
 
-    /** @return string one of the outcome constants; only SENT and TEMPLATE queued a message */
-    /** $conversation: the one to write in, when it may be with another number of the lead's (a referral). */
+    /**
+     * $conversation: the one to write in, when it may be with another number of the lead's (a referral).
+     *
+     * @return string one of the outcome constants; only SENT and TEMPLATE queued a message
+     */
     public function send(Lead $lead, string $text, ?string $imageUrl = null, ?Conversation $conversation = null): string
     {
         if ($lead->isOptedOut()) {
