@@ -73,7 +73,7 @@ class ReferralService
             ->where(fn ($q) => $q->whereNull('status')->orWhere('status', '!=', 'descartado'))
             ->where(fn ($q) => $q->where('telefone_e164', $e164)
                 ->orWhereHas('contacts', fn ($c) => $c->where('valor_e164', $e164))
-                ->when($conversation->lead_id, fn ($q) => $q->orWhereKey($conversation->lead_id)))
+                ->when($conversation->lead_id, fn ($q) => $q->orWhere('id', $conversation->lead_id)))
             ->get();
     }
 

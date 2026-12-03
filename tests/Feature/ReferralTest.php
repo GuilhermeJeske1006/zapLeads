@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Events\NewMessageReceived;
 use App\Jobs\AutoRespondJob;
 use App\Jobs\GenerateOutreachDraftJob;
+use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\LeadContact;
@@ -95,6 +96,16 @@ class ReferralTest extends TestCase
         Queue::assertPushed(GenerateOutreachDraftJob::class, fn ($job) => $job->draftId === $draft->id);
         $this->assertSame([['google_places', 'empresa', 25]], LeadContactOutcome::get()->map(fn ($o) => [$o->origem, $o->resultado, $o->confianca])->all());
         $this->assertSame('respondeu', $lead->status);
+    }
+
+    /** The conversation our own send opened carries the lead's id. */
+    public function test_the_referral_is_read_in_a_conversation_already_tied_to_the_lead(): void
+    {
+        Conversation::create(['empresa_id' => $this->empresa->id, 'lead_id' => $this->lead->id, 'telefone' => self::COMPANY, 'status' => 'active', 'whatsapp_channel_id' => $this->channel->id]);
+
+        $this->receive(self::COMPANY, 'Fala com a Carla: 47 99691-8841', 'Studio Bella');
+
+        $this->assertSame(self::OWNER, $this->lead->fresh()->telefone_e164);
     }
 
     public function test_a_contact_card_and_a_number_without_area_code_are_read_too(): void
