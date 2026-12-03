@@ -181,6 +181,21 @@ class AutopilotTest extends TestCase
         $this->assertEquals(10, ProspectingSearch::latest('id')->first()->radius_km);
     }
 
+    public function test_the_capped_radius_runs_out_instead_of_repeating(): void
+    {
+        $this->empresa->update(['raio_atendimento' => 60, 'tipo_cliente_alvo' => 'barbearias']);
+
+        $this->run_();
+        $search = ProspectingSearch::sole();
+        $this->assertEquals(50, $search->radius_km);
+        $search->update(['status' => 'done', 'stage' => 'done', 'results_count' => 0]);
+
+        $this->run_();
+
+        $this->assertSame(1, ProspectingSearch::count());
+        $this->assertSame(1, AutopilotEvent::where('tipo', 'exhausted')->count());
+    }
+
     public function test_no_search_with_enough_leads_waiting(): void
     {
         $this->empresa->update(['prospeccao_envio_automatico' => true]);

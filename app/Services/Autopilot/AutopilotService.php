@@ -251,7 +251,7 @@ class AutopilotService
     private function nextTarget(Empresa $empresa, Collection $own): ?array
     {
         $base = (float) ($empresa->raio_atendimento ?: 5);
-        $radii = array_values(array_unique(array_map(fn (float $r) => min(self::MAX_RADIUS_KM, $r), [$base, $base * 2, $base * 4])));
+        $radii = array_values(array_unique(array_map(fn (float $r) => (float) min(self::MAX_RADIUS_KM, $r), [$base, $base * 2, $base * 4])));
 
         foreach ($radii as $radius) {
             $open = [];

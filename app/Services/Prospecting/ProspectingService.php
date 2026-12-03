@@ -107,7 +107,7 @@ class ProspectingService
         $search->advance('searching', ['keywords' => count($keywords)]);
 
         try {
-            $collected = $this->collectPlaces($keywords, $coords, $radiusKm, $maxResults, $this->knownPlaces($search));
+            $collected = $this->collectPlaces($keywords, $coords, $radiusKm, $maxResults, $this->knownPlaces($search), $empresa->country ?? 'BR');
 
             Log::debug('ProspectingService collected places', ['count' => count($collected), 'empresa_id' => $empresa->id]);
 
@@ -172,7 +172,7 @@ class ProspectingService
      * Up to $maxResults places inside the radius, taken in turns from each keyword's results so the
      * first keywords don't crowd out the others. Keywords with more results are paged in later rounds.
      */
-    private function collectPlaces(array $keywords, array $center, float $radiusKm, int $maxResults, ?array $known = null): array
+    private function collectPlaces(array $keywords, array $center, float $radiusKm, int $maxResults, ?array $known = null, string $country = 'BR'): array
     {
         $radiusMeters = self::meters($radiusKm);
         $pageTokens = array_fill_keys($keywords, null);
@@ -206,7 +206,7 @@ class ProspectingService
                 }
 
                 // The same number listed twice is one conversation.
-                $phone = Phone::canonical($place['phone'] ?? null);
+                $phone = Phone::canonical($place['phone'] ?? null, $country);
                 if ($phone !== null && isset($phones[$phone])) {
                     continue;
                 }
