@@ -18,7 +18,7 @@ Multi-tenant (one `Empresa` per user). Onboarding wizard before app access.
 php artisan serve       # http://localhost:8000
 npm run dev             # Vite HMR
 php artisan queue:work --queue=default,enrichment  # jobs; "enrichment" runs lead enrichment
-php artisan schedule:work  # hourly whatsapp:check-channels (channel quality, auto-pause); monthly Receita import
+php artisan schedule:work  # autopilot:run (10 min), meetings:remind (15 min), hourly whatsapp:check-channels, monthly Receita/places imports
 php artisan queue:work receita --queue=receita --timeout=14400  # the monthly Receita import (hours long)
 ```
 
@@ -73,6 +73,8 @@ Pusher: set `BROADCAST_CONNECTION=pusher` + `PUSHER_*` vars for real-time chat.
 |--------|------|---------|
 | GET | `/prospeccao` | Prospecting wizard: perfil → resultados → revisar → acompanhar (`?passo=`, `?busca=`) |
 | GET | `/leads` | Lead base with filters (opens the dossier panel) |
+| GET | `/piloto` | Autopilot on/off, daily limits, agenda, meetings, activity log |
+| GET | `/agenda/{token}.ics` | Calendar subscription feed (no auth; the 40-char token is the credential) |
 | GET | `/loja/{slug}` | Public catalog — captures lead + geo |
 | POST | `/loja/{slug}/lead` | Lead capture endpoint |
 | POST | `/webhook/twilio` | Twilio inbound (no CSRF, no auth; Twilio signature required) |
@@ -153,6 +155,12 @@ app/
     EnsureMasterAdmin.php
     SetLocale.php
 ```
+
+## Autopilot and agenda
+
+- `AutopilotService` (`autopilot:run` → `RunAutopilotJob`, unique per empresa) is a workflow in code, not an LLM agent: each round queues the day's first messages for qualified leads never drafted (`OutreachService::request()`) and, with less than a day's stock, starts a search (customer types in turn, radius ×1/×2/×4, `filtros.apenas_novos` skips known places and numbers). It stops on blockers (`blockers()`), the daily US$ cap (`api_usages`), Sunday, or a full review queue. It never bypasses `OutreachService`: sending without review is still only `prospeccao_envio_automatico`. Replies to prospects are not capped by the budget. Off by default.
+- Meetings: only `MeetingService` writes `meetings` (`slot_key` unique per empresa prevents double booking). With `empresas.agenda_ativa`, `ReplyPlaybook` lists free times (`AvailabilityService`) and the AI returns `reuniao_inicio`; the code books it and never lets a reply confirm a time it couldn't book. Free dates/times are stripped before the invented-number check. Opt-out and `descartado` cancel. `meetings:remind` sends one reminder in the 24h before. Without the agenda, the free-text `leads.reuniao_quando` flow stands.
+- `AutoRespondJob` answers a burst of messages once and hands over after 15 bot replies in 24h.
 
 ## Multi-language
 
