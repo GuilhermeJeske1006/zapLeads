@@ -15,7 +15,8 @@ class RunAutopilotJob implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable;
 
-    public int $tries = 1;
+    public int $tries = 3;
+    public array $backoff = [60, 300];
     public int $timeout = 60;
     public int $uniqueFor = 300;
 

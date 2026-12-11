@@ -16,12 +16,45 @@ class Conversation extends Model
     protected $fillable = [
         'empresa_id', 'whatsapp_channel_id', 'lead_id', 'telefone', 'telefone_e164', 'nome_contato',
         'last_message', 'last_message_at', 'last_inbound_at', 'unread_count', 'status', 'perfil_nome',
+        'automation_mode', 'human_requested_at',
     ];
 
     protected $casts = [
         'last_message_at' => 'datetime',
         'last_inbound_at' => 'datetime',
+        'human_requested_at' => 'datetime',
     ];
+
+    protected $attributes = ['automation_mode' => 'bot'];
+
+    /** $handingOver: the reply that asked for a person still goes out; a person who took over wins. */
+    public function botMayReply(bool $handingOver = false): bool
+    {
+        $modes = $handingOver ? ['bot', 'awaiting_human'] : ['bot'];
+
+        return in_array($this->automation_mode, $modes, true) && $this->status !== 'blocked'
+            && $this->empresa?->operacao_pausada_at === null;
+    }
+
+    public function requestHuman(): void
+    {
+        // Checked in the database: this model may be older than a person's takeover.
+        static::whereKey($this->getKey())->where('automation_mode', 'bot')
+            ->update(['automation_mode' => 'awaiting_human', 'human_requested_at' => now()]);
+        $this->refresh();
+    }
+
+    public function takeOver(): void
+    {
+        $this->update(['automation_mode' => 'human']);
+    }
+
+    public function returnToBot(): void
+    {
+        if ($this->status !== 'blocked') {
+            $this->update(['automation_mode' => 'bot', 'human_requested_at' => null]);
+        }
+    }
 
     protected static function booted(): void
     {

@@ -143,6 +143,8 @@ TASK;
     private const PROSPECT_REPLY_SCHEMA = [
         'type' => 'object',
         'properties' => [
+            // First on purpose: the contact is read before the answer is written.
+            'leitura'        => ['type' => 'string', 'description' => 'Uma frase sobre o CONTATO: como escreve (tamanho, formalidade, emoji), como está e o que quer agora.'],
             'etapa'          => ['type' => 'string', 'enum' => ConversationSkill::STAGES],
             'mensagem'       => ['type' => 'string'],
             'reuniao_quando' => [
@@ -158,7 +160,7 @@ TASK;
                 'description' => 'true só quando o CONTATO desmarcou a reunião já marcada e não escolheu outro horário.',
             ],
         ],
-        'required' => ['etapa', 'mensagem', 'reuniao_quando', 'reuniao_inicio', 'reuniao_cancelada'],
+        'required' => ['leitura', 'etapa', 'mensagem', 'reuniao_quando', 'reuniao_inicio', 'reuniao_cancelada'],
         'additionalProperties' => false,
     ];
 
@@ -213,7 +215,7 @@ TASK;
      * sent (another company's auto-reply, or a text that broke the rules twice). Null on failure.
      *
      * @param  array{system: string, sources: string, slots?: list<\DateTimeInterface>, booked?: ?\DateTimeInterface}  $playbook  ReplyPlaybook::for()
-     * @return array{mensagem: string, etapa: string, reuniao_quando: ?string, reuniao_inicio: ?string, reuniao_cancelada: bool}|null
+     * @return array{leitura: string, mensagem: string, etapa: string, reuniao_quando: ?string, reuniao_inicio: ?string, reuniao_cancelada: bool}|null
      */
     public function conduzirProspeccao(Conversation $conversation, array $playbook, string $contexto = ''): ?array
     {
@@ -265,6 +267,7 @@ TASK;
         }
 
         return [
+            'leitura'        => trim((string) ($reply['leitura'] ?? '')),
             'mensagem'       => $broken || $reply['etapa'] === 'automatica' ? '' : trim((string) $reply['mensagem']),
             'etapa'          => $reply['etapa'],
             'reuniao_quando' => $reply['etapa'] === 'agendada' ? self::optionalText($reply['reuniao_quando'] ?? null) : null,
@@ -639,6 +642,18 @@ PROMPT;
      */
     protected function send(string $tier, string|array $system, string $prompt, int $maxTokens, ?string $effort = null, ?array $schema = null, array $tools = []): ?array
     {
+        $inputBytes = strlen(json_encode([$system, $prompt, $schema, $tools], JSON_THROW_ON_ERROR)) + 4096;
+        $bound = UsageMeter::claudeUpperBound((string) config("services.anthropic.models.{$tier}"), $inputBytes, $maxTokens, $tools ? 5 : 0);
+        try {
+            return app(UsageMeter::class)->paid($bound,
+                fn () => $this->sendBudgeted($tier, $system, $prompt, $maxTokens, $effort, $schema, $tools));
+        } catch (\App\Services\Costs\BudgetExceeded) {
+            return null;
+        }
+    }
+
+    private function sendBudgeted(string $tier, string|array $system, string $prompt, int $maxTokens, ?string $effort, ?array $schema, array $tools): ?array
+    {
         $model = (string) config("services.anthropic.models.{$tier}");
         $outputConfig = array_filter([
             'effort' => $effort,
@@ -653,7 +668,7 @@ PROMPT;
                 'messages'     => [['role' => 'user', 'content' => $prompt]],
                 'outputConfig' => $outputConfig ?: null,
                 'tools'        => $tools ?: null,
-                ...$this->fallbacks($model),
+                ...(app(UsageMeter::class)->isBudgeted() ? [] : $this->fallbacks($model)),
             ]);
         } catch (\Throwable $e) {
             Log::error('AIService request failed', ['model' => $model, 'error' => $e->getMessage()]);

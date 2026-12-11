@@ -21,6 +21,9 @@ use App\Livewire\Onboarding\PlanoStep;
 use Illuminate\Support\Facades\Route;
 
 // Language switcher
+Route::get('/operations/health', \App\Http\Controllers\OperationHealthController::class)
+    ->middleware('throttle:60,1')->name('operations.health');
+
 Route::get('/lang/{locale}', [LangController::class, 'switch'])->name('lang.switch');
 
 // Calendar subscription (no auth: calendar apps can't log in; the token in the URL is the credential)

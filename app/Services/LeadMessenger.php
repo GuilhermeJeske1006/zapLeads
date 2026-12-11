@@ -25,6 +25,7 @@ class LeadMessenger
     public const OPTED_OUT = 'opted_out';
     public const INVALID_PHONE = 'invalid_phone';
     public const NO_CHANNEL = 'no_channel';
+    public const PAUSED = 'operation_paused';
 
     /**
      * $conversation: the one to write in, when it may be with another number of the lead's (a referral).
@@ -33,6 +34,9 @@ class LeadMessenger
      */
     public function send(Lead $lead, string $text, ?string $imageUrl = null, ?Conversation $conversation = null): string
     {
+        if ($lead->empresa()->value('operacao_pausada_at')) {
+            return self::PAUSED;
+        }
         if ($lead->isOptedOut()) {
             return self::OPTED_OUT;
         }

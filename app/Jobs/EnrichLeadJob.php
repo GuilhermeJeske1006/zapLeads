@@ -37,6 +37,9 @@ class EnrichLeadJob implements ShouldQueue
         }
 
         if ($lead = Lead::find($this->leadId)) {
+            if ($lead->empresa?->operacao_pausada_at) {
+                return;
+            }
             $enrichment->enrich($lead, $this->searchId, $this->companyOnly);
         }
     }

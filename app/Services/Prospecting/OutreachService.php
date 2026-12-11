@@ -44,6 +44,9 @@ class OutreachService
     /** @throws OutreachException when the lead can't receive WhatsApp messages */
     public function assertReachable(Lead $lead): void
     {
+        if ($lead->empresa()->value('operacao_pausada_at')) {
+            throw new OutreachException('operation_paused');
+        }
         if (trim((string) $lead->telefone) === '') {
             throw new OutreachException('no_phone');
         }
@@ -144,6 +147,9 @@ class OutreachService
      */
     public function prepare(OutreachDraft $draft): void
     {
+        if ($draft->empresa()->value('operacao_pausada_at')) {
+            return;
+        }
         $written = $this->meter->within(
             ['empresa_id' => $draft->empresa_id, 'lead_id' => $draft->lead_id, 'origem' => 'abordagem'],
             fn () => match (true) {
@@ -158,6 +164,10 @@ class OutreachService
             return;
         }
 
+        $draft->refresh();
+        if ($draft->status !== 'generating' || $draft->empresa()->value('operacao_pausada_at')) {
+            return;
+        }
         $draft->update($written + ['status' => 'draft', 'erro' => null]);
 
         if ($draft->empresa->prospeccao_envio_automatico) {
@@ -224,7 +234,18 @@ class OutreachService
      */
     public function send(OutreachDraft $draft): Message
     {
+        return Cache::lock("outreach:send:{$draft->id}", 180)->block(5, function () use ($draft) {
+            return $this->sendLocked($draft->fresh());
+        });
+    }
+
+    private function sendLocked(OutreachDraft $draft): Message
+    {
         $this->assertStatus($draft, 'approved');
+
+        if (Message::where('outreach_draft_id', $draft->id)->exists()) {
+            throw new OutreachException('delivery_unknown');
+        }
 
         $lead = $draft->lead;
         $this->assertReachableByApi($lead);
@@ -253,6 +274,7 @@ class OutreachService
         ])->save();
 
         $message = Message::create([
+            'outreach_draft_id' => $draft->id,
             'conversation_id'   => $conversation->id,
             'sender'            => 'user',
             'message'           => $text,
@@ -415,6 +437,7 @@ class OutreachService
     /** The bot can't carry this conversation on: the owner is e-mailed, once in a while. */
     public function askForHuman(Conversation $conversation, Lead $lead): void
     {
+        $conversation->requestHuman();
         if (Cache::add("prospect_needs_human:{$conversation->id}", true, now()->addHours(self::HUMAN_ALERT_HOURS))) {
             $this->tellOwner($lead, ProspectNeedsYou::HUMAN);
         }

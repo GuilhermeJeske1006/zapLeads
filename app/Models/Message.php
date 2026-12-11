@@ -14,6 +14,7 @@ class Message extends Model
         'conversation_id', 'sender', 'message', 'type',
         'media_url', 'status', 'provider_message_id', 'ai_generated',
         'error_code', 'content_sid', 'content_variables',
+        'outreach_draft_id',
     ];
 
     protected $casts = [

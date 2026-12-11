@@ -135,6 +135,22 @@ class AIServiceTest extends TestCase
         $this->assertStringNotContainsString('Este número é da empresa', $this->sentBody(1)['system']);
     }
 
+    public function test_the_reply_is_told_where_the_number_came_from(): void
+    {
+        $this->fakeClaude([$this->prospectReply('Oi!'), $this->prospectReply('Oi!')]);
+        [$conversation, $lead] = $this->prospect();
+        $ai = app(AIService::class);
+
+        $lead->update(['source' => 'internet']);
+        $ai->gerarMensagem($conversation->fresh());
+        $lead->update(['source' => 'manual']);
+        $ai->gerarMensagem($conversation->fresh());
+
+        $this->assertStringContainsString('ORIGEM_DO_NUMERO: informações públicas', $this->sentBody(0)['system']);
+        $this->assertStringContainsString('ORIGEM_DO_NUMERO: os dados não dizem', $this->sentBody(1)['system']);
+        $this->assertSame('leitura', $this->sentBody()['output_config']['format']['schema']['required'][0]);
+    }
+
     public function test_message_to_a_referred_contact_uses_quality_tier_and_the_lead_data(): void
     {
         $this->fakeClaude([$this->answer(['mensagem' => 'Oi! A equipe do Studio Bella me passou seu contato. Posso te mostrar uma ideia para a agenda?'])]);
@@ -158,7 +174,7 @@ class AIServiceTest extends TestCase
 
         $reply = $ai->conduzirProspeccao($conversation, ReplyPlaybook::for($conversation));
 
-        $this->assertSame(['mensagem' => '', 'etapa' => 'agendada', 'reuniao_quando' => 'quinta à tarde', 'reuniao_inicio' => null, 'reuniao_cancelada' => false], $reply);
+        $this->assertSame(['leitura' => '', 'mensagem' => '', 'etapa' => 'agendada', 'reuniao_quando' => 'quinta à tarde', 'reuniao_inicio' => null, 'reuniao_cancelada' => false], $reply);
         $this->assertCount(2, $this->sent);
         $this->assertStringContainsString('tem link', $this->sentBody(1)['messages'][0]['content']);
     }

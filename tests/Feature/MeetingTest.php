@@ -334,6 +334,35 @@ class MeetingTest extends TestCase
         }
     }
 
+    public function test_the_message_that_hands_over_is_sent_and_then_the_bot_goes_quiet(): void
+    {
+        $conversation = $this->conversation($this->prospect());
+        $this->aiReplies('Sou o atendimento automático. Alguém da empresa assume.', null, etapa: 'humano');
+
+        $this->respond($conversation, 'vc é um robô?');
+        $this->respond($conversation, 'alô?'); // the mock allows one AI call only
+
+        $this->assertSame(['Sou o atendimento automático. Alguém da empresa assume.'], $conversation->messages()->where('sender', 'user')->pluck('message')->all());
+        $this->assertSame('awaiting_human', $conversation->fresh()->automation_mode);
+    }
+
+    public function test_nothing_is_sent_when_a_person_takes_over_while_the_ai_is_writing(): void
+    {
+        $conversation = $this->conversation($this->prospect());
+        $ai = Mockery::mock(AIService::class);
+        $ai->shouldReceive('conduzirProspeccao')->once()->andReturnUsing(function () use ($conversation) {
+            $conversation->fresh()->takeOver();
+
+            return ['mensagem' => 'Alguém da empresa te responde.', 'etapa' => 'humano', 'reuniao_quando' => null, 'reuniao_inicio' => null, 'reuniao_cancelada' => false];
+        });
+        $this->app->instance(AIService::class, $ai);
+
+        $this->respond($conversation, 'quero falar com uma pessoa');
+
+        $this->assertSame(0, $conversation->messages()->where('sender', 'user')->count());
+        $this->assertSame('human', $conversation->fresh()->automation_mode);
+    }
+
     private function prospect(array $attributes = []): Lead
     {
         $lead = $this->lead($this->empresa, $attributes);

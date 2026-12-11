@@ -92,6 +92,9 @@ class FollowUpCadence
         }
 
         $lead = $enrollment->lead;
+        if ($lead->empresa?->operacao_pausada_at) {
+            return null;
+        }
         if ($lead->isOptedOut()) {
             $enrollment->update(['status' => 'opted_out']);
             return null;

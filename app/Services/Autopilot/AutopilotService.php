@@ -5,11 +5,13 @@ namespace App\Services\Autopilot;
 use App\Jobs\FindInternetLeadsJob;
 use App\Models\ApiUsage;
 use App\Models\AutopilotEvent;
+use App\Models\AutopilotRun;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Models\ProspectingSearch;
 use App\Services\Places\PlacesDatabase;
+use App\Services\Agenda\AvailabilityService;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
 use Carbon\CarbonImmutable;
@@ -67,27 +69,50 @@ class AutopilotService
     {
         Cache::lock("autopilot:{$empresa->id}", 120)->get(function () use ($empresa) {
             $empresa->refresh();
-            if (!$empresa->piloto_ativo) {
+            if (!$empresa->piloto_ativo || $empresa->operacao_pausada_at) {
                 return;
             }
             $empresa->update(['piloto_ultima_execucao_at' => now()]);
+
+            $run = AutopilotRun::create(['empresa_id' => $empresa->id, 'started_at' => now()]);
+            try {
+                $result = $this->round($empresa);
+                $run->update($result + ['finished_at' => now()]);
+                if ($result['status'] !== 'blocked') {
+                    $empresa->update(['piloto_ultimo_sucesso_at' => now()]);
+                }
+            } catch (\Throwable $e) {
+                $run->update(['status' => 'failed', 'error_class' => $e::class, 'finished_at' => now()]);
+                throw $e;
+            }
+        });
+    }
+
+    private function round(Empresa $empresa): array
+    {
 
             if ($blockers = $this->blockers($empresa)) {
                 foreach ($blockers as $blocker) {
                     AutopilotEvent::recordOnce($empresa, 'blocked', ['motivo' => $blocker]);
                 }
-                return;
+                return ['status' => 'blocked', 'details' => ['blockers' => $blockers]];
             }
 
             // Only new searches and first messages stop here: who already replied keeps being answered.
             if ($this->spentToday($empresa) >= $empresa->piloto_gasto_dia_usd) {
                 AutopilotEvent::recordOnce($empresa, 'budget', ['teto' => number_format($empresa->piloto_gasto_dia_usd, 2)]);
-                return;
+                return ['status' => 'budget'];
+            }
+
+            if ($empresa->agenda_ativa && app(AvailabilityService::class)->freeSlots($empresa) === []) {
+                AutopilotEvent::recordOnce($empresa, 'agenda_full');
+                return ['status' => 'capacity'];
             }
 
             $this->approach($empresa);
             $this->replenish($empresa);
-        });
+
+            return ['status' => 'completed'];
     }
 
     /** US$ of paid calls attributed to the empresa since midnight in its timezone. */
@@ -121,6 +146,7 @@ class AutopilotService
             ->whereIn('source', ['internet', 'manual'])
             ->where(fn ($q) => $q->where('status', 'novo')->orWhereNull('status'))
             ->whereNull('opted_out_at')
+            ->where(fn ($q) => $q->whereNull('cnpj_match_status')->orWhere('cnpj_match_status', '!=', 'ambiguo'))
             ->whereNotNull('telefone_e164')
             // Still being looked up: the number may change.
             ->where(fn ($q) => $q->whereNull('enrichment_status')->orWhereNotIn('enrichment_status', ['pending', 'running']))

@@ -32,7 +32,8 @@ class SendOutreachDraftJob implements ShouldQueue
         try {
             $outreach->send($draft);
         } catch (OutreachException $e) {
-            $draft->update(['status' => 'failed', 'erro' => $e->reason]);
+            OutreachDraft::whereKey($draft->id)->where('status', 'approved')
+                ->update(['status' => 'failed', 'erro' => $e->reason]);
         }
     }
 }

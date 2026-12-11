@@ -117,8 +117,11 @@ class InboundMessageService
             $this->learnWhoTheOwnerIs($message);
         }
 
-        if (!$optedOut && $empresa->bot_ativo && $this->isBotActiveNow($empresa)) {
-            AutoRespondJob::dispatch($conversation, (string) $message->message, $message->id)->delay(now()->addSeconds(3));
+        if (!$optedOut && $empresa->bot_ativo && $conversation->botMayReply() && $this->isBotActiveNow($empresa)) {
+            $min = config('services.bot.reply_delay_min');
+            $delay = random_int($min, max($min, config('services.bot.reply_delay_max')));
+
+            AutoRespondJob::dispatch($conversation, (string) $message->message, $message->id)->delay(now()->addSeconds($delay));
         }
     }
 

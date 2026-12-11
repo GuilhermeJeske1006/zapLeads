@@ -12,6 +12,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Cache;
 
 class SendWhatsAppMessageJob implements ShouldQueue
 {
@@ -33,10 +34,26 @@ class SendWhatsAppMessageJob implements ShouldQueue
 
     public function handle(WhatsAppService $whatsApp): void
     {
+        Cache::lock("message:send:{$this->message->id}", 120)->block(5, fn () => $this->sendLocked($whatsApp));
+    }
+
+    private function sendLocked(WhatsAppService $whatsApp): void
+    {
+        $this->message->refresh()->unsetRelation('conversation');
+        if ($this->message->status !== 'sending') {
+            return;
+        }
         $conversation = $this->message->conversation;
         $phone        = $conversation->telefone;
         $empresaId    = $conversation->empresa_id;
         $channel      = $conversation->whatsappChannel;
+
+        if ($conversation->empresa?->operacao_pausada_at || $conversation->status === 'blocked'
+            || $conversation->lead?->isOptedOut()
+            || ($this->outreachDraftId !== null && $channel?->isProspectingPaused())) {
+            $this->failed(null);
+            return;
+        }
 
         $result = match (true) {
             $this->message->isTemplate() => $whatsApp->sendContentTemplate($phone, $this->message->content_sid, $this->message->content_variables ?? [], $empresaId, $channel, $this->message),

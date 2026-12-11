@@ -54,6 +54,12 @@ class Empresa extends Model
         'agenda_antecedencia_horas',
         'agenda_horizonte_dias',
         'agenda_token',
+        'piloto_ativado_at',
+        'piloto_ultimo_sucesso_at',
+        'operacao_pausada_at',
+        'piloto_ultimo_resumo_at',
+        'piloto_resumo_frequencia',
+        'piloto_atendimento_dia_usd',
     ];
 
     protected $casts = [
@@ -69,6 +75,11 @@ class Empresa extends Model
         'agenda_duracao' => 'integer',
         'agenda_antecedencia_horas' => 'integer',
         'agenda_horizonte_dias' => 'integer',
+        'piloto_ativado_at' => 'datetime',
+        'piloto_ultimo_sucesso_at' => 'datetime',
+        'operacao_pausada_at' => 'datetime',
+        'piloto_ultimo_resumo_at' => 'datetime',
+        'piloto_atendimento_dia_usd' => 'float',
     ];
 
     protected $attributes = [
@@ -87,6 +98,8 @@ class Empresa extends Model
         'agenda_duracao'            => 30,
         'agenda_antecedencia_horas' => 3,
         'agenda_horizonte_dias'     => 14,
+        'piloto_resumo_frequencia' => 'daily',
+        'piloto_atendimento_dia_usd' => 1,
     ];
 
     public static array $countryDefaults = [

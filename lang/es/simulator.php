@@ -63,7 +63,7 @@ return [
     'cost' => 'Costo de IA de esta simulación',
     'events' => 'Eventos',
     'no_events' => 'Nada todavía.',
-    'event_stage' => 'El agente respondió en la etapa “:etapa”',
+    'event_stage' => 'El agente respondió en la etapa “:etapa”. Lectura del contacto: :leitura',
     'event_ai_failed' => 'La IA no pudo responder',
     'event_owner_meeting' => 'Se te avisaría: reunión acordada',
     'event_owner_human' => 'Se te avisaría: el agente te necesita',

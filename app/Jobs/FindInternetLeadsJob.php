@@ -30,7 +30,7 @@ class FindInternetLeadsJob implements ShouldQueue
     public function handle(ProspectingService $prospecting): void
     {
         $search = ProspectingSearch::find($this->searchId);
-        if (!$search) {
+        if (!$search || $search->empresa?->operacao_pausada_at || $search->status === 'done') {
             return;
         }
 

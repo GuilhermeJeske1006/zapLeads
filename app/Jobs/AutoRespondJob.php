@@ -33,10 +33,11 @@ class AutoRespondJob implements ShouldQueue
 
     public function handle(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability): void
     {
+        $this->conversation->refresh()->unsetRelation('empresa');
         $empresa = $this->conversation->empresa;
 
         // The contact may have opted out since the message that triggered this.
-        if (!$empresa?->bot_ativo || $this->conversation->status === 'blocked') {
+        if (!$empresa?->bot_ativo || !$this->conversation->botMayReply()) {
             return;
         }
 
@@ -58,6 +59,9 @@ class AutoRespondJob implements ShouldQueue
             return;
         }
 
+        // Set when this run asks for a person: its own message must not be held back by that.
+        $handingOver = false;
+
         // A prospect: the conversation skill leads, and may tell us a meeting was agreed.
         if ($playbook) {
             $reply = $ai->conduzirProspeccao($this->conversation, $playbook);
@@ -72,6 +76,7 @@ class AutoRespondJob implements ShouldQueue
                     // The time is gone or was never free: don't confirm what isn't booked.
                     $aiResponse = __('messages.meeting_time_unavailable', [], $locale);
                     $outreach->askForHuman($this->conversation, $lead);
+                    $handingOver = true;
                 } elseif ($aiResponse === '') {
                     // Booked, but the AI's text broke a rule: the contact still gets the confirmation.
                     $aiResponse = __('messages.meeting_confirmed', ['quando' => $availability->label($empresa, $meeting->starts_at)], $locale);
@@ -86,6 +91,7 @@ class AutoRespondJob implements ShouldQueue
                 if ($playbook['agenda']) {
                     $aiResponse = __('messages.meeting_time_unavailable', [], $empresa->locale ?: 'pt_BR');
                     $outreach->askForHuman($this->conversation, $lead);
+                    $handingOver = true;
                 }
             }
 
@@ -93,12 +99,14 @@ class AutoRespondJob implements ShouldQueue
             $unanswered = $aiResponse === '' && ($reply['etapa'] ?? null) !== 'automatica';
             if ($unanswered || ($reply['etapa'] ?? null) === 'humano') {
                 $outreach->askForHuman($this->conversation, $lead);
+                $handingOver = true;
             }
         } else {
             $aiResponse = $ai->gerarMensagem($this->conversation, $this->incomingText);
         }
 
-        if (empty($aiResponse)) {
+        $this->conversation->refresh()->unsetRelation('empresa');
+        if (empty($aiResponse) || !$this->conversation->botMayReply($handingOver) || !$this->conversation->empresa?->bot_ativo) {
             return;
         }
 

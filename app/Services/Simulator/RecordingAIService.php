@@ -14,7 +14,7 @@ class RecordingAIService extends AIService
 
         app(SimulatorLog::class)->add(
             $reply === null ? 'ai_failed' : 'stage',
-            $reply === null ? [] : ['etapa' => $reply['etapa']],
+            $reply === null ? [] : ['etapa' => $reply['etapa'], 'leitura' => $reply['leitura']],
         );
 
         return $reply;

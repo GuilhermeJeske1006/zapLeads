@@ -4,6 +4,7 @@ namespace App\Services\Costs;
 
 use App\Models\ApiUsage;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Records every paid call (Claude, Google Places, Twilio Lookup) priced at list price, with whose
@@ -14,6 +15,40 @@ class UsageMeter
 {
     /** @var array{empresa_id?: int, prospecting_search_id?: int, lead_id?: int, origem?: string} */
     private array $context = [];
+
+    private ?string $reservation = null;
+
+    /** Uncertain failures keep their reservation for 24h instead of risking overspend on a retry. */
+    public function paid(float $upperBound, callable $callback): mixed
+    {
+        $previous = $this->reservation;
+        $this->reservation = app(DailyBudget::class)->reserve(
+            $this->context['empresa_id'] ?? null,
+            ($this->context['origem'] ?? null) === 'conversa' ? 'service' : 'acquisition',
+            $upperBound,
+        );
+        try {
+            return $callback();
+        } finally {
+            $this->reservation = $previous;
+        }
+    }
+
+    public function isBudgeted(): bool
+    {
+        return isset($this->context['empresa_id'])
+            && \App\Models\Empresa::whereKey($this->context['empresa_id'])->where('piloto_ativo', true)->exists();
+    }
+
+    public static function claudeUpperBound(string $model, int $inputBytes, int $maxOutput, int $webSearches = 0): float
+    {
+        $prices = self::modelPrices($model);
+        if ($prices['input'] <= 0 || $prices['output'] <= 0) {
+            return 0;
+        }
+        return ($inputBytes * max($prices['input'], $prices['cache_write']) + $maxOutput * $prices['output']) / 1_000_000
+            + $webSearches * (float) config('costs.anthropic_web_search', 0);
+    }
 
     /**
      * Runs $callback with $context added to the current one (null values are left out).
@@ -100,7 +135,12 @@ class UsageMeter
     private function record(array $row): void
     {
         try {
-            ApiUsage::create($this->context + $row);
+            DB::transaction(function () use ($row) {
+                ApiUsage::create($this->context + $row);
+                if ($this->reservation) {
+                    DB::table('api_budget_reservations')->where('id', $this->reservation)->delete();
+                }
+            });
         } catch (\Throwable $e) {
             Log::warning('UsageMeter: could not record usage', ['servico' => $row['servico'], 'error' => $e->getMessage()]);
         }

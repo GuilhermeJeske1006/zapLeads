@@ -78,7 +78,7 @@ class SimulatorTest extends TestCase
         $this->assertSame('replied', $state['cadence']['status']);
         $this->assertSame([], $state['drafts']);
         $this->assertSame('Entendi! Como vocês organizam a agenda hoje?', collect($state['conversations'][0]['messages'])->last()['texto']);
-        $this->assertContains(['tipo' => 'stage', 'dados' => ['etapa' => 'diagnostico']], $panel->get('eventos'));
+        $this->assertContains(['tipo' => 'stage', 'dados' => ['etapa' => 'diagnostico', 'leitura' => '']], $panel->get('eventos'));
 
         $panel->call('responder', 'Parem de me mandar mensagem.')->assertSet('erro', null);
         $state = $simulator->snapshot($empresa->id);

@@ -221,6 +221,17 @@ class WuzapiWebhookTest extends TestCase
         Queue::assertPushed(AutoRespondJob::class, 1);
     }
 
+    public function test_the_bot_waits_a_moment_before_answering(): void
+    {
+        config(['services.bot.reply_delay_min' => 8, 'services.bot.reply_delay_max' => 25]);
+        $this->freezeSecond();
+        $this->empresa->update(['bot_ativo' => true]);
+
+        $this->postEvent($this->message())->assertNoContent();
+
+        Queue::assertPushed(AutoRespondJob::class, fn (AutoRespondJob $job) => $job->delay->between(now()->addSeconds(8), now()->addSeconds(25)));
+    }
+
     // Receipts
 
     public function test_receipts_move_our_message_forward_only(): void

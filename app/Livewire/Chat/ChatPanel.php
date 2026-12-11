@@ -92,6 +92,9 @@ class ChatPanel extends Component
             return;
         }
 
+        $this->activeConversation = $this->empresa->conversations()->findOrFail($this->activeConversation->id);
+        $this->activeConversation->takeOver();
+
         $message = Message::create([
             'conversation_id' => $this->activeConversation->id,
             'sender' => 'user',
@@ -139,6 +142,14 @@ class ChatPanel extends Component
 
         $this->dispatch('message-sent');
         $this->activeConversation->refresh();
+    }
+
+    public function returnToBot(): void
+    {
+        if ($this->activeConversationId) {
+            $this->activeConversation = $this->empresa->conversations()->findOrFail($this->activeConversationId);
+            $this->activeConversation->returnToBot();
+        }
     }
 
     public function suggestWithAI(): void

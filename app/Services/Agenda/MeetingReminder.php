@@ -37,7 +37,7 @@ class MeetingReminder
             $empresa = $meeting->empresa;
             $lead = $meeting->lead;
             $hour = CarbonImmutable::now($empresa->timezone ?: config('app.timezone'))->hour;
-            if (!$lead || $hour < self::SEND_BETWEEN[0] || $hour >= self::SEND_BETWEEN[1]) {
+            if (!$lead || $empresa->operacao_pausada_at || $hour < self::SEND_BETWEEN[0] || $hour >= self::SEND_BETWEEN[1]) {
                 continue;
             }
 

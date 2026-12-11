@@ -35,6 +35,13 @@ return [
         ],
     ],
 
+    // Seconds the bot waits before answering: an instant reply reads as a machine, and the wait
+    // lets a burst of messages get one answer.
+    'bot' => [
+        'reply_delay_min' => (int) env('BOT_REPLY_DELAY_MIN', 8),
+        'reply_delay_max' => (int) env('BOT_REPLY_DELAY_MAX', 25),
+    ],
+
     'anthropic' => [
         'key' => env('ANTHROPIC_API_KEY'),
         'models' => [
