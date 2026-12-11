@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\MessageStatusUpdated;
 use App\Events\NewMessageReceived;
 use App\Jobs\AutoRespondJob;
 use App\Jobs\ProcessInboundMessageJob;
@@ -17,12 +18,14 @@ use App\Services\Agenda\MeetingService;
 use App\Services\Costs\UsageMeter;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Prospecting\ReferralService;
+use App\Services\Transcription\AudioTranscriber;
 use App\Support\Phone;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * An inbound WhatsApp message: the webhook stores it, and what follows runs off the webhook so it
- * answers at once: the opt-out check (the fast model reads ambiguous messages), its confirmation,
+ * answers at once: the transcription of a voice note, the opt-out check (the fast model reads ambiguous messages), its confirmation,
  * what the reply says about the owner (ReferralService) and the bot.
  */
 class InboundMessageService
@@ -36,6 +39,7 @@ class InboundMessageService
         private readonly ReferralService $referrals,
         private readonly MeetingService $meetings,
         private readonly ContactIdentityService $identity,
+        private readonly AudioTranscriber $transcriber,
     ) {}
 
     /**
@@ -43,8 +47,10 @@ class InboundMessageService
      * update, the reply credit on prospecting, then the background processing.
      *
      * @param string $contact E.164, or "lid:<digits>" when WhatsApp hides the number
+     * @param array{base64: ?string, mime: string, seconds: int}|null $audio a voice note: $text is its
+     *        placeholder until it is transcribed; base64 is null when there is nothing to transcribe
      */
-    public function store(WhatsAppChannel $channel, string $contact, string $text, ?string $providerMessageId, ?string $profileName): Message
+    public function store(WhatsAppChannel $channel, string $contact, string $text, ?string $providerMessageId, ?string $profileName, ?array $audio = null): Message
     {
         $empresa = $channel->empresa;
         $hidden = Phone::isLid($contact);
@@ -68,7 +74,7 @@ class InboundMessageService
             'conversation_id'     => $conversation->id,
             'sender'              => 'lead',
             'message'             => $text,
-            'type'                => 'text',
+            'type'                => $audio ? 'audio' : 'text',
             'status'              => 'delivered',
             'provider_message_id' => $providerMessageId,
         ]);
@@ -89,15 +95,61 @@ class InboundMessageService
             $this->outreach->markReplied($empresa->id, $contact);
         }
 
-        $this->received($message);
+        $this->received($message, ($audio['base64'] ?? null) ? $audio : null);
 
         return $message;
     }
 
     /** The webhook saved $message: the rest runs in the background. */
-    public function received(Message $message): void
+    public function received(Message $message, ?array $audio = null): void
     {
-        ProcessInboundMessageJob::dispatch($message->id);
+        ProcessInboundMessageJob::dispatch($message->id, $audio);
+    }
+
+    /**
+     * Replaces a voice note's placeholder with what was said. Never fails the job: an audio nobody
+     * heard stays as it is, and the bot asks the contact to write.
+     *
+     * @param array{base64: string, mime: string, seconds: int} $audio
+     */
+    public function transcribe(Message $message, array $audio): void
+    {
+        $conversation = $message->conversation;
+        $empresa = $conversation?->empresa;
+
+        // Nothing of a contact who opted out is passed on to the transcription provider.
+        if (!$empresa || $conversation->status === 'blocked' || $message->transcribed_at || !$this->transcriber->isConfigured()) {
+            return;
+        }
+
+        try {
+            $text = $this->meter->within(
+                ['empresa_id' => $empresa->id, 'lead_id' => $conversation->lead_id, 'origem' => 'conversa'],
+                fn () => $this->transcriber->transcribe(
+                    (string) base64_decode($audio['base64'], true),
+                    $audio['mime'],
+                    $audio['seconds'],
+                    str_starts_with((string) $empresa->locale, 'es') ? 'es' : 'pt',
+                ),
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Voice note not transcribed', ['message_id' => $message->id, 'error' => $e->getMessage()]);
+
+            return;
+        }
+
+        if ($text === '') {
+            return;
+        }
+
+        $text = Str::limit($text, 4000, '');
+        $message->update(['message' => $text, 'transcribed_at' => now()]);
+
+        if ((int) $conversation->messages()->max('id') === $message->id) {
+            $conversation->update(['last_message' => $text]);
+        }
+
+        broadcast(new MessageStatusUpdated($message));
     }
 
     /** ProcessInboundMessageJob. A contact who already opted out gets neither a new confirmation nor the bot. */

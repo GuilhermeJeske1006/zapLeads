@@ -145,6 +145,7 @@
                             @foreach ($ativa['messages'] as $mensagem)
                                 <div class="flex {{ $mensagem['lead'] ? 'justify-start' : 'justify-end' }}">
                                     <div class="max-w-[80%] px-3 py-2 rounded-2xl text-sm whitespace-pre-line break-words {{ $mensagem['lead'] ? 'bg-gray-800 text-gray-100' : 'bg-green-700 text-white' }}">
+                                        @if (!empty($mensagem['imagem']))<img src="{{ $mensagem['imagem'] }}" alt="" class="rounded-lg mb-1 max-w-full">@endif
                                         {{ $mensagem['texto'] }}
                                         <span class="block text-right text-[10px] opacity-60 mt-1">{{ $mensagem['hora'] }}@if ($mensagem['status'] === 'failed') · ✕ @endif</span>
                                     </div>
@@ -202,6 +203,10 @@
                         @foreach ($estado['meetings'] as $meeting)
                             <div class="flex justify-between"><dt class="text-gray-500">{{ __('simulator.meeting') }}</dt><dd>{{ $meeting['quando'] }}@if ($meeting['cancelada']) ({{ __('simulator.cancelled') }}) @endif</dd></div>
                         @endforeach
+                        @if (count($estado['meetings']))
+                            <p class="pt-2 text-gray-400">{{ __('calendar.simulation_hint') }}</p>
+                            <a href="{{ route('agenda.index', ['source' => 'simulation']) }}" class="inline-flex min-h-11 items-center text-green-400 underline">{{ __('calendar.view_simulation') }}</a>
+                        @endif
                         @if ($estado['lead']['reuniao_quando'])
                             <div class="flex justify-between gap-2"><dt class="text-gray-500">{{ __('simulator.agreed') }}</dt><dd class="text-right">{{ $estado['lead']['reuniao_quando'] }}</dd></div>
                         @endif

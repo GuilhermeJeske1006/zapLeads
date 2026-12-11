@@ -31,6 +31,8 @@ class AutoRespondJob implements ShouldQueue
     /** Bot replies to one conversation in 24h: past this, two bots may be talking to each other. */
     public const DAILY_LIMIT = 15;
 
+    private const AUDIO_NOT_HEARD = 'audio_not_heard';
+
     /** How fast the bot "types" while the contact sees "digitando…". */
     private const TYPING_CHARS_PER_SECOND = 25;
 
@@ -70,9 +72,27 @@ class AutoRespondJob implements ShouldQueue
 
         // Set when this run asks for a person: its own message must not be held back by that.
         $handingOver = false;
+        // Set when the callback service writes the reply instead of the AI.
+        $callbackReplaced = false;
+
+        // A screenshot to go with the reply, when the prospect wants to see.
+        $material = null;
+
+        // A voice note nobody heard is never answered by guessing: ask once to write, then hand over.
+        $unheard = $this->messageId !== null && Message::find($this->messageId)?->isUnheardAudio();
+        if ($unheard && $this->conversation->messages()->where('automation_purpose', self::AUDIO_NOT_HEARD)
+            ->where('created_at', '>', now()->subDay())->exists()) {
+            if ($playbook) {
+                $outreach->askForHuman($this->conversation, $playbook['lead']);
+            }
+            return;
+        }
+
+        if ($unheard) {
+            $aiResponse = __('messages.audio_not_heard', [], $empresa->locale ?: 'pt_BR');
 
         // A prospect: the conversation skill leads, and may tell us a meeting was agreed.
-        if ($playbook) {
+        } elseif ($playbook) {
             $reply = $ai->conduzirProspeccao($this->conversation, $playbook);
             $this->conversation->refresh()->unsetRelation('empresa');
             if (!$this->conversation->botMayReply() || !$this->conversation->empresa?->bot_ativo) {
@@ -83,11 +103,13 @@ class AutoRespondJob implements ShouldQueue
             }
             $aiResponse = $reply['mensagem'] ?? '';
             $lead = $playbook['lead'];
+            $material = $playbook['materials'][$reply['material_id'] ?? 0] ?? null;
 
             $callbackRequest = in_array($reply['retorno']['acao'] ?? null, ['agendar', 'cancelar'], true);
             $source = $this->messageId ? Message::find($this->messageId) : null;
             if ($callbackRequest && $source) {
                 $aiResponse = app(CallbackService::class)->apply($this->conversation, $lead, $source, $reply['retorno']);
+                $callbackReplaced = true;
             } elseif ($source && CallbackService::mayRequestCallback((string) $source->message)) {
                 // A temporal phrase can also be unrelated to a callback: release a held referral.
                 app(ReferralService::class)->learnFrom($source, deferCallback: false);
@@ -160,16 +182,41 @@ class AutoRespondJob implements ShouldQueue
             'type'            => 'text',
             'status'          => 'sending',
             'ai_generated'    => true,
-            'automation_purpose' => $handingOver ? 'handover' : 'reply',
+            'automation_purpose' => match (true) {
+                $handingOver => 'handover',
+                $unheard     => self::AUDIO_NOT_HEARD,
+                default      => 'reply',
+            },
         ]);
 
-        $result = $whatsApp->sendTextMessage(
-            $this->conversation->telefone,
-            $aiResponse,
-            $this->conversation->empresa_id,
-            $channel,
-            $message,
-        );
+        // The image goes only with the AI's own words, which are its caption.
+        $result = null;
+        $image = $material && !$handingOver && !$callbackReplaced ? $material->dataUrl() : null;
+        if ($image) {
+            $message->update(['type' => 'image', 'media_url' => $material->url(), 'sales_material_id' => $material->id]);
+            $result = $whatsApp->sendImageMessage(
+                $this->conversation->telefone,
+                $image,
+                $aiResponse,
+                $this->conversation->empresa_id,
+                $channel,
+                $message,
+            );
+        }
+
+        // No image, or it didn't go: the words alone still answer the contact.
+        if (!($result['success'] ?? false)) {
+            if ($image) {
+                $message->update(['type' => 'text', 'media_url' => null, 'sales_material_id' => null]);
+            }
+            $result = $whatsApp->sendTextMessage(
+                $this->conversation->telefone,
+                $aiResponse,
+                $this->conversation->empresa_id,
+                $channel,
+                $message,
+            );
+        }
 
         if ($result['success'] ?? false) {
             $this->conversation->lead?->markApproached();

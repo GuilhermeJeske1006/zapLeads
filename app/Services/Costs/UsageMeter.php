@@ -105,6 +105,22 @@ class UsageMeter
         ]);
     }
 
+    /** One transcribed voice note, priced by its length (some providers bill a minimum per request). */
+    public function transcription(string $provider, string $model, int $seconds): void
+    {
+        $prices = config("costs.transcription.{$model}");
+        if ($prices === null) {
+            Log::warning('UsageMeter: no price for model, recorded at 0', ['model' => $model]);
+        }
+        $billed = max($seconds, (int) ($prices['min_seconds'] ?? 0));
+
+        $this->record([
+            'servico'   => $provider,
+            'sku'       => $model,
+            'custo_usd' => $billed / 60 * (float) ($prices['per_minute'] ?? 0),
+        ]);
+    }
+
     public static function claudeCost(string $model, int $input, int $output, int $cacheRead = 0, int $cacheWrite = 0, int $webSearches = 0): float
     {
         $prices = self::modelPrices($model);

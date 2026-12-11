@@ -177,7 +177,7 @@ class ProspectingWizard extends Component
             'tiposCliente.*'   => 'string|min:2|max:80',
             'onde'             => 'required|in:empresa,outro',
             'localBusca'       => 'required_if:onde,outro|nullable|string|min:2|max:150',
-            'raioBuscaKm'      => 'required|numeric|min:1|max:50',
+            'raioBuscaKm'      => 'required|numeric|min:1',
             'notaMin'          => 'nullable|in:' . implode(',', self::RATINGS),
         ], [
             'descricaoEmpresa.required' => __('messages.prospecting_describe_required'),

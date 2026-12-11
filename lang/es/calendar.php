@@ -1,0 +1,26 @@
+<?php
+
+return [
+    'title' => 'Calendario',
+    'subtitle' => 'Reuniones registradas por la prospección, con horario y responsable.',
+    'settings' => 'Configurar agenda',
+    'connections' => 'Conexiones de agendas',
+    'connections_hint' => 'Conecta Google Calendar, Outlook o iCloud mediante la dirección iCal y consulta el estado de lectura. Estas conexiones pertenecen a la agenda real, incluso al visualizar una simulación.',
+    'source' => 'Agenda mostrada',
+    'real' => 'Agenda real',
+    'simulation' => 'Simulación',
+    'simulation_hint' => 'Agenda de prueba: estas reuniones quedan solamente en el simulador. No ocupan horarios reales ni envían invitaciones.',
+    'no_simulation' => 'No hay ninguna simulación disponible. Inicia una en el Simulador de prospección.',
+    'disabled' => 'La programación automática está desactivada. Activa la agenda en Configurar agenda para que el agente reserve horarios reales.',
+    'count' => ':count reunión(es) programada(s) este mes',
+    'previous' => 'Mes anterior',
+    'next' => 'Próximo mes',
+    'today' => 'Hoy',
+    'weekdays' => ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'],
+    'empty' => 'No hay reuniones programadas este mes en esta agenda.',
+    'status_scheduled' => 'Programada',
+    'status_cancelled' => 'Cancelada',
+    'status_done' => 'Realizada',
+    'status_no_show' => 'No asistió',
+    'view_simulation' => 'Ver en el calendario de simulación',
+];

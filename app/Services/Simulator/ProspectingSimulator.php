@@ -62,8 +62,12 @@ class ProspectingSimulator
         $sellers = $empresa->sellers()->active()->get()
             ->map(fn (Seller $s) => [...$s->getAttributes(), 'email' => null])->all();
 
+        // The real images (rows only; the files are read from where they are).
+        $materials = $empresa->salesMaterials()->where('ativo', true)->get()
+            ->map(fn ($m) => $m->getAttributes())->all();
+
         $this->sandbox->create($empresa->id);
-        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $sellers) {
+        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $sellers, $materials) {
             $userId = DB::table('users')->insertGetId([
                 'name' => 'Simulador', 'email' => 'simulador@sandbox.invalid', 'password' => Str::random(40),
                 'created_at' => now(), 'updated_at' => now(),
@@ -73,6 +77,9 @@ class ProspectingSimulator
             foreach ($sellers as $seller) {
                 unset($seller['id']);
                 DB::table('sellers')->insert([...$seller, 'empresa_id' => $empresaId]);
+            }
+            foreach ($materials as $material) {
+                DB::table('sales_materials')->insert([...$material, 'empresa_id' => $empresaId]);
             }
 
             $empresa = Empresa::query()->firstOrFail();
@@ -214,6 +221,7 @@ class ProspectingSimulator
                         'id'     => $m->id,
                         'lead'   => $m->sender === 'lead',
                         'texto'  => $m->message,
+                        'imagem' => $m->type === 'image' ? $m->media_url : null,
                         'status' => $m->status,
                         'hora'   => $m->created_at->setTimezone($timezone)->format('H:i'),
                     ])->all(),

@@ -8,7 +8,7 @@ use App\Services\Agenda\SellerCalendar;
 use Carbon\CarbonImmutable;
 use Livewire\Component;
 
-/** In /piloto: who takes meetings and the calendar each one connects. */
+/** In /calendario: who takes meetings and the calendar each one connects. */
 class SellersPanel extends Component
 {
     public ?int $editingId = null;

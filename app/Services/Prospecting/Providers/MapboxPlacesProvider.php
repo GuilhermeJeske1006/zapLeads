@@ -92,7 +92,12 @@ class MapboxPlacesProvider implements PlacesProviderInterface
         $minLng = $lng - $lngDelta;
         $maxLng = $lng + $lngDelta;
 
-        return [$minLng, $minLat, $maxLng, $maxLat];
+        if ($minLat <= -90 || $maxLat >= 90 || $minLng < -180 || $maxLng > 180) {
+            $minLng = -180;
+            $maxLng = 180;
+        }
+
+        return [$minLng, max(-90, $minLat), $maxLng, min(90, $maxLat)];
     }
 }
 

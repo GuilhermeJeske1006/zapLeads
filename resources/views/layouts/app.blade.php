@@ -12,7 +12,10 @@
     <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('favicon/apple-touch-icon.png') }}" />
     <link rel="manifest" href="{{ asset('favicon/site.webmanifest') }}" />
 
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#030712">
     <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -21,6 +24,8 @@
     <style>[x-cloak] { display: none !important; }</style>
 </head>
 <body class="bg-gray-950 text-gray-100 font-inter antialiased" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false">
+
+<a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-green-500 focus:text-black focus:rounded-lg focus:font-medium focus:text-sm">{{ __('messages.skip_to_content') }}</a>
 
 <div class="flex h-screen overflow-hidden">
     {{-- Sidebar: fixed column from md up, a drawer below it --}}
@@ -104,7 +109,7 @@
     </aside>
 
     {{-- Main --}}
-    <div class="flex-1 flex flex-col overflow-hidden min-w-0">
+    <div class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
         {{-- Topbar --}}
         <header class="bg-gray-900 border-b border-gray-800 px-4 sm:px-6 py-4 flex items-center gap-3 sm:gap-4">
             <button type="button" @click="sidebarOpen = true" aria-controls="app-sidebar" :aria-expanded="sidebarOpen.toString()" aria-label="{{ __('messages.open_menu') }}"
@@ -121,13 +126,15 @@
         </header>
 
         {{-- Content --}}
-        <main class="flex-1 overflow-y-auto p-4 sm:p-6 box-border">
-            @if (session('success'))
-                <div class="mb-4 px-4 py-3 bg-green-600/20 border border-green-600/30 rounded-xl text-green-400 text-sm">
-                    {{ session('success') }}
-                </div>
-            @endif
-            {{ $slot }}
+        <main id="main-content" class="flex-1 min-h-0 overflow-y-auto bg-gray-950">
+            <div class="p-4 sm:p-6">
+                @if (session('success'))
+                    <div class="mb-4 px-4 py-3 bg-green-600/20 border border-green-600/30 rounded-xl text-green-400 text-sm">
+                        {{ session('success') }}
+                    </div>
+                @endif
+                {{ $slot }}
+            </div>
         </main>
     </div>
 </div>
@@ -138,6 +145,8 @@
     x-on:toast.window="message = $event.detail[0]?.message ?? $event.detail.message; type = $event.detail[0]?.type ?? $event.detail.type ?? 'success'; show = true; setTimeout(() => show = false, 3000)"
     x-show="show"
     x-transition
+    aria-live="polite"
+    role="status"
     class="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl text-sm font-medium shadow-lg"
     :class="{ success: 'bg-green-600 text-white', info: 'bg-gray-700 text-white' }[type] ?? 'bg-red-600 text-white'"
     style="display:none"

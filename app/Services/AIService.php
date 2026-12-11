@@ -165,6 +165,10 @@ TASK;
                 'type' => 'boolean',
                 'description' => 'true só quando o CONTATO desmarcou a reunião já marcada e não escolheu outro horário.',
             ],
+            'material_id' => [
+                'anyOf' => [['type' => 'integer'], ['type' => 'null']],
+                'description' => 'Só com etapa "convite" e quando há IMAGENS: o id da que mostra o que o CONTATO quer ver; a mensagem vira a legenda. Senão, null.',
+            ],
             'retorno' => [
                 'type' => 'object',
                 'description' => 'Retorno por mensagem solicitado pelo contato. Não é reunião. Só agende com consentimento explícito; use a última mensagem para decidir a ação, o histórico apenas para completar detalhes.',
@@ -179,7 +183,7 @@ TASK;
                 'additionalProperties' => false,
             ],
         ],
-        'required' => ['leitura', 'etapa', 'mensagem', 'reuniao_quando', 'reuniao_inicio', 'reuniao_cancelada', 'retorno'],
+        'required' => ['leitura', 'etapa', 'mensagem', 'reuniao_quando', 'reuniao_inicio', 'reuniao_cancelada', 'material_id', 'retorno'],
         'additionalProperties' => false,
     ];
 
@@ -197,7 +201,7 @@ TASK;
             ->limit(10)
             ->get()
             ->reverse()
-            ->map(fn ($m) => "[{$m->sender}]: {$m->message}")
+            ->map(fn ($m) => "[{$m->sender}]: {$m->textForAi()}")
             ->join("\n");
 
         $prompt = "Histórico de conversa:\n{$ultimasMensagens}\n\n";
@@ -239,7 +243,7 @@ TASK;
      * sent (another company's auto-reply, or a text that broke the rules twice). Null on failure.
      *
      * @param  array{system: string, sources: string, slots?: list<\DateTimeInterface>, booked?: ?\DateTimeInterface}  $playbook  ReplyPlaybook::for()
-     * @return array{leitura: string, mensagem: string, etapa: string, reuniao_quando: ?string, reuniao_inicio: ?string, reuniao_cancelada: bool, retorno?: array}|null
+     * @return array{leitura: string, mensagem: string, etapa: string, reuniao_quando: ?string, reuniao_inicio: ?string, reuniao_cancelada: bool, material_id?: int, retorno?: array}|null
      */
     public function conduzirProspeccao(Conversation $conversation, array $playbook, string $contexto = ''): ?array
     {
@@ -250,7 +254,7 @@ TASK;
             ->limit(20)
             ->get()
             ->reverse()
-            ->map(fn ($m) => ($m->sender === 'lead' ? 'contato' : 'empresa') . ": {$m->message}")
+            ->map(fn ($m) => ($m->sender === 'lead' ? 'contato' : 'empresa') . ": {$m->textForAi()}")
             ->join("\n");
 
         $empresa = $conversation->empresa;
@@ -297,6 +301,9 @@ TASK;
             'reuniao_quando' => $reply['etapa'] === 'agendada' ? self::optionalText($reply['reuniao_quando'] ?? null) : null,
             'reuniao_inicio' => $reply['etapa'] === 'agendada' ? self::optionalText($reply['reuniao_inicio'] ?? null) : null,
             'reuniao_cancelada' => ($reply['reuniao_cancelada'] ?? false) === true,
+            // Not on the AI's word alone: only an invitation, and only an image offered for this reply.
+            ...!$broken && $reply['etapa'] === 'convite' && isset($playbook['materials'][$reply['material_id'] ?? 0])
+                ? ['material_id' => (int) $reply['material_id']] : [],
             ...in_array($reply['retorno']['acao'] ?? null, ['agendar', 'cancelar'], true)
                 ? ['retorno' => $reply['retorno']] : [],
         ];

@@ -51,7 +51,9 @@ class CallbackService
                 $other = ($request['outro_contato'] ?? false) === true;
                 $phone = $other ? Phone::normalize($request['telefone'] ?? null, $region) : $conversation->telefone_e164;
                 // An AI-produced number is accepted only when a contact actually supplied it.
+                // Written only: digits transcribed from a voice note may be wrong.
                 $evidence = $conversation->messages()->where('sender', 'lead')->where('id', '<=', $source->id)
+                    ->where('type', '!=', 'audio')
                     ->latest('id')->limit(20)->pluck('message')->implode("\n");
                 if ($other && ! in_array($phone, Phone::findIn($evidence, $region, near: $conversation->telefone_e164), true)) {
                     $phone = null;

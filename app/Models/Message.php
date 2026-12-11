@@ -14,12 +14,13 @@ class Message extends Model
         'conversation_id', 'sender', 'message', 'type',
         'media_url', 'status', 'provider_message_id', 'ai_generated',
         'error_code', 'content_sid', 'content_variables',
-        'outreach_draft_id', 'automation_purpose', 'meeting_id',
+        'outreach_draft_id', 'automation_purpose', 'meeting_id', 'transcribed_at', 'sales_material_id',
     ];
 
     protected $casts = [
         'ai_generated'      => 'boolean',
         'content_variables' => 'array',
+        'transcribed_at'    => 'datetime',
     ];
 
     /** Error codes worth explaining to the user (WuzAPI, and Twilio's on old messages); the rest show as a generic failure. */
@@ -74,6 +75,31 @@ class Message extends Model
         return $this->error_code
             ? __('messages.message_not_delivered_code', ['code' => $this->error_code])
             : __('messages.message_not_delivered');
+    }
+
+    /** A contact's voice note whose words we don't have. */
+    public function isUnheardAudio(): bool
+    {
+        return $this->type === 'audio' && $this->sender === 'lead' && $this->transcribed_at === null;
+    }
+
+    /** The message as the AI reads it in the history: it must know what it heard and what it didn't. */
+    public function textForAi(): string
+    {
+        if ($this->isUnheardAudio()) {
+            return '(áudio que não foi possível ouvir)';
+        }
+
+        if ($this->sales_material_id) {
+            return '[imagem enviada: ' . ($this->salesMaterial?->titulo ?? 'tela do sistema') . "] {$this->message}";
+        }
+
+        return $this->type === 'audio' ? "(áudio transcrito) {$this->message}" : (string) $this->message;
+    }
+
+    public function salesMaterial()
+    {
+        return $this->belongsTo(SalesMaterial::class);
     }
 
     public function isTemplate(): bool

@@ -67,6 +67,11 @@ class ReferralService
                 continue;
             }
 
+            // A number said out loud is not one to message: a digit heard wrong reaches a stranger.
+            if ($message->type === 'audio') {
+                continue;
+            }
+
             $this->readReferral($lead, $e164, $message);
         }
     }

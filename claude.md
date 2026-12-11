@@ -73,6 +73,9 @@ PROSPECTING_REQUIRE_PERMISSION=false # true: prospect only numbers with a record
 BOT_REPLY_DELAY_MIN=8            # seconds the bot waits before answering (random up to _MAX);
 BOT_REPLY_DELAY_MAX=25           #   a burst of messages then gets one answer
 BOT_TYPING_MAX_SECONDS=12        # then "digitando…" by text size, up to this (max 20, 0 = off)
+TRANSCRIPTION_PROVIDER=openai    # openai | groq: transcribes voice notes (config/transcription.php)
+OPENAI_API_KEY=                  #   without the provider's key, the bot asks the contact to write
+GROQ_API_KEY=
 SIMULATOR_ENABLED=               # /simulador; default: only when APP_ENV=local (Claude calls are billed)
 ```
 
@@ -177,6 +180,11 @@ app/
 - Sellers (`sellers`, `/piloto` → `Autopilot/SellersPanel`): with active ones, a time is free while at least one has no meeting and no calendar event in it; `MeetingService` gives the meeting to the free one with the fewest ahead (`meetings.seller_id`, `slot_key` suffixed `#id`) and e-mails them the invite/cancellation (`SellerMeetingInvite`). Without sellers the single agenda stands. Calendars are iCal addresses (encrypted, read-only, via `SafeHttp`): `SellerCalendar` caches busy times 5 min, rereads when booking, serves the last good reading for 1 h, then stops offering that seller. `IcsBusyReader` expands recurrences itself and throws on anything it can't read exactly. A taken time gets the closest free ones back (`sellers.time_taken`).
 - `AutoRespondJob` answers a burst of messages once and hands over after 15 bot replies in 24h.
 - Silence (`SilenceFollowUp`, `conversations:silence` every minute): a bot reply ending in "?" is watched; unanswered after `empresas.silencio_cutucar_min` (15) the bot asks once if the contact is still there, after `silencio_avisar_min` (60) the owner and active sellers get `ContactWentSilent` by e-mail (0 turns a step off; set in `/piloto`). Anything written afterwards, a booked meeting or a requested callback ends it. At most one nudge per conversation per 24h, only 08–21h (and within the bot's hours).
+
+## Voice notes and bot images
+
+- Voice notes: Claude takes no audio, so `AudioTranscriber` sends it to an OpenAI-compatible endpoint (`TRANSCRIPTION_PROVIDER` openai|groq, config/transcription.php, metered). WuzAPI's webhook carries the file as `base64`; it travels only in the encrypted `ProcessInboundMessageJob` payload and is never stored (no playback in the chat). `InboundMessageService::transcribe()` runs before opt-out, referrals and bot; the message stays `type = audio`, its text becomes the transcript and `transcribed_at` is set. An unheard note (`Message::isUnheardAudio()`: failed, no key, over `TRANSCRIPTION_MAX_SECONDS`) is never guessed at: the bot asks once to write, then hands over. Phone numbers from a transcript are never used. `php artisan transcription:compare <files>` compares providers (billed).
+- Bot images: `sales_materials` (uploaded in `/empresa`, `SalesMaterials`). `ReplyPlaybook` offers the active ones not yet sent (none to a company front desk, max 2 per conversation); the AI returns `material_id`, accepted only in stage `convite`. `AutoRespondJob` sends it with the reply as caption (data URL), falling back to text alone. Never on the first message or follow-ups.
 
 ## Simulator
 

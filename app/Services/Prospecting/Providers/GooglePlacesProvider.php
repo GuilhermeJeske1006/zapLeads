@@ -47,7 +47,7 @@ class GooglePlacesProvider implements PlacesProviderInterface
                 ->post('https://places.googleapis.com/v1/places:searchText', array_filter([
                     'textQuery'           => $keyword,
                     // Text Search only restricts to rectangles; the caller drops the corners by distance.
-                    'locationRestriction' => ['rectangle' => $this->boundingBox($lat, $lng, min($radiusMeters, 50000))],
+                    'locationRestriction' => ['rectangle' => $this->boundingBox($lat, $lng, $radiusMeters)],
                     'languageCode'        => 'pt-BR',
                     'pageToken'           => $pageToken,
                 ]));
@@ -119,10 +119,12 @@ class GooglePlacesProvider implements PlacesProviderInterface
     {
         $latDelta = $radiusMeters / 111_320;
         $lngDelta = $radiusMeters / (111_320 * max(0.2, cos(deg2rad($lat))));
+        $allLongitudes = $lat - $latDelta <= -90 || $lat + $latDelta >= 90
+            || $lng - $lngDelta < -180 || $lng + $lngDelta > 180;
 
         return [
-            'low'  => ['latitude' => max(-90, $lat - $latDelta), 'longitude' => $lng - $lngDelta],
-            'high' => ['latitude' => min(90, $lat + $latDelta), 'longitude' => $lng + $lngDelta],
+            'low'  => ['latitude' => max(-90, $lat - $latDelta), 'longitude' => $allLongitudes ? -180 : $lng - $lngDelta],
+            'high' => ['latitude' => min(90, $lat + $latDelta), 'longitude' => $allLongitudes ? 180 : $lng + $lngDelta],
         ];
     }
 }

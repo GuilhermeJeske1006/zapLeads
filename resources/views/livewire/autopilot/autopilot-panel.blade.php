@@ -29,6 +29,10 @@
             </button>
         </div>
 
+        <a href="{{ route('prospeccao.index') }}" class="{{ $ghost }} inline-flex mt-4">
+            {{ __('messages.prospecting_manual_search') }}
+        </a>
+
         @if ($blockers)
             <div class="mt-4 rounded-xl border border-yellow-500/30 bg-yellow-500/10 p-3" role="status">
                 <p class="text-sm font-medium text-yellow-300">{{ __('messages.autopilot_blockers') }}</p>
@@ -248,21 +252,9 @@
             </div>
             <button type="submit" class="{{ $primary }}" wire:loading.attr="disabled">{{ __('messages.save') }}</button>
 
-            <div class="border-t border-gray-800 pt-4 space-y-2">
-                <p class="text-sm text-gray-200">{{ __('messages.agenda_feed') }}</p>
-                <p class="text-xs text-gray-500">{{ __('messages.agenda_feed_hint') }}</p>
-                @if ($feedUrl)
-                    <label for="piloto-feed" class="sr-only">{{ __('messages.agenda_feed') }}</label>
-                    <input id="piloto-feed" type="text" readonly value="{{ $feedUrl }}" onfocus="this.select()" class="{{ $input }}">
-                @endif
-                <button type="button" wire:click="gerarLinkAgenda" @if ($feedUrl) wire:confirm="{{ __('messages.agenda_feed_confirm') }}" @endif class="{{ $ghost }}">
-                    {{ $feedUrl ? __('messages.agenda_feed_renew') : __('messages.agenda_feed_create') }}
-                </button>
-            </div>
+            <a href="{{ route('agenda.index') }}#agenda-connections" class="inline-flex min-h-11 items-center text-sm text-green-400 underline">{{ __('calendar.connections') }}</a>
         </form>
     </div>
-
-    <livewire:autopilot.sellers-panel />
 
     {{-- Log --}}
     <section class="{{ $card }}" aria-labelledby="atividade-titulo">

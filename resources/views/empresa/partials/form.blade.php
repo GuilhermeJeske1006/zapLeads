@@ -2,8 +2,8 @@
 
 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
     <div class="md:col-span-2">
-        <label class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.name') }}</label>
-        <input name="nome" type="text" value="{{ old('nome', $empresa?->nome) }}"
+        <label for="empresa-nome" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.name') }}</label>
+        <input id="empresa-nome" name="nome" type="text" value="{{ old('nome', $empresa?->nome) }}" autocomplete="organization"
                class="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors">
         @error('nome') <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
     </div>
@@ -48,7 +48,7 @@
         @click.outside="open = false"
         class="relative"
     >
-        <label class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.whatsapp') }} *</label>
+        <label for="empresa-whatsapp" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.whatsapp') }} *</label>
 
         <div class="flex">
             {{-- Country button --}}
@@ -91,11 +91,13 @@
 
             {{-- Input --}}
             <input
+                id="empresa-whatsapp"
                 x-ref="wpp"
                 name="whatsapp"
                 x-on:input="$event.target.value = format($event.target.value)"
                 type="tel"
                 required
+                autocomplete="tel"
                 :placeholder="'+' + cfg.code + ' (11) ' + (cfg.numLen === 9 ? '99999-9999' : '9999-9999')"
                 class="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded-r-xl px-4 py-2.5 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-green-500 focus:ring-1 focus:ring-green-500 transition-colors"
             >
@@ -105,30 +107,30 @@
     </div>
 
     <div>
-        <label class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.city') }} *</label>
-        <input name="cidade" type="text" required value="{{ old('cidade', $empresa?->cidade) }}"
+        <label for="empresa-cidade" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.city') }} *</label>
+        <input id="empresa-cidade" name="cidade" type="text" required value="{{ old('cidade', $empresa?->cidade) }}" autocomplete="address-level2"
                class="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors">
         @error('cidade') <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
     </div>
 
     <div class="md:col-span-2">
-        <label class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.address') }} *</label>
-        <input name="endereco" type="text" required value="{{ old('endereco', $empresa?->endereco) }}"
+        <label for="empresa-endereco" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.address') }} *</label>
+        <input id="empresa-endereco" name="endereco" type="text" required value="{{ old('endereco', $empresa?->endereco) }}" autocomplete="street-address"
                class="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors">
         @error('endereco') <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
     </div>
 
     <div>
-        <label class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.latitude') }}</label>
+        <label for="lat-input" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.latitude') }}</label>
         <input name="latitude" type="number" step="any" value="{{ old('latitude', $empresa?->latitude) }}"
-               id="lat-input"
+               id="lat-input" autocomplete="off"
                class="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors">
     </div>
 
     <div>
-        <label class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.longitude') }}</label>
+        <label for="lon-input" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.longitude') }}</label>
         <input name="longitude" type="number" step="any" value="{{ old('longitude', $empresa?->longitude) }}"
-               id="lon-input"
+               id="lon-input" autocomplete="off"
                class="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors">
     </div>
 
@@ -140,16 +142,16 @@
     </div>
 
     <div>
-        <label class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.service_radius') }} (km)</label>
-        <input name="raio_atendimento" type="number" min="1" max="500"
+        <label for="empresa-raio" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.service_radius') }} (km)</label>
+        <input id="empresa-raio" name="raio_atendimento" type="number" min="1" max="500" autocomplete="off"
                value="{{ old('raio_atendimento', $empresa?->raio_atendimento ?? 10) }}"
                class="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors">
     </div>
 
     <div>
-        <label class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.slug') }}</label>
-        <input name="slug" type="text" value="{{ old('slug', $empresa?->slug) }}"
-               placeholder="minha-empresa"
+        <label for="empresa-slug" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.slug') }}</label>
+        <input id="empresa-slug" name="slug" type="text" value="{{ old('slug', $empresa?->slug) }}"
+               placeholder="minha-empresa…" spellcheck="false" autocomplete="off"
                class="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors">
         @error('slug') <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
     </div>

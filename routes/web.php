@@ -92,6 +92,7 @@ Route::middleware(['auth', 'set.locale', 'onboarding'])->group(function () {
     Route::get('/leads', [LeadController::class, 'index'])->name('leads.index');
     Route::get('/prospeccao', [ProspectingController::class, 'index'])->name('prospeccao.index');
     Route::get('/piloto', [AutopilotController::class, 'index'])->name('piloto.index');
+    Route::get('/calendario', fn () => view('agenda.index'))->name('agenda.index');
 
     Route::get('/simulador', function () {
         abort_unless(config('simulator.enabled'), 404);

@@ -30,6 +30,12 @@ return [
         'line_type_intelligence' => 0.008,
     ],
 
+    // Speech-to-text of voice notes, per minute of audio (list prices from third-party summaries).
+    'transcription' => [
+        'gpt-4o-mini-transcribe' => ['per_minute' => 0.003, 'min_seconds' => 0],
+        'whisper-large-v3-turbo' => ['per_minute' => 0.04 / 60, 'min_seconds' => 10],
+    ],
+
     // "Lead qualificado" in cost per qualified lead: AI fit at least this (same bar as the paid
     // enrichment steps) and a probable WhatsApp.
     'qualified_min_fit' => (int) env('ENRICHMENT_PAID_MIN_SCORE', 70),

@@ -73,7 +73,7 @@ class WuzapiEventHandler
 
         match (true) {
             $type === 'PushNameSetting' => $this->profileNameChanged($channel, $event['Action']['name'] ?? $event['Action']['Name'] ?? null),
-            $type === 'Message'                                         => $this->messageReceived($channel, $event),
+            $type === 'Message'                                         => $this->messageReceived($channel, $event, $payload),
             $type === 'ReadReceipt'                                     => $this->receipt($channel, (string) ($payload['state'] ?? ''), $event),
             array_key_exists($type, self::CONNECTION_EVENTS)            => $this->linkChanged($channel, self::CONNECTION_EVENTS[$type]),
             default                                                     => null,
@@ -88,8 +88,11 @@ class WuzapiEventHandler
         }
     }
 
-    /** @param array<string, mixed> $event */
-    private function messageReceived(WhatsAppChannel $channel, array $event): void
+    /**
+     * @param array<string, mixed> $event
+     * @param array<string, mixed> $payload the whole delivery: WuzAPI puts the media beside the event
+     */
+    private function messageReceived(WhatsAppChannel $channel, array $event, array $payload): void
     {
         $info = is_array($event['Info'] ?? null) ? $event['Info'] : [];
         $message = is_array($event['Message'] ?? null) ? $event['Message'] : [];
@@ -122,7 +125,31 @@ class WuzapiEventHandler
             $text ?? __("messages.inbound_media_{$media}", [], $locale),
             isset($info['ID']) ? (string) $info['ID'] : null,
             isset($info['PushName']) && $info['PushName'] !== '' ? mb_substr((string) $info['PushName'], 0, 255) : null,
+            in_array($media, ['audio', 'voice'], true) ? $this->voiceNote($message, $payload) : null,
         );
+    }
+
+    /**
+     * The audio to transcribe. WuzAPI downloads it and sends it as base64 (unless run with
+     * -skipmedia); without it, or when too long, the note is stored unheard.
+     *
+     * @param array<string, mixed> $message
+     * @param array<string, mixed> $payload
+     * @return array{base64: ?string, mime: string, seconds: int}
+     */
+    private function voiceNote(array $message, array $payload): array
+    {
+        $seconds = (int) ($message['audioMessage']['seconds'] ?? 0);
+        $base64 = $payload['base64'] ?? null;
+        $usable = is_string($base64) && $base64 !== ''
+            && $seconds <= (int) config('transcription.max_seconds')
+            && strlen($base64) <= (int) config('transcription.max_bytes') * 4 / 3 + 4;
+
+        return [
+            'base64'  => $usable ? $base64 : null,
+            'mime'    => (string) ($payload['mimeType'] ?? $message['audioMessage']['mimetype'] ?? 'audio/ogg'),
+            'seconds' => $seconds,
+        ];
     }
 
     /**

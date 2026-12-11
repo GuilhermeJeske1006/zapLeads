@@ -363,7 +363,8 @@ class ProspectingService
 
     private static function meters(float $radiusKm): int
     {
-        return (int) round(max(1, $radiusKm) * 1000);
+        // A radius beyond Earth's circumference already covers every possible location.
+        return (int) round(min(40_100, max(1, $radiusKm)) * 1000);
     }
 
     private function ensureStoreCoords(Empresa $empresa): ?array

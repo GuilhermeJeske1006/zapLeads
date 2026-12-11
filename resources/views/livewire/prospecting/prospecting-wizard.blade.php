@@ -168,8 +168,8 @@
 
                     <div class="flex items-center gap-2">
                         <label for="raio" class="text-sm text-gray-200">{{ __('messages.search_radius') }}</label>
-                        <input id="raio" type="number" wire:model="raioBuscaKm" min="1" max="50" step="0.5"
-                               class="w-24 px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 focus:outline-none focus:border-emerald-500">
+                        <input id="raio" type="number" wire:model="raioBuscaKm" min="1" step="any"
+                               class="w-36 px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 focus:outline-none focus:border-emerald-500">
                         <span class="text-sm text-gray-400">km</span>
                     </div>
                     @error('raioBuscaKm') <p class="text-xs text-red-400">{{ $message }}</p> @enderror

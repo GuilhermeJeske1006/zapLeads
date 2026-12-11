@@ -1,4 +1,4 @@
-<div class="flex h-full bg-gray-950 rounded-2xl border border-gray-800 overflow-hidden" style="height: calc(100vh - 8rem)">
+<div class="flex flex-1 min-h-0 bg-gray-950 rounded-2xl border border-gray-800 overflow-hidden">
 
     {{-- Toast notification overlay --}}
     <div
@@ -163,6 +163,9 @@
                                     : 'bg-gray-800 text-gray-100 ' . ($isSameSender ? 'rounded-bl-md' : 'rounded-bl-sm') }}">
                                 @if ($msg->type === 'image' && $msg->media_url)
                                     <img src="{{ $msg->media_url }}" alt="" class="rounded-lg max-w-xs mb-1">
+                                @endif
+                                @if ($msg->type === 'audio' && $msg->transcribed_at)
+                                    <span class="block text-xs opacity-60">🎤 {{ __('messages.audio_transcribed') }}</span>
                                 @endif
                                 <span>{{ $msg->message }}</span>
                                 @if ($msg->ai_generated)

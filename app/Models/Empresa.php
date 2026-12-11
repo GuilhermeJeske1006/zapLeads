@@ -134,6 +134,11 @@ class Empresa extends Model
         return $this->hasMany(Meeting::class);
     }
 
+    public function salesMaterials()
+    {
+        return $this->hasMany(SalesMaterial::class);
+    }
+
     public function sellers(): HasMany
     {
         return $this->hasMany(Seller::class);

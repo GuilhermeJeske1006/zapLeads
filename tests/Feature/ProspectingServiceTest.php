@@ -55,6 +55,36 @@ class ProspectingServiceTest extends TestCase
         $this->assertSame(6, $search->results_count);
     }
 
+    public function test_google_receives_the_requested_radius_above_fifty_kilometers(): void
+    {
+        $this->keywords(['padaria']);
+        $this->fakePlaces(['padaria' => [[$this->place('DISTANT', 1.0)]]]);
+
+        $search = $this->runSearch(radiusKm: 250);
+
+        $this->assertSame(1, $search->results_count);
+        Http::assertSent(function (Request $request) {
+            $rectangle = $request->data()['locationRestriction']['rectangle'] ?? null;
+
+            return $rectangle
+                && abs($rectangle['high']['latitude'] - (self::LAT + 250_000 / 111_320)) < 0.00001;
+        });
+    }
+
+    public function test_global_radius_keeps_provider_coordinates_valid(): void
+    {
+        $this->keywords(['padaria']);
+        $this->fakePlaces(['padaria' => [[$this->place('GLOBAL', 1.0)]]]);
+
+        $search = $this->runSearch(radiusKm: 1.0e20);
+
+        $this->assertSame('done', $search->status);
+        Http::assertSent(fn (Request $request) => ($request->data()['locationRestriction']['rectangle'] ?? null) === [
+            'low' => ['latitude' => -90, 'longitude' => -180],
+            'high' => ['latitude' => 90, 'longitude' => 180],
+        ]);
+    }
+
     public function test_pages_through_results_when_keywords_run_short(): void
     {
         $this->keywords(['padaria']);

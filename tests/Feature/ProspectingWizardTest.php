@@ -11,10 +11,12 @@ use App\Models\OutreachDraft;
 use App\Models\ProspectingSearch;
 use App\Models\User;
 use App\Services\Geo\GeocodingService;
+use App\Services\Prospecting\ProspectingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -73,6 +75,44 @@ class ProspectingWizardTest extends TestCase
         // The ICP and the address stay as they were in Minha Empresa.
         $this->empresa->refresh();
         $this->assertSame(['Salões de beleza, barbearias', 'Rua XV de Novembro, 100', 7.0], [$this->empresa->tipo_cliente_alvo, $this->empresa->endereco, (float) $this->empresa->raio_atendimento]);
+    }
+
+    public static function largeRadii(): array
+    {
+        return [[1250.5], [1_500_000.25]];
+    }
+
+    #[DataProvider('largeRadii')]
+    public function test_manual_search_accepts_a_large_radius_and_runs_with_autopilot_off(float $radiusKm): void
+    {
+        $this->empresa->update(['piloto_ativo' => false]);
+
+        Livewire::test(ProspectingWizard::class, ['empresa' => $this->empresa])
+            ->set('raioBuscaKm', $radiusKm)
+            ->call('buscar')
+            ->assertHasNoErrors()
+            ->assertSet('passo', 'resultados');
+
+        $search = ProspectingSearch::sole();
+        $this->assertSame($radiusKm, $search->radius_km);
+        $service = Mockery::mock(ProspectingService::class);
+        $service->shouldReceive('run')->once()->withArgs(fn ($queuedSearch, ...$args) => $queuedSearch->id === $search->id);
+        Queue::assertPushed(FindInternetLeadsJob::class, function (FindInternetLeadsJob $job) use ($service) {
+            $job->handle($service);
+
+            return true;
+        });
+        $this->assertFalse($this->empresa->fresh()->piloto_ativo);
+    }
+
+    public function test_search_radius_must_be_at_least_one_kilometer(): void
+    {
+        Livewire::test(ProspectingWizard::class, ['empresa' => $this->empresa])
+            ->set('raioBuscaKm', 0)
+            ->call('buscar')
+            ->assertHasErrors(['raioBuscaKm']);
+
+        Queue::assertNothingPushed();
     }
 
     public function test_first_search_fills_an_empty_sales_profile(): void
