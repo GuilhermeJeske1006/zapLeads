@@ -207,6 +207,15 @@ class ProspectingWizardTest extends TestCase
         $component->set('notaMin', '<script>')->assertSet('notaMin', '');
     }
 
+    public function test_minimum_rating_is_only_offered_when_places_have_ratings(): void
+    {
+        config(['places.provider' => 'overture']);
+        Livewire::test(ProspectingWizard::class, ['empresa' => $this->empresa])->assertDontSee(__('messages.filter_min_rating'));
+
+        config(['places.provider' => 'google']);
+        Livewire::test(ProspectingWizard::class, ['empresa' => $this->empresa])->assertSee(__('messages.filter_min_rating'));
+    }
+
     public function test_filters_chosen_with_the_search_come_back_with_it(): void
     {
         $search = $this->search(['filtros' => ['so_whatsapp' => false, 'sem_site' => true, 'nota_min' => '4']]);

@@ -282,7 +282,7 @@ class AIServiceTest extends TestCase
 
     public function test_evaluates_every_lead_in_batches_and_one_bad_batch_does_not_lose_the_rest(): void
     {
-        $leads = array_map(fn (int $id) => ['id' => $id, 'nome' => "Lead {$id}", 'tipos_google' => ['bakery'], 'nota_google' => 4.5], range(1, 40));
+        $leads = array_map(fn (int $id) => ['id' => $id, 'nome' => "Lead {$id}", 'categorias' => ['bakery'], 'nota_google' => 4.5], range(1, 40));
         $row = fn (int $id, int $fit, int $dor = 30, ?string $gancho = null) => [
             'id' => $id, 'fit' => $fit, 'motivo' => 'Padaria no raio', 'dor' => $dor, 'dor_provavel' => null, 'gancho' => $gancho,
         ];

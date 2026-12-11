@@ -150,7 +150,7 @@ class LeadScoringService
             'nome'            => $lead->nome,
             'cidade'          => $lead->cidade,
             'segmento'        => $dossie['segmento'] ?? null,
-            'tipos_google'    => $insights['types'] ?? null,
+            'categorias'      => $insights['types'] ?? null,
             'resumo_google'   => $dossie['resumo'] ?? null,
             'nota_google'     => $insights['rating'] ?? null,
             'avaliacoes'      => $insights['user_ratings_total'] ?? null,

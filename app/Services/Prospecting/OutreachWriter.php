@@ -130,7 +130,7 @@ class OutreachWriter
     public static function leadData(Lead $lead, array $extra = []): array
     {
         $facts = LeadScoringService::facts($lead);
-        unset($facts['id'], $facts['tipos_google']);
+        unset($facts['id'], $facts['categorias']);
         $insights = $lead->ai_insights ?? [];
 
         return array_filter([
