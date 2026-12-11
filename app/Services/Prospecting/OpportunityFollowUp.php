@@ -1,0 +1,111 @@
+<?php
+
+namespace App\Services\Prospecting;
+
+use App\Models\Empresa;
+use App\Models\Lead;
+use App\Models\Meeting;
+use App\Models\OpportunityTask;
+use App\Models\OutreachDraft;
+use App\Models\ScheduledCallback;
+use App\Models\SequenceEnrollment;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
+
+/** Projects existing automation into one next action, persisting only work that needs a person. */
+class OpportunityFollowUp
+{
+    public function next(Lead $lead): array
+    {
+        if ($lead->isOptedOut() || in_array($lead->status, ['descartado', 'convertido'], true)) {
+            return $this->action('closed', null, 'none', 'lead:'.$lead->id.':closed');
+        }
+        $manual = OpportunityTask::where('empresa_id', $lead->empresa_id)->where('lead_id', $lead->id)
+            ->where('kind', 'manual_follow_up')->where('status', 'open')->orderBy('due_at')->first();
+        if ($manual) {
+            return $this->action('manual_follow_up', $manual->due_at, 'human', $manual->source_key);
+        }
+        $conversation = $lead->empresa->conversations()->where('telefone_e164', $lead->telefone_e164)->first();
+        if ($conversation && !$conversation->botMayReply()) {
+            $kind = $conversation->status === 'blocked' ? 'validate_contact' : 'human_review';
+
+            return $this->action($kind, ($conversation->human_requested_at ?? $conversation->last_inbound_at ?? $conversation->created_at)
+                ->copy()->addHours(config('prospecting.human_response_hours')), 'human', 'conversation:'.$conversation->id.':'.$conversation->automation_mode);
+        }
+        $callback = ScheduledCallback::where('empresa_id', $lead->empresa_id)->where('lead_id', $lead->id)
+            ->whereIn('status', ScheduledCallback::ACTIVE)->latest('id')->first();
+        if ($callback) {
+            $waiting = $callback->status === 'awaiting_details';
+
+            return $this->action($waiting ? 'clarify_callback' : 'callback', $callback->due_at ?? $callback->created_at->copy()
+                ->addHours(config('prospecting.human_response_hours')), $waiting ? 'human' : 'bot', 'callback:'.$callback->id);
+        }
+        $meeting = $lead->meetings()->where('status', Meeting::SCHEDULED)->orderBy('starts_at')->first();
+        if ($meeting) {
+            $past = $meeting->ends_at->lte(now());
+
+            return $this->action($past ? 'record_meeting_result' : 'meeting', $past
+                ? $meeting->ends_at->copy()->addHours(config('prospecting.post_meeting_hours')) : $meeting->starts_at,
+                $past ? 'human' : 'bot', 'meeting:'.$meeting->id);
+        }
+        $last = $lead->meetings()->latest('starts_at')->first();
+        if ($last && in_array($last->status, [Meeting::NO_SHOW, Meeting::CANCELLED, Meeting::DONE], true)
+            && !in_array($lead->status, ['proposta'], true)) {
+            return $this->action($last->status === Meeting::NO_SHOW ? 'no_show_follow_up' : 'meeting_follow_up',
+                $last->updated_at->copy()->addHours(config('prospecting.post_meeting_hours')), 'human', 'meeting:'.$last->id.':'.$last->status);
+        }
+        if (in_array($lead->status, ['proposta', 'respondeu', 'reuniao'], true)) {
+            $proposal = $lead->status === 'proposta';
+            $since = $proposal ? $lead->milestones()->where('stage', 'proposta')->value('reached_at') : $conversation?->last_inbound_at;
+            $due = \Carbon\Carbon::parse($since ?? $lead->updated_at)->addHours(config($proposal
+                ? 'prospecting.proposal_follow_up_hours' : 'prospecting.human_response_hours'));
+
+            return $this->action($proposal ? 'proposal_follow_up' : 'qualify_interest', $due, 'human', 'lead:'.$lead->id.':'.$lead->status);
+        }
+        $draft = $lead->outreachDrafts()->whereIn('status', OutreachDraft::PENDING)->latest('id')->first();
+        if ($draft) {
+            return $this->action($draft->status === 'draft' ? 'review_message' : 'outreach',
+                $draft->scheduled_for ?? $draft->created_at, $draft->status === 'draft' ? 'human' : 'bot', 'draft:'.$draft->id);
+        }
+        $enrollment = SequenceEnrollment::where('lead_id', $lead->id)->where('status', 'active')->whereNotNull('next_send_at')->first();
+        if ($enrollment) {
+            return $this->action('cadence', $enrollment->next_send_at, 'bot', 'sequence:'.$enrollment->id);
+        }
+        $reason = app(ContactEligibility::class)->reason($lead, $conversation);
+        $kind = match ($reason) {
+            'permission_required' => 'collect_permission',
+            'contact_stale' => 'revalidate_contact',
+            null => $lead->isQualified() ? 'ready' : 'research',
+            default => 'validate_contact',
+        };
+
+        return $this->action($kind, $lead->created_at, 'human', 'lead:'.$lead->id.':'.$kind) + ['reason' => $reason];
+    }
+
+    public function reconcile(Empresa $empresa): void
+    {
+        $empresa->leads()->whereIn('source', ['internet', 'manual'])->eachById(function (Lead $lead) use ($empresa) {
+            DB::transaction(function () use ($lead, $empresa) {
+                $lead = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
+                $next = $this->next($lead);
+                OpportunityTask::where('empresa_id', $empresa->id)->where('lead_id', $lead->id)->where('status', 'open')
+                    ->where('source_key', '!=', $next['key'])->update(['status' => 'cancelled', 'completed_at' => now()]);
+                if ($next['owner'] === 'human') {
+                    $task = OpportunityTask::firstOrCreate(['empresa_id' => $empresa->id, 'source_key' => $next['key']], [
+                        'lead_id' => $lead->id, 'kind' => $next['kind'], 'assigned_to' => $empresa->user_id,
+                        'due_at' => $next['due_at'] ?? now(),
+                    ]);
+                    // A changed source can become relevant again; explicit completion remains respected.
+                    if ($task->status === 'cancelled') {
+                        $task->update(['status' => 'open', 'completed_at' => null, 'due_at' => $next['due_at'] ?? now()]);
+                    }
+                }
+            });
+        });
+    }
+
+    private function action(string $kind, ?CarbonInterface $due, string $owner, string $key): array
+    {
+        return ['kind' => $kind, 'due_at' => $due, 'owner' => $owner, 'key' => $key];
+    }
+}

@@ -47,7 +47,7 @@ class SimulatorSandbox
         File::ensureDirectoryExists((string) config('simulator.path'));
         File::put($this->path($empresaId), '');
 
-        $this->run($empresaId, fn () => Artisan::call('migrate', ['--database' => 'simulador', '--force' => true]));
+        $this->run($empresaId, static fn () => null);
     }
 
     /**
@@ -75,6 +75,11 @@ class SimulatorSandbox
         $this->active = true;
 
         try {
+            // Existing simulations survive deployments; update their schema before reading it.
+            if (Artisan::call('migrate', ['--database' => 'simulador', '--force' => true]) !== 0) {
+                throw new \RuntimeException('Could not update the simulator database: '.Artisan::output());
+            }
+
             return $callback();
         } finally {
             $this->active = false;

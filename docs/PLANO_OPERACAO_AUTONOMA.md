@@ -173,3 +173,12 @@ Primeira entrega recomendada: supervisão independente, alerta de execução par
 ## Limites desta análise
 
 Foram inspecionados arquitetura, piloto, enriquecimento, respostas, agenda, notificações, simulador e testes existentes. Não houve auditoria completa, inspeção de produção nem execução dos testes. O plano não altera configurações, código funcional ou a mudança preexistente em `.env.example`.
+
+
+## Implementação e validação — 11/12/2026
+
+O núcleo foi implementado e possui testes determinísticos para histórico de execução, sonda privada, orçamento reservado, recuperação limitada, pausa geral, controle humano da conversa, relatório periódico e autoteste diário isolado. A instalação e seus limites estão em [OPERACAO_AUTONOMA.md](OPERACAO_AUTONOMA.md).
+
+A suíte também exercita o funil existente de pesquisa até reunião. Os novos testes verificam isolamento por empresa, entrega incerta sem reenvio, rascunho duplicado, agenda, recuperação, limites separados, falha de chamada paga, configuração pelo painel e ida e volta da migração. O autoteste foi executado no ambiente local e passou nas seis verificações. A sonda identificou ausência de heartbeat do agendador e dos workers; a instalação de processos contínuos e do monitor externo ainda é necessária.
+
+Permanecem como integrações específicas: calendário externo, entrega real com contato autorizado, conciliação de fatura e otimização de variantes pelo resultado comercial. O teste diário não usa IA real, não comprova entrega externa e não substitui esses exercícios. Pesquisa web com ferramentas de IA não roda no modo com orçamento reservado; o manual de operação explica essa restrição.

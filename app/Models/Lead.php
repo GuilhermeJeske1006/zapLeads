@@ -14,6 +14,16 @@ class Lead extends Model
 {
     use HasFactory;
 
+    public function outreachDrafts(): HasMany
+    {
+        return $this->hasMany(OutreachDraft::class);
+    }
+
+    public function milestones(): HasMany
+    {
+        return $this->hasMany(LeadMilestone::class);
+    }
+
     protected $fillable = [
         'empresa_id',
         'prospecting_search_id',

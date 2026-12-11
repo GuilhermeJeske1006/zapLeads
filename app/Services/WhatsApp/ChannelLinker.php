@@ -7,6 +7,7 @@ use App\Models\WhatsAppChannel;
 use App\Services\ChannelHealthService;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
 use App\Support\Phone;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -127,6 +128,10 @@ class ChannelLinker
             default => null,
         };
         if ($account['phone']) {
+            if ($channel->numero !== $account['phone']) {
+                $channel->profile_name = null;
+                Cache::forget("whatsapp-profile:{$channel->id}");
+            }
             $channel->numero = $account['phone'];
         }
         $channel->save();

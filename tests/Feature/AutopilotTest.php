@@ -43,6 +43,32 @@ class AutopilotTest extends TestCase
         $this->channel($this->empresa);
     }
 
+    public function test_disconnected_channels_block_activation_and_acquisition(): void
+    {
+        $this->empresa->whatsappChannels()->update(['status' => 'disconnected']);
+        $this->assertContains('canal', $this->autopilot()->blockers($this->empresa->fresh()));
+        $this->run_();
+        Queue::assertNotPushed(FindInternetLeadsJob::class);
+        try {
+            app(\App\Services\Autopilot\OperationControl::class)->activate($this->empresa);
+            $this->fail('Canal desconectado não pode ativar operação completa.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('operation', $exception->errors());
+        }
+    }
+
+    public function test_a_connected_channel_allows_operation_when_another_is_disconnected(): void
+    {
+        $this->empresa->whatsappChannels()->update(['status' => 'disconnected']);
+        $connected = $this->channel($this->empresa);
+        $connected->update(['status' => 'connected']);
+
+        $this->assertNotContains('canal', $this->autopilot()->blockers($this->empresa->fresh()));
+        app(\App\Services\Autopilot\OperationControl::class)->activate($this->empresa);
+        $this->assertTrue($this->empresa->fresh()->piloto_ativo);
+        Queue::assertPushed(RunAutopilotJob::class);
+    }
+
     public function test_queues_the_best_qualified_leads_up_to_the_daily_limit(): void
     {
         $low = $this->lead($this->empresa, ['lead_score' => 10]);
@@ -60,6 +86,44 @@ class AutopilotTest extends TestCase
         $this->assertEqualsCanonicalizing([$best->id, $second->id, $third->id], $this->empresa->outreachDrafts()->pluck('lead_id')->all());
         $this->assertNotContains($low->id, $this->empresa->outreachDrafts()->pluck('lead_id')->all());
         Queue::assertPushed(GenerateOutreachDraftJob::class, 3);
+    }
+
+    public function test_daily_target_is_capped_by_the_sum_of_usable_channel_limits(): void
+    {
+        $this->empresa->update(['piloto_abordagens_dia' => 10]);
+        $this->empresa->whatsappChannels()->update(['limite_diario_prospeccao' => 1]);
+        $second = $this->channel($this->empresa);
+        $second->update(['limite_diario_prospeccao' => 2]);
+        $disconnected = $this->channel($this->empresa);
+        $disconnected->update(['status' => 'disconnected', 'limite_diario_prospeccao' => 100]);
+        $paused = $this->channel($this->empresa);
+        $paused->update(['prospeccao_pausada_em' => now(), 'limite_diario_prospeccao' => 100]);
+        foreach (range(1, 6) as $n) {
+            $this->lead($this->empresa);
+        }
+
+        $this->run_();
+        $this->run_();
+
+        Queue::assertPushed(GenerateOutreachDraftJob::class, 3);
+        $this->assertDatabaseCount('outreach_drafts', 3);
+    }
+
+    public function test_no_new_first_contacts_are_queued_when_followups_fill_daily_capacity(): void
+    {
+        $channel = $this->empresa->whatsappChannels()->first();
+        $channel->update(['limite_diario_prospeccao' => 1]);
+        OutreachDraft::create([
+            'empresa_id' => $this->empresa->id,
+            'lead_id' => $this->lead($this->empresa)->id,
+            'whatsapp_channel_id' => $channel->id,
+            'status' => 'approved', 'etapa' => 1, 'scheduled_for' => now()->addHour(),
+        ]);
+        $this->lead($this->empresa);
+
+        $this->run_();
+
+        Queue::assertNotPushed(GenerateOutreachDraftJob::class);
     }
 
     public function test_never_approaches_a_number_the_empresa_already_knows(): void

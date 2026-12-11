@@ -14,7 +14,9 @@ use App\Services\Places\PlacesDatabase;
 use App\Services\Agenda\AvailabilityService;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
+use App\Services\Prospecting\OutreachScheduler;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
@@ -51,7 +53,8 @@ class AutopilotService
     public function blockers(Empresa $empresa): array
     {
         $user = $empresa->user;
-        $channels = $empresa->whatsappChannels()->sendable()->get();
+        $channels = $empresa->whatsappChannels()->sendable()->get()
+            ->reject(fn ($channel) => $channel->isUnlinked());
 
         return array_keys(array_filter([
             // The same rule that lets the user into the app (EnsureOnboardingComplete).
@@ -61,8 +64,20 @@ class AutopilotService
             'canal'       => $channels->isEmpty(),
             'canal_pausado' => $channels->isNotEmpty() && $channels->every->isProspectingPaused(),
             'ia'          => !config('services.anthropic.key'),
+            'autoteste' => $this->selfTestFailed(),
+            'infraestrutura' => config('operations.require_runtime_health') && !app(OperationReadiness::class)->report()['healthy'],
             'locais'      => config('places.provider', 'overture') === 'overture' && !$this->places->exists(),
         ]));
+    }
+
+    private function selfTestFailed(): bool
+    {
+        $row = \Illuminate\Support\Facades\DB::table('automation_heartbeats')->where('name', 'self-test')->first();
+        if (!$row) {
+            return false; // Existing installations can run their first smoke test during deployment.
+        }
+        return CarbonImmutable::parse($row->seen_at)->lt(now()->subHours(26))
+            || (json_decode($row->details ?? '{}', true)['passed'] ?? false) !== true;
     }
 
     public function run(Empresa $empresa): void
@@ -90,29 +105,28 @@ class AutopilotService
 
     private function round(Empresa $empresa): array
     {
-
-            if ($blockers = $this->blockers($empresa)) {
-                foreach ($blockers as $blocker) {
-                    AutopilotEvent::recordOnce($empresa, 'blocked', ['motivo' => $blocker]);
-                }
-                return ['status' => 'blocked', 'details' => ['blockers' => $blockers]];
+        if ($blockers = $this->blockers($empresa)) {
+            foreach ($blockers as $blocker) {
+                AutopilotEvent::recordOnce($empresa, 'blocked', ['motivo' => $blocker]);
             }
+            return ['status' => 'blocked', 'details' => ['blockers' => $blockers]];
+        }
 
-            // Only new searches and first messages stop here: who already replied keeps being answered.
-            if ($this->spentToday($empresa) >= $empresa->piloto_gasto_dia_usd) {
-                AutopilotEvent::recordOnce($empresa, 'budget', ['teto' => number_format($empresa->piloto_gasto_dia_usd, 2)]);
-                return ['status' => 'budget'];
-            }
+        // Only new searches and first messages stop here: who already replied keeps being answered.
+        if ($this->spentToday($empresa) >= $empresa->piloto_gasto_dia_usd) {
+            AutopilotEvent::recordOnce($empresa, 'budget', ['teto' => number_format($empresa->piloto_gasto_dia_usd, 2)]);
+            return ['status' => 'budget'];
+        }
 
-            if ($empresa->agenda_ativa && app(AvailabilityService::class)->freeSlots($empresa) === []) {
-                AutopilotEvent::recordOnce($empresa, 'agenda_full');
-                return ['status' => 'capacity'];
-            }
+        if ($empresa->agenda_ativa && app(AvailabilityService::class)->freeSlots($empresa) === []) {
+            AutopilotEvent::recordOnce($empresa, 'agenda_full');
+            return ['status' => 'capacity'];
+        }
 
-            $this->approach($empresa);
-            $this->replenish($empresa);
+        $this->approach($empresa);
+        $this->replenish($empresa);
 
-            return ['status' => 'completed'];
+        return ['status' => 'completed'];
     }
 
     /** US$ of paid calls attributed to the empresa since midnight in its timezone. */
@@ -129,50 +143,117 @@ class AutopilotService
         return $empresa->outreachDrafts()
             ->where('etapa', 0)
             ->where('indicacao', false)
+            ->where(fn ($q) => $q->where('status', '!=', 'skipped')->orWhereNull('erro')->orWhere('erro', '!=', 'operation_paused'))
             ->where('created_at', '>=', $this->startOfToday($empresa))
             ->count();
     }
 
     /**
-     * Leads worth a first message that never got one, best score first, one per number. A number the
-     * empresa already knows (a conversation, a customer of the catalog, another lead that was
-     * drafted, approached, moved in the funnel or opted out) is not a stranger.
+     * Leads worth a first message that never got one, best score first, one per number.
      *
      * @return Collection<int, Lead>
      */
     public function candidates(Empresa $empresa): Collection
     {
-        return $empresa->leads()
-            ->whereIn('source', ['internet', 'manual'])
-            ->where(fn ($q) => $q->where('status', 'novo')->orWhereNull('status'))
-            ->whereNull('opted_out_at')
-            ->where(fn ($q) => $q->whereNull('cnpj_match_status')->orWhere('cnpj_match_status', '!=', 'ambiguo'))
-            ->whereNotNull('telefone_e164')
-            // Still being looked up: the number may change.
-            ->where(fn ($q) => $q->whereNull('enrichment_status')->orWhereNotIn('enrichment_status', ['pending', 'running']))
-            // Anything ever drafted (skipped ones included) was already decided on.
-            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('outreach_drafts')->whereColumn('outreach_drafts.lead_id', 'leads.id'))
-            ->whereDoesntHave('outreachAttempts')
-            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('conversations')
-                ->whereColumn('conversations.empresa_id', 'leads.empresa_id')
-                ->whereColumn('conversations.telefone_e164', 'leads.telefone_e164'))
-            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('leads as outro')
-                ->whereColumn('outro.empresa_id', 'leads.empresa_id')
-                ->whereColumn('outro.telefone_e164', 'leads.telefone_e164')
-                ->whereColumn('outro.id', '!=', 'leads.id')
-                ->where(fn ($known) => $known
-                    ->whereNotIn('outro.source', ['internet', 'manual'])
-                    ->orWhere('outro.status', '!=', 'novo')
-                    ->orWhereNotNull('outro.opted_out_at')
-                    ->orWhereExists(fn ($d) => $d->selectRaw('1')->from('outreach_drafts')->whereColumn('outreach_drafts.lead_id', 'outro.id'))
-                    ->orWhereExists(fn ($a) => $a->selectRaw('1')->from('outreach_attempts')->whereColumn('outreach_attempts.lead_id', 'outro.id'))))
-            ->orderByDesc('lead_score')
+        $query = $this->prospects($empresa);
+        foreach ($this->filters() as $filter) {
+            $query->where($filter);
+        }
+
+        return $query->orderByDesc('lead_score')
             ->orderBy('id')
             // Only what isQualified() reads: this runs every round and on the panel.
-            ->get(['leads.id', 'telefone_e164', 'enrichment_status', 'contact_confidence', 'ai_insights', 'lead_score'])
+            ->get(['leads.id', 'empresa_id', 'telefone_e164', 'enrichment_status', 'enriched_at', 'contact_confidence', 'ai_insights', 'lead_score'])
             ->filter(fn (Lead $lead) => $lead->isQualified())
             ->unique('telefone_e164')
             ->values();
+    }
+
+    /**
+     * How many leads survive each rule of candidates(), so an empty list can be explained.
+     *
+     * @return array<string, int> keys of "autopilot_funnel_*"
+     */
+    public function selectionFunnel(Empresa $empresa): array
+    {
+        $query = $this->prospects($empresa);
+        $funnel = ['total' => (clone $query)->count()];
+        foreach ($this->filters() as $step => $filter) {
+            $funnel[$step] = $query->where($filter)->count();
+        }
+
+        return $funnel + ['qualified' => $this->candidates($empresa)->count()];
+    }
+
+    private function prospects(Empresa $empresa): HasMany
+    {
+        return $empresa->leads()->whereIn('source', ['internet', 'manual']);
+    }
+
+    /**
+     * A number the empresa already knows (a conversation, a customer of the catalog, another lead
+     * that was drafted, approached, moved in the funnel or opted out) is not a stranger.
+     *
+     * @return array<string, \Closure>
+     */
+    private function filters(): array
+    {
+        return [
+            'never_approached' => fn ($query) => $query
+                ->where(fn ($q) => $q->where('status', 'novo')->orWhereNull('status'))
+                ->whereNull('opted_out_at')
+                // Anything ever drafted was already decided on.
+                ->whereNotExists(fn ($q) => $this->decidedDrafts($q)->whereColumn('outreach_drafts.lead_id', 'leads.id'))
+                ->whereDoesntHave('outreachAttempts')
+                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('conversations')
+                    ->whereColumn('conversations.empresa_id', 'leads.empresa_id')
+                    ->whereColumn('conversations.telefone_e164', 'leads.telefone_e164'))
+                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('leads as outro')
+                    ->whereColumn('outro.empresa_id', 'leads.empresa_id')
+                    ->whereColumn('outro.telefone_e164', 'leads.telefone_e164')
+                    ->whereColumn('outro.id', '!=', 'leads.id')
+                    ->where(fn ($known) => $known
+                        ->whereNotIn('outro.source', ['internet', 'manual'])
+                        ->orWhere('outro.status', '!=', 'novo')
+                        ->orWhereNotNull('outro.opted_out_at')
+                        ->orWhereExists(fn ($d) => $this->decidedDrafts($d)->whereColumn('outreach_drafts.lead_id', 'outro.id'))
+                        ->orWhereExists(fn ($a) => $a->selectRaw('1')->from('outreach_attempts')->whereColumn('outreach_attempts.lead_id', 'outro.id')))),
+
+            'identified' => fn ($query) => $query
+                ->where(fn ($q) => $q->whereNull('cnpj_match_status')->orWhere('cnpj_match_status', '!=', 'ambiguo')),
+
+            'contactable' => fn ($query) => $query
+                ->whereNotNull('telefone_e164')
+                ->where(fn ($q) => $q->whereNull('enriched_at')
+                    ->orWhere('enriched_at', '>=', now()->subDays(config('prospecting.contact_valid_days')))
+                    ->orWhereHas('contacts', fn ($contacts) => $contacts->whereColumn('lead_contacts.valor_e164', 'leads.telefone_e164')
+                        ->where('verificado_em', '>=', now()->subDays(config('prospecting.contact_valid_days')))))
+                // Same rule as ContactPermissionService::blocks().
+                ->where(fn ($q) => $q->whereExists(fn ($p) => $this->permissionRows($p)
+                    ->where('granted_at', '<=', now())->whereNull('revoked_at')
+                    ->where(fn ($valid) => $valid->whereNull('expires_at')->orWhere('expires_at', '>', now())))
+                    ->when(!config('prospecting.require_permission'), fn ($rule) => $rule
+                        ->orWhereNotExists(fn ($p) => $this->permissionRows($p)->whereNotNull('revoked_at'))))
+                // Still being looked up: the number may change.
+                ->where(fn ($q) => $q->whereNull('enrichment_status')->orWhereNotIn('enrichment_status', ['pending', 'running'])),
+        ];
+    }
+
+    /** Drafts a person or a send decided on: the ones the emergency pause threw away don't count. */
+    private function decidedDrafts($query)
+    {
+        return $query->selectRaw('1')->from('outreach_drafts')
+            ->where(fn ($q) => $q->where('outreach_drafts.status', '!=', 'skipped')
+                ->orWhereNull('outreach_drafts.erro')
+                ->orWhere('outreach_drafts.erro', '!=', 'operation_paused'));
+    }
+
+    private function permissionRows($query)
+    {
+        return $query->selectRaw('1')->from('contact_permissions')
+            ->whereColumn('contact_permissions.empresa_id', 'leads.empresa_id')
+            ->whereColumn('contact_permissions.telefone_e164', 'leads.telefone_e164')
+            ->where('purpose', 'prospecting');
     }
 
     private function approach(Empresa $empresa): void
@@ -182,18 +263,24 @@ class AutopilotService
             return;
         }
 
-        $quota = $empresa->piloto_abordagens_dia - $this->queuedToday($empresa);
+        $channels = $empresa->whatsappChannels()->sendable()->get()
+            ->reject(fn ($channel) => $channel->isUnlinked() || $channel->isProspectingPaused());
+        $dailyTarget = min($empresa->piloto_abordagens_dia, $channels->sum('limite_diario_prospeccao'));
+        $available = $channels->sum(fn ($channel) => max(0,
+            $channel->limite_diario_prospeccao - app(OutreachScheduler::class)->usedToday($channel)
+        ));
+        $quota = min($dailyTarget - $this->queuedToday($empresa), $available);
 
         // First messages not sent yet, to review or waiting for their slot: never more than one day
         // of them, so neither an unread queue nor a full channel grows a backlog.
         $waiting = $empresa->outreachDrafts()->where('etapa', 0)->whereIn('status', OutreachDraft::PENDING)->count();
-        if ($waiting >= $empresa->piloto_abordagens_dia) {
+        if ($waiting >= $dailyTarget) {
             if (!$empresa->prospeccao_envio_automatico) {
                 AutopilotEvent::recordOnce($empresa, 'review_full', ['total' => $waiting]);
             }
             return;
         }
-        $quota = min($quota, $empresa->piloto_abordagens_dia - $waiting);
+        $quota = min($quota, $dailyTarget - $waiting);
 
         if ($quota <= 0) {
             return;

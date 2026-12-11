@@ -101,15 +101,20 @@ class AngleExperimentTest extends TestCase
     private function attempts(string $angle, int $count, int $replies = 0, int $etapa = 0): void
     {
         foreach (range(1, $count) as $i) {
-            OutreachAttempt::create([
+            $lead = Lead::create(['empresa_id' => $this->empresa->id, 'nome' => 'Contato fictício', 'telefone' => '+5547999998888']);
+            if ($i <= $replies) {
+                \App\Models\LeadMilestone::record($lead, 'interesse', evidence: 'Interesse explícito fictício.');
+            }
+            $attempt = OutreachAttempt::create([
                 'empresa_id'   => $this->empresa->id,
-                'lead_id'      => $this->lead->id,
+                'lead_id'      => $lead->id,
                 'canal'        => 'assisted',
                 'mensagem'     => 'Oi?',
                 'variante'     => $angle,
                 'etapa'        => $etapa,
                 'responded_at' => $i <= $replies ? now() : null,
             ]);
+            $attempt->forceFill(['created_at' => now()->subDays(8)])->save();
         }
     }
 }

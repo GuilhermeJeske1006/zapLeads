@@ -15,6 +15,9 @@ class IncidentService
             ['empresa_id' => $empresa->id, 'key' => $key],
             ['details' => $details, 'severity' => $severity],
         );
+        if ($incident->resolved_at !== null) {
+            $incident->fill(['attempts' => 0, 'next_retry_at' => null, 'last_alerted_at' => null]);
+        }
         $incident->fill(['details' => $details, 'severity' => $severity, 'resolved_at' => null])->save();
 
         return $incident;

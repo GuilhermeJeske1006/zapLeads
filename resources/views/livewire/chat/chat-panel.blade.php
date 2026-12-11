@@ -96,6 +96,12 @@
     {{-- Chat Area --}}
     <div class="flex-1 flex flex-col min-w-0">
         @if ($activeConversation)
+            @if ($activeConversation->automation_mode !== 'bot')
+                <div class="p-3 text-sm text-yellow-300 bg-gray-900 flex items-center justify-between">
+                    <span>{{ __('operations.mode_' . $activeConversation->automation_mode) }}</span>
+                    <button type="button" wire:click="returnToBot" class="px-3 py-2 border border-gray-700 rounded-lg">{{ __('operations.return_bot') }}</button>
+                </div>
+            @endif
             {{-- Chat Header --}}
             <div class="px-6 py-4 bg-gray-900 border-b border-gray-800 flex items-center gap-4">
                 <div class="w-10 h-10 rounded-full bg-linear-to-br from-green-500 to-emerald-700 flex items-center justify-center text-sm font-bold text-white shrink-0">

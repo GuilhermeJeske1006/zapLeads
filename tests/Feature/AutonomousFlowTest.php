@@ -80,6 +80,8 @@ class AutonomousFlowTest extends TestCase
         $this->assertSame('done', $search->status, (string) $search->error);
         $this->assertSame(2, Lead::count());
 
+        Lead::all()->each(fn (Lead $lead) => $this->permit($lead));
+
         // Round 2: one first message (the daily limit), written and sent without review.
         $this->travel(10)->minutes();
         $this->artisan('autopilot:run')->assertSuccessful();

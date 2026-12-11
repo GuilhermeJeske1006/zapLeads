@@ -48,7 +48,7 @@ trait MakesProspects
         static $n = 0;
         $n++;
 
-        return Lead::create($attributes + [
+        $lead = Lead::create($attributes + [
             'empresa_id'  => $empresa->id,
             'nome'        => "Barbearia {$n}",
             'telefone'    => sprintf('+55 47 99280-%04d', $n),
@@ -57,6 +57,17 @@ trait MakesProspects
             'lead_score'  => 70,
             'ai_insights' => ['match_score' => 90],
         ])->fresh();
+        $this->permit($lead);
+
+        return $lead;
+    }
+
+    private function permit(Lead $lead): void
+    {
+        if ($lead->telefone_e164) {
+            app(\App\Services\Prospecting\ContactPermissionService::class)->grant(
+                $lead->empresa, $lead->telefone_e164, 'written_request', 'Autorização explícita de teste, destinatário fictício.');
+        }
     }
 
     /** The lead was already approached: ReplyPlaybook leads the conversation. */

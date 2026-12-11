@@ -180,7 +180,13 @@ class OutreachQueueTest extends TestCase
 
     private function lead(string $nome, string $telefone, ?Empresa $empresa = null): Lead
     {
-        return Lead::create(['empresa_id' => ($empresa ?? $this->empresa)->id, 'nome' => $nome, 'telefone' => $telefone]);
+        $lead = Lead::create(['empresa_id' => ($empresa ?? $this->empresa)->id, 'nome' => $nome, 'telefone' => $telefone]);
+        if ($lead->telefone_e164) {
+            app(\App\Services\Prospecting\ContactPermissionService::class)->grant(
+                ($empresa ?? $this->empresa), $lead->telefone_e164, 'written_request', 'Autorização explícita de teste, destinatário fictício.');
+        }
+
+        return $lead;
     }
 
     private function channel(): WhatsAppChannel

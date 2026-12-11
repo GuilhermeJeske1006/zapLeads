@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Services\Prospecting;
+
+use App\Models\Conversation;
+use App\Models\Lead;
+
+/** A recipient's current eligibility, checked both when scheduling and immediately before sending. */
+class ContactEligibility
+{
+    public function __construct(private readonly ContactPermissionService $permissions) {}
+
+    public function reason(Lead $lead, ?Conversation $conversation = null, bool $requiresPermission = true): ?string
+    {
+        $lead = $lead->fresh();
+        if ($conversation && (int) $conversation->empresa_id !== (int) $lead->empresa_id) {
+            return 'recipient_mismatch';
+        }
+        $conversation = $conversation?->fresh() ?? Conversation::where('empresa_id', $lead->empresa_id)
+            ->where('telefone_e164', $lead->telefone_e164)->first();
+        $phone = $conversation?->telefone_e164 ?? $lead->telefone_e164;
+
+        if ($lead->empresa()->value('operacao_pausada_at')) {
+            return 'operation_paused';
+        }
+        if (!$phone) {
+            return 'invalid_phone';
+        }
+        if ($lead->isOptedOut() || $conversation?->status === 'blocked') {
+            return 'opted_out';
+        }
+        if ($conversation && !$conversation->botMayReply()) {
+            return 'human_takeover';
+        }
+        if (in_array($lead->status, ['descartado', 'convertido'], true)) {
+            return 'lead_moved';
+        }
+        if ($lead->cnpj_match_status === 'ambiguo') {
+            return 'identity_ambiguous';
+        }
+        if ($requiresPermission && $this->permissions->blocks($lead->empresa_id, $phone)) {
+            return 'permission_required';
+        }
+        if ($requiresPermission && $lead->enriched_at?->lt(now()->subDays(config('prospecting.contact_valid_days')))) {
+            $contact = $lead->contacts()->where('valor_e164', $phone)->first();
+            if (!$contact?->verificado_em || $contact->verificado_em->lt(now()->subDays(config('prospecting.contact_valid_days')))) {
+                return 'contact_stale';
+            }
+        }
+
+        return null;
+    }
+
+    public function assert(Lead $lead, ?Conversation $conversation = null): void
+    {
+        if ($reason = $this->reason($lead, $conversation)) {
+            throw new OutreachException($reason);
+        }
+    }
+}

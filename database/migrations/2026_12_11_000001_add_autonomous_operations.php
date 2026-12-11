@@ -75,6 +75,7 @@ return new class extends Migration
         Schema::dropIfExists('automation_incidents');
         Schema::dropIfExists('autopilot_runs');
         Schema::table('messages', function (Blueprint $table) {
+            $table->dropUnique(['outreach_draft_id']);
             $table->dropConstrainedForeignId('outreach_draft_id');
         });
         Schema::table('conversations', function (Blueprint $table) {

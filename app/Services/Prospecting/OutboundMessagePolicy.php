@@ -1,0 +1,73 @@
+<?php
+
+namespace App\Services\Prospecting;
+
+use App\Models\Message;
+use App\Models\ScheduledCallback;
+
+/** Final guard at the provider boundary, including messages already waiting in a queue. */
+class OutboundMessagePolicy
+{
+    public function reason(Message $message, int $empresaId, string $phone): ?string
+    {
+        $message = $message->fresh();
+        $conversation = $message->conversation;
+        if ((int) $conversation->empresa_id !== $empresaId || $conversation->telefone_e164 !== $phone) {
+            return 'recipient_mismatch';
+        }
+        if ($conversation->empresa?->operacao_pausada_at || $conversation->status === 'blocked') {
+            return 'operation_paused';
+        }
+        $draft = $message->outreach_draft_id ? \App\Models\OutreachDraft::find($message->outreach_draft_id) : null;
+        $purpose = $message->automation_purpose ?? ($draft ? 'prospecting' : null);
+        if ($purpose === null) {
+            return $message->ai_generated ? 'legacy_automation_review' : null;
+        }
+        if (!$conversation->botMayReply($purpose === 'handover')) {
+            return 'human_takeover';
+        }
+        $lead = $draft?->lead ?? $conversation->lead;
+        if ($lead && ((int) $lead->empresa_id !== $empresaId || $lead->isOptedOut())) {
+            return 'opted_out';
+        }
+        if ($purpose === 'prospecting') {
+            if (!$lead || ($draft && $lead->telefone_e164 !== $phone)) {
+                return 'recipient_mismatch';
+            }
+            if ($conversation->whatsappChannel?->isProspectingPaused()) {
+                return 'channel_paused';
+            }
+
+            return app(ContactEligibility::class)->reason($lead, $conversation);
+        }
+        if ($purpose !== 'meeting_reminder' && !$conversation->empresa?->bot_ativo) {
+            return 'bot_disabled';
+        }
+        // "Are you still there?" must not follow an answer that arrived while it was queued.
+        if ($purpose === 'silence_nudge' && $conversation->messages()->where('sender', 'lead')->where('id', '>', $message->id)->exists()) {
+            return 'contact_replied';
+        }
+        if ($purpose === 'meeting_reminder') {
+            $meeting = \App\Models\Meeting::where('empresa_id', $empresaId)->find($message->meeting_id);
+            if (!$meeting || $meeting->status !== \App\Models\Meeting::SCHEDULED || $meeting->starts_at->lte(now())
+                || (int) $meeting->lead_id !== (int) $lead?->id
+                || ($meeting->conversation_id && (int) $meeting->conversation_id !== (int) $conversation->id)) {
+                return 'meeting_cancelled';
+            }
+        }
+        if ($purpose === 'callback') {
+            $callback = ScheduledCallback::where('message_id', $message->id)->first();
+            if (!$callback || $callback->status !== 'queued' || !$callback->conversation?->botMayReply()
+                || $callback->recipient_phone !== $phone || $callback->lead?->status === 'descartado'
+                || $callback->due_at?->lt(now()->subHours(config('prospecting.max_callback_lateness_hours')))) {
+                return 'callback_cancelled';
+            }
+            if ($phone !== $callback->conversation->telefone_e164
+                && app(ContactPermissionService::class)->blocks($empresaId, $phone)) {
+                return 'permission_required';
+            }
+        }
+
+        return null;
+    }
+}

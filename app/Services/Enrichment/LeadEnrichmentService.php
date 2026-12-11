@@ -41,6 +41,14 @@ class LeadEnrichmentService
         WhatsAppCheckStep::class,
     ];
 
+    /** Only the steps that cost nothing (leads:enrich-receita). */
+    private const FREE_STEPS = [
+        WebsiteScrapeStep::class,
+        CnpjMatchStep::class,
+        CnpjStep::class,
+        WhatsAppCheckStep::class,
+    ];
+
     /** A lead enriched less than this long ago is not paid for again. */
     private const FRESH_DAYS = 30;
 
@@ -52,12 +60,13 @@ class LeadEnrichmentService
     /**
      * $searchId: the search whose batch asked for it, which pays for it (null for "Buscar contatos").
      * $companyOnly: only the registry and the contacts again (the user picked the company).
+     * $free: no paid step and no Claude call; the score is recomputed from what the lead has.
      */
-    public function enrich(Lead $lead, ?int $searchId = null, bool $companyOnly = false): void
+    public function enrich(Lead $lead, ?int $searchId = null, bool $companyOnly = false, bool $free = false): void
     {
         $this->meter->within(
             ['empresa_id' => $lead->empresa_id, 'prospecting_search_id' => $searchId, 'lead_id' => $lead->id, 'origem' => 'enriquecimento'],
-            fn () => $this->run($lead, $companyOnly),
+            fn () => $this->run($lead, $companyOnly, $free),
         );
     }
 
@@ -79,6 +88,7 @@ class LeadEnrichmentService
             // Data of the company that was there before.
             $lead->fill(['razao_social' => null, 'porte' => null, 'is_mei' => null, 'natureza_juridica' => null, 'decisor_nome' => null, 'decisor_cargo' => null]);
             $lead->socios()->delete();
+            $lead->dossie = array_diff_key($lead->dossie ?? [], array_flip(['capital_social', 'filiais', 'outras_empresas', 'homonimos_ignorados', 'contato_receita_ignorado']));
         }
 
         $lead->save();
@@ -116,14 +126,20 @@ class LeadEnrichmentService
         $lead->save();
     }
 
-    private function run(Lead $lead, bool $companyOnly = false): void
+    private function run(Lead $lead, bool $companyOnly = false, bool $free = false): void
     {
         $lead->update(['enrichment_status' => 'running']);
 
         $ctx = new EnrichmentContext($lead, $lead->empresa?->country ?? 'BR');
         $this->seed($lead, $ctx);
 
-        foreach ($companyOnly ? self::COMPANY_STEPS : self::STEPS as $step) {
+        $steps = match (true) {
+            $companyOnly => self::COMPANY_STEPS,
+            $free        => self::FREE_STEPS,
+            default      => self::STEPS,
+        };
+
+        foreach ($steps as $step) {
             if ($ctx->discarded !== null) {
                 break;
             }
@@ -142,7 +158,7 @@ class LeadEnrichmentService
             }
         } else {
             app(ContactResolverStep::class)->run($lead, $ctx);
-            if ($companyOnly) {
+            if ($companyOnly || $free) {
                 $this->scoring->score($lead);   // a company choice changes contacts, not fit or pain: no AI call
             } else {
                 $this->rescore($lead);

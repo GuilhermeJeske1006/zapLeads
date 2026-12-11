@@ -148,6 +148,7 @@ class ChannelHealthTest extends TestCase
     {
         $outreach = app(OutreachService::class);
         $lead = Lead::create(['empresa_id' => $this->empresa->id, 'nome' => 'Studio Bella', 'telefone' => '+55 47 99280-1006']);
+        app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, $lead->telefone_e164, 'written_request', 'Autorização explícita do destinatário fictício.');
         Conversation::create(['empresa_id' => $this->empresa->id, 'telefone' => $lead->telefone, 'whatsapp_channel_id' => $this->channel->id, 'last_inbound_at' => now()]);
         $draft = OutreachDraft::create(['empresa_id' => $this->empresa->id, 'lead_id' => $lead->id, 'texto_final' => 'Oi! Tudo bem por aí?', 'status' => 'draft']);
         $approved = OutreachDraft::create(['empresa_id' => $this->empresa->id, 'lead_id' => $lead->id, 'texto_final' => 'Oi!', 'status' => 'approved', 'scheduled_for' => now()]);

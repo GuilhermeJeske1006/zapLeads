@@ -39,7 +39,7 @@ class ReferralService
     ) {}
 
     /** An inbound $message, once the opt-out check let it through. */
-    public function learnFrom(Message $message): void
+    public function learnFrom(Message $message, bool $deferCallback = true): void
     {
         $conversation = $message->conversation;
         $e164 = $conversation?->telefone_e164;
@@ -56,11 +56,18 @@ class ReferralService
             }
 
             // The owner wrote: a number they type is theirs to give, not a referral.
-            if ($contact?->dono_confirmado_em || $this->confirmOwner($lead, $contact, (string) $conversation->perfil_nome)) {
+            if ($conversation->status !== 'blocked'
+                && ($contact?->dono_confirmado_em || $this->confirmOwner($lead, $contact, (string) $conversation->perfil_nome))) {
                 continue;
             }
 
-            $this->readReferral($lead, $e164, (string) $message->message);
+            if ($deferCallback && $conversation->empresa?->bot_ativo
+                && (CallbackService::mayRequestCallback((string) $message->message)
+                    || \App\Models\ScheduledCallback::where('conversation_id', $conversation->id)->where('status', 'awaiting_details')->exists())) {
+                continue;
+            }
+
+            $this->readReferral($lead, $e164, $message);
         }
     }
 
@@ -105,8 +112,9 @@ class ReferralService
         return true;
     }
 
-    private function readReferral(Lead $lead, string $e164, string $text): void
+    private function readReferral(Lead $lead, string $e164, Message $message): void
     {
+        $text = (string) $message->message;
         $region = $lead->empresa?->country ?? 'BR';
         $ours = WhatsAppChannel::where('empresa_id', $lead->empresa_id)->pluck('numero')
             ->map(fn (?string $numero) => Phone::canonical($numero, $region))->filter()->all();
@@ -119,6 +127,24 @@ class ReferralService
         $previous = $lead->telefone_e164;
         $evidencia = Phone::display($e164, $region) . ': "' . Str::limit(Str::squish($text), 200) . '"';
         $this->enrichment->addPhones($lead, $phones, 'indicacao', $evidencia, decisor: true);
+
+        $context = [
+            'conversation_id' => $message->conversation_id,
+            'message_id' => $message->id,
+            'empresa_indicadora' => $lead->nome,
+            'historico' => $message->conversation->messages()
+                ->where('id', '<=', $message->id)->latest('id')->limit(12)->get()
+                ->reverse()->values()->map(fn (Message $item) => [
+                    'autor' => $item->sender === 'lead' ? 'contato_anterior' : 'nossa_empresa',
+                    'mensagem' => Str::limit((string) $item->message, 2000),
+                ])->all(),
+        ];
+        foreach ($lead->contacts()->whereIn('valor_e164', $phones)->get() as $referredContact) {
+            // Retries keep the original handoff rather than replacing its history.
+            if ($referredContact->indicacao_contexto === null) {
+                $referredContact->update(['indicacao_contexto' => $context]);
+            }
+        }
 
         // The number that answered passed someone else's on: it is the company's. A referred
         // number giving another one says nothing about its own source.
@@ -135,7 +161,7 @@ class ReferralService
         }
 
         try {
-            $this->outreach->request($lead, indicacao: true);
+            $this->outreach->request($lead, channel: $message->conversation->whatsappChannel, indicacao: true);
         } catch (OutreachException $e) {
             Log::info('No message to the referred contact', ['lead_id' => $lead->id, 'reason' => $e->reason]);
         }

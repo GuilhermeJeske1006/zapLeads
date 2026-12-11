@@ -34,6 +34,7 @@ class Empresa extends Model
         'bot_horario_inicio',
         'bot_horario_fim',
         'ai_persona',
+        'nome_vendedor',
         'prospeccao_envio_automatico',
         'oferta_principal',
         'problema_que_resolve',
@@ -41,6 +42,7 @@ class Empresa extends Model
         'provas_sociais',
         'oferta_de_entrada',
         'segmentos_excluidos',
+        'contexto_comercial',
         'piloto_ativo',
         'piloto_abordagens_dia',
         'piloto_buscas_dia',
@@ -60,11 +62,14 @@ class Empresa extends Model
         'piloto_ultimo_resumo_at',
         'piloto_resumo_frequencia',
         'piloto_atendimento_dia_usd',
+        'silencio_cutucar_min',
+        'silencio_avisar_min',
     ];
 
     protected $casts = [
         'prospeccao_envio_automatico' => 'boolean',
         'provas_sociais' => 'array',
+        'contexto_comercial' => 'array',
         'piloto_ativo' => 'boolean',
         'piloto_abordagens_dia' => 'integer',
         'piloto_buscas_dia' => 'integer',
@@ -80,6 +85,8 @@ class Empresa extends Model
         'operacao_pausada_at' => 'datetime',
         'piloto_ultimo_resumo_at' => 'datetime',
         'piloto_atendimento_dia_usd' => 'float',
+        'silencio_cutucar_min' => 'integer',
+        'silencio_avisar_min' => 'integer',
     ];
 
     protected $attributes = [
@@ -100,6 +107,8 @@ class Empresa extends Model
         'agenda_horizonte_dias'     => 14,
         'piloto_resumo_frequencia' => 'daily',
         'piloto_atendimento_dia_usd' => 1,
+        'silencio_cutucar_min' => 15,
+        'silencio_avisar_min' => 60,
     ];
 
     public static array $countryDefaults = [
@@ -123,6 +132,11 @@ class Empresa extends Model
     public function meetings(): HasMany
     {
         return $this->hasMany(Meeting::class);
+    }
+
+    public function sellers(): HasMany
+    {
+        return $this->hasMany(Seller::class);
     }
 
     public function autopilotEvents(): HasMany

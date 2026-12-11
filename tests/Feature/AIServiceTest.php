@@ -8,6 +8,7 @@ use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Models\User;
+use App\Models\WhatsAppChannel;
 use App\Jobs\AutoRespondJob;
 use App\Notifications\ProspectNeedsYou;
 use Illuminate\Support\Facades\Notification;
@@ -20,6 +21,8 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Tests\TestCase;
 
 class AIServiceTest extends TestCase
@@ -67,7 +70,7 @@ class AIServiceTest extends TestCase
             ],
         ])]);
 
-        $result = app(AIService::class)->gerarAbordagem(['nome' => 'Agenda Fácil'], ['nome' => 'Studio Bella', 'nota_google' => 4.8], 'pt_BR', ['variante observacao: passou de 300 caracteres']);
+        $result = app(AIService::class)->gerarAbordagem(['nome' => 'Agenda Fácil', 'nome_vendedor' => 'Mariana'], ['nome' => 'Studio Bella', 'nota_google' => 4.8], 'pt_BR', ['variante observacao: passou de 300 caracteres']);
 
         $this->assertSame('Clientes desistem quando ninguém responde o WhatsApp', $result['dor_hipotese']);
         $this->assertSame([
@@ -84,6 +87,8 @@ class AIServiceTest extends TestCase
         // Seller data sits in the system prompt, cached; the lead goes in the user message.
         $this->assertSame(['type' => 'ephemeral'], $body['system'][0]['cache_control']);
         $this->assertStringContainsString('"nome": "Agenda Fácil"', $body['system'][0]['text']);
+        $this->assertStringContainsString('"nome_vendedor": "Mariana"', $body['system'][0]['text']);
+        $this->assertStringContainsString('apresente-se brevemente', $body['system'][0]['text']);
         $this->assertStringContainsString('Studio Bella', $body['messages'][0]['content']);
         $this->assertStringContainsString('passou de 300 caracteres', $body['messages'][0]['content']);
         $this->assertSame(AIService::ANGULOS, $body['output_config']['format']['schema']['properties']['variantes']['items']['properties']['angulo']['enum']);
@@ -94,6 +99,8 @@ class AIServiceTest extends TestCase
         $this->fakeClaude([$this->prospectReply('Que bom! Como vocês marcam hoje?'), $this->answer('Oi! Em que posso ajudar?')]);
         $empresa = Empresa::create([
             'user_id' => User::factory()->create()->id, 'nome' => 'Agenda Fácil', 'oferta_de_entrada' => 'Demo de 10 minutos',
+            'nome_vendedor' => 'Mariana',
+            'contexto_comercial' => ['modulos' => 'Agenda com lembretes', 'limites_oferta' => 'Não oferece prontuário'],
         ]);
         $lead = Lead::create(['empresa_id' => $empresa->id, 'nome' => 'Studio Bella', 'telefone' => '+55 47 99999-8888']);
         OutreachDraft::create([
@@ -109,6 +116,11 @@ class AIServiceTest extends TestCase
 
         $system = $this->sentBody(0)['system'];
         $this->assertStringContainsString('CONTEXTO DE PROSPECÇÃO', $system);
+        $this->assertStringContainsString('"nome_vendedor":"Mariana"', $system);
+        $this->assertStringContainsString('Preserve o nome já usado', $system);
+        $this->assertStringContainsString('Agenda com lembretes', $system);
+        $this->assertStringContainsString('Não oferece prontuário', $system);
+        $this->assertStringContainsString('Agenda com lembretes', $this->sentBody(1)['system']);
         $this->assertStringContainsString('# Conversa até a reunião', $system);
         $this->assertStringNotContainsString('source: https://', $system);
         $this->assertStringContainsString('Demo de 10 minutos', $system);
@@ -193,6 +205,26 @@ class AIServiceTest extends TestCase
         $this->assertSame(['reuniao', 'quinta à tarde'], [$lead->status, $lead->reuniao_quando]);
         $this->assertNotNull($lead->reuniao_combinada_em);
         $this->assertStringContainsString('contato: Pode ser quinta à tarde', $this->sentBody()['messages'][0]['content']);
+    }
+
+    public function test_the_contact_sees_typing_for_as_long_as_the_reply_takes(): void
+    {
+        Sleep::fake();
+        config(['services.bot.typing_max_seconds' => 12]);
+        $reply = str_repeat('a', 150);
+        $this->fakeClaude([$this->prospectReply($reply)]);
+        $this->fakeWuzapi();
+        [$conversation] = $this->prospect();
+        $conversation->empresa->update(['bot_ativo' => true]);
+        WhatsAppChannel::create(['empresa_id' => $conversation->empresa_id, 'provider_account_id' => '7', 'provider_token' => 'token-7', 'nome' => 'Vendas', 'ativo' => true]);
+
+        AutoRespondJob::dispatchSync($conversation, 'Como funciona?');
+
+        Sleep::assertSequence([Sleep::for(6)->seconds()]);
+        $requests = Http::recorded()->filter(fn (array $pair) => str_contains($pair[0]->url(), '/chat/'))->values();
+        $paths = $requests->map(fn (array $pair) => parse_url($pair[0]->url(), PHP_URL_PATH))->all();
+        $this->assertSame(['/chat/presence', '/chat/send/text'], $paths);
+        $this->assertSame(['Phone' => '5547999998888', 'State' => 'composing'], $requests[0][0]->data());
     }
 
     public function test_the_owner_is_emailed_once_per_meeting(): void
@@ -397,6 +429,25 @@ class AIServiceTest extends TestCase
 
         $this->assertSame([], $ai->sugerirCampanha([['id' => 1, 'is_nearby' => true, 'lead_score' => 50]]));
         $this->assertSame('9h às 11h', $ai->sugerirCampanha([['id' => 1, 'is_nearby' => true, 'lead_score' => 50]])['horario']);
+    }
+
+    public function test_callback_schema_and_parser_preserve_the_requested_recipient_and_local_time(): void
+    {
+        $request = ['acao' => 'agendar', 'quando' => '2026-12-12 14:00',
+            'outro_contato' => true, 'telefone' => '+5547996918841', 'nome' => 'João'];
+        $this->fakeClaude([$this->answer([
+            'leitura' => 'Pediu retorno com João.', 'etapa' => 'retorno', 'mensagem' => 'Combinado.',
+            'reuniao_quando' => null, 'reuniao_inicio' => null, 'reuniao_cancelada' => false, 'retorno' => $request,
+        ])]);
+        [$conversation] = $this->prospect();
+        $conversation->empresa->update(['timezone' => 'America/Sao_Paulo']);
+        $reply = app(AIService::class)->conduzirProspeccao($conversation->fresh(), ReplyPlaybook::for($conversation->fresh()));
+
+        $this->assertSame($request, $reply['retorno']);
+        $schema = $this->sentBody()['output_config']['format']['schema'];
+        $this->assertContains('retorno', $schema['required']);
+        $this->assertSame(['acao', 'quando', 'outro_contato', 'telefone', 'nome'], $schema['properties']['retorno']['required']);
+        $this->assertStringContainsString('FUSO: America/Sao_Paulo', $this->sentBody()['system']);
     }
 
     /** @param array<int, Response> $responses */

@@ -20,7 +20,7 @@ class WuzapiProvider implements WhatsAppProvider
 
     /** What each instance posts to our webhook. */
     public const EVENTS = [
-        'Message', 'ReadReceipt',
+        'Message', 'ReadReceipt', 'PushNameSetting',
         'Connected', 'PairSuccess', 'LoggedOut', 'TemporaryBan', 'QR', 'QRTimeout',
         'Disconnected', 'ConnectFailure', 'ClientOutdated', 'StreamError',
     ];
@@ -30,6 +30,13 @@ class WuzapiProvider implements WhatsAppProvider
         $data = $this->user($channel, 'POST', '/chat/send/text', ['Phone' => self::recipient($to), 'Body' => $text, 'Id' => $messageId]);
 
         return ['id' => (string) ($data['Id'] ?? $messageId), 'status' => 'sent'];
+    }
+
+    public function typing(WhatsAppChannel $channel, string $to, bool $on): bool
+    {
+        $this->user($channel, 'POST', '/chat/presence', ['Phone' => self::recipient($to), 'State' => $on ? 'composing' : 'paused']);
+
+        return true;
     }
 
     public function sendMedia(WhatsAppChannel $channel, string $to, string $type, string $url, ?string $caption, string $messageId): array
@@ -93,6 +100,28 @@ class WuzapiProvider implements WhatsAppProvider
             'qrCodeUrl' => str_starts_with($qr, 'data:image') ? $qr : null,
             'phone'     => self::phoneOf((string) ($data['jid'] ?? '')),
         ];
+    }
+
+    public function getProfileName(WhatsAppChannel $channel): ?string
+    {
+        $data = $this->user($channel, 'GET', '/session/status');
+        // The status field "name" is an internal instance label, not the WhatsApp profile.
+        $name = trim((string) ($data['pushName'] ?? $data['PushName'] ?? ''));
+        if ($name !== '') {
+            return mb_substr($name, 0, 255);
+        }
+
+        $jid = preg_replace('/:\d+(?=@)/', '', (string) ($data['jid'] ?? ''));
+        if (!str_ends_with($jid, '@s.whatsapp.net') || empty($data['loggedIn'] ?? $data['LoggedIn'] ?? false)) {
+            return null;
+        }
+
+        $contacts = $this->user($channel, 'GET', '/user/contacts');
+        // Read only the linked account's own entry; saved FullName/FirstName aren't profile names.
+        $own = $contacts[$jid] ?? [];
+        $name = trim((string) (($own['PushName'] ?? '') ?: ($own['BusinessName'] ?? '')));
+
+        return $name !== '' ? mb_substr($name, 0, 255) : null;
     }
 
     public function requestPairingCode(WhatsAppChannel $channel, string $phone): string

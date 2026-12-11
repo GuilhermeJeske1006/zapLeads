@@ -2,11 +2,18 @@
 
 namespace App\Services\Places;
 
+use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use PDO;
+use RuntimeException;
 
 /**
  * The local places copy: one SQLite file, read-only for the app. places:import writes a new file
  * and renames it over this one, so a failed import never touches the data in use.
+ *
+ * With PLACES_DISK the file is also published to that disk (object storage), and a server without
+ * it (a new replica, after a deploy) brings it down on the first query.
  */
 class PlacesDatabase
 {
@@ -15,6 +22,11 @@ class PlacesDatabase
 
     /** Categories offered to the AI, most common first. */
     private const MAX_CATEGORIAS = 900;
+
+    private const OBJETO = 'places/places.sqlite';
+
+    /** How often a server asks the disk for a newer published copy. */
+    private const SEGUNDOS_ENTRE_CHECAGENS = 3600;
 
     private ?PDO $pdo = null;
 
@@ -27,7 +39,99 @@ class PlacesDatabase
 
     public function exists(): bool
     {
-        return is_file($this->path());
+        return is_file($this->path()) || ($this->disk()?->exists(self::OBJETO) ?? false);
+    }
+
+    /** Sends the local file to the disk, for the servers that have no import of their own. */
+    public function publish(): void
+    {
+        $disk = $this->disk() ?? throw new RuntimeException('PLACES_DISK is not set.');
+        if (!is_file($this->path())) {
+            throw new RuntimeException("No local places copy to publish at {$this->path()}: run places:import first.");
+        }
+
+        $versao = hash_file('xxh128', $this->path());
+        $arquivo = fopen($this->path(), 'r');
+
+        try {
+            // The marker goes last: it only names a file that is already there.
+            if (!$disk->writeStream(self::OBJETO, $arquivo) || !$disk->put(self::OBJETO . '.versao', $versao)) {
+                throw new RuntimeException('Could not write the places copy to the disk.');
+            }
+        } finally {
+            if (is_resource($arquivo)) {
+                fclose($arquivo);
+            }
+        }
+
+        file_put_contents($this->path() . '.versao', $versao);
+    }
+
+    /** Brings the published copy down when this server has none, or an older one. */
+    private function pull(): void
+    {
+        $disk = $this->disk();
+        if ($disk === null) {
+            return;
+        }
+
+        $local = $this->path();
+        $marca = $local . '.versao';
+        $temLocal = is_file($local);
+        if ($temLocal && is_file($marca) && filemtime($marca) > time() - self::SEGUNDOS_ENTRE_CHECAGENS) {
+            return;
+        }
+
+        try {
+            $versao = $disk->get(self::OBJETO . '.versao');
+            if ($versao === null) {
+                return; // nothing published
+            }
+            if (!$temLocal || !is_file($marca) || file_get_contents($marca) !== $versao) {
+                $this->download($disk, $local);
+            }
+            file_put_contents($marca, $versao);
+        } catch (\Throwable $e) {
+            if (!$temLocal) {
+                throw $e;
+            }
+            Log::warning('Could not refresh the places copy, using the local one', ['error' => $e->getMessage()]);
+        }
+    }
+
+    /** To a file of its own, renamed once whole: two workers may be downloading at once. */
+    private function download(Filesystem $disk, string $local): void
+    {
+        if (!is_dir(dirname($local))) {
+            @mkdir(dirname($local), 0775, true);
+        }
+
+        $temp = $local . '.' . bin2hex(random_bytes(4)) . '.baixando';
+
+        try {
+            $origem = $disk->readStream(self::OBJETO);
+            if (!is_resource($origem)) {
+                throw new RuntimeException('The published places copy cannot be read.');
+            }
+            $destino = fopen($temp, 'w');
+            $bytes = stream_copy_to_stream($origem, $destino);
+            fclose($origem);
+            fclose($destino);
+
+            if ($bytes !== $disk->size(self::OBJETO)) {
+                throw new RuntimeException('The places copy was cut short while downloading.');
+            }
+            rename($temp, $local);
+        } finally {
+            @unlink($temp);
+        }
+    }
+
+    private function disk(): ?Filesystem
+    {
+        $disk = config('places.disk');
+
+        return $disk ? Storage::disk($disk) : null;
     }
 
     public function meta(string $chave): ?string
@@ -161,6 +265,7 @@ class PlacesDatabase
     private function pdo(): PDO
     {
         if ($this->pdo === null) {
+            $this->pull();
             $this->pdo = new PDO('sqlite:' . $this->path(), options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
             $this->pdo->exec('PRAGMA query_only = ON');
         }

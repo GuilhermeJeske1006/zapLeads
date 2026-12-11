@@ -53,7 +53,7 @@ class MeetingReminder
                 'quando'  => $this->availability->label($empresa, $meeting->starts_at),
             ], $empresa->locale ?: 'pt_BR');
 
-            $outcome = $this->messenger->send($lead, $text, conversation: $meeting->conversation);
+            $outcome = $this->messenger->send($lead, $text, conversation: $meeting->conversation, beforeDispatch: fn ($message) => $message->update(['meeting_id' => $meeting->id]), purpose: 'meeting_reminder');
             if (in_array($outcome, [LeadMessenger::SENT, LeadMessenger::TEMPLATE], true)) {
                 $sent++;
             } elseif ($outcome === LeadMessenger::NO_CHANNEL) {

@@ -75,6 +75,15 @@
                 </select>
             </div>
 
+            <div>
+                <label for="leads-cnpj" class="block text-xs text-gray-400 mb-1">CNPJ</label>
+                <select id="leads-cnpj" wire:model.live="filterCnpj"
+                        class="px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-200 focus:outline-none focus:border-green-500">
+                    <option value="">{{ __('messages.all') }}</option>
+                    <option value="ambiguo">{{ __('messages.cnpj_to_choose') }}</option>
+                </select>
+            </div>
+
             <label class="flex items-center gap-2 text-sm text-gray-200 cursor-pointer pb-2">
                 <input wire:model.live="filterNearby" type="checkbox" class="w-4 h-4 accent-green-500">
                 {{ __('messages.nearby') }}

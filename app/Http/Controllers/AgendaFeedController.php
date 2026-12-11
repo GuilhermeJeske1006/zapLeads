@@ -20,7 +20,7 @@ class AgendaFeedController extends Controller
         $meetings = $empresa->meetings()
             ->where('status', '!=', Meeting::CANCELLED)
             ->where('starts_at', '>=', now()->subDays(30))
-            ->with('lead')
+            ->with('lead', 'seller')
             ->orderBy('starts_at')
             ->get();
 

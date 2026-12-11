@@ -35,6 +35,8 @@ class PurgeDiscardedLeads extends Command
                     $lead->forceFill([
                         'decisor_nome' => null, 'decisor_cargo' => null, 'cnpj_candidatos' => null, 'email' => null, 'instagram' => null,
                         'dono_confirmado_em' => null,
+                        // The owners' names are in their other companies.
+                        'dossie' => array_diff_key($lead->dossie ?? [], ['outras_empresas' => true]) ?: null,
                     ])->save();
                     $purged++;
                 }

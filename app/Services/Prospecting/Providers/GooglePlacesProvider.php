@@ -19,6 +19,19 @@ class GooglePlacesProvider implements PlacesProviderInterface
 
     public function nearbySearch(float $lat, float $lng, int $radiusMeters, string $keyword, ?string $pageToken = null): array
     {
+        if (!$this->apiKey) {
+            return ['places' => [], 'next_page_token' => null];
+        }
+        try {
+            return app(UsageMeter::class)->paid((float) config('costs.google_places.text_search_enterprise'),
+                fn () => $this->searchBudgeted($lat, $lng, $radiusMeters, $keyword, $pageToken));
+        } catch (\App\Services\Costs\BudgetExceeded) {
+            return ['places' => [], 'next_page_token' => null];
+        }
+    }
+
+    private function searchBudgeted(float $lat, float $lng, int $radiusMeters, string $keyword, ?string $pageToken): array
+    {
         $empty = ['places' => [], 'next_page_token' => null];
 
         if (!$this->apiKey) {

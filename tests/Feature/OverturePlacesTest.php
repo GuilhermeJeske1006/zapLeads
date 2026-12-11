@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Storage;
 use Mockery;
 use Tests\TestCase;
 
@@ -104,6 +105,43 @@ class OverturePlacesTest extends TestCase
         $this->assertCount(20, $first['places']);
         $this->assertSame(['fixed', 'nophone'], array_column($second['places'], 'external_id'));
         $this->assertNull($second['next_page_token']);
+    }
+
+    public function test_a_server_without_the_file_downloads_the_published_copy(): void
+    {
+        Storage::fake('places-remote');
+        config(['places.disk' => 'places-remote']);
+        $local = "{$this->dir}/places.sqlite";
+
+        $this->import([$this->line('a', 'Padaria', 'bakery')]);
+        Storage::disk('places-remote')->assertExists(['places/places.sqlite', 'places/places.sqlite.versao']);
+
+        // A new replica: nothing on its disk.
+        File::delete([$local, "{$local}.versao"]);
+
+        $this->assertTrue(app(PlacesDatabase::class)->exists());
+        $this->assertSame(['a'], array_column($this->search('bakery'), 'external_id'));
+        $this->assertFileExists($local);
+        $this->assertSame([], glob("{$this->dir}/*.baixando"));
+    }
+
+    public function test_a_newer_published_copy_replaces_the_local_one_after_a_while(): void
+    {
+        Storage::fake('places-remote');
+        config(['places.disk' => 'places-remote']);
+        $local = "{$this->dir}/places.sqlite";
+
+        $this->import([$this->line('old', 'Padaria', 'bakery')]);
+        File::copy($local, "{$local}.antigo");
+        $this->import([$this->line('new', 'Padaria Nova', 'bakery')]);
+
+        // This server still has the earlier file and its marker.
+        File::move("{$local}.antigo", $local);
+        File::put("{$local}.versao", 'earlier');
+        $this->assertSame(['old'], array_column($this->search('bakery'), 'external_id'));
+
+        touch("{$local}.versao", time() - 7200);
+        $this->assertSame(['new'], array_column($this->search('bakery'), 'external_id'));
     }
 
     public function test_an_empty_export_keeps_the_data_in_use(): void

@@ -8,6 +8,7 @@ use App\Models\WhatsAppChannel;
 use App\Services\InboundMessageService;
 use App\Support\Phone;
 use App\Support\VCard;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -71,6 +72,7 @@ class WuzapiEventHandler
         $event = is_array($payload['event'] ?? null) ? $payload['event'] : [];
 
         match (true) {
+            $type === 'PushNameSetting' => $this->profileNameChanged($channel, $event['Action']['name'] ?? $event['Action']['Name'] ?? null),
             $type === 'Message'                                         => $this->messageReceived($channel, $event),
             $type === 'ReadReceipt'                                     => $this->receipt($channel, (string) ($payload['state'] ?? ''), $event),
             array_key_exists($type, self::CONNECTION_EVENTS)            => $this->linkChanged($channel, self::CONNECTION_EVENTS[$type]),
@@ -78,11 +80,23 @@ class WuzapiEventHandler
         };
     }
 
+    private function profileNameChanged(WhatsAppChannel $channel, mixed $name): void
+    {
+        if (is_string($name) && trim($name) !== '') {
+            $channel->update(['profile_name' => mb_substr(trim($name), 0, 255)]);
+            Cache::put("whatsapp-profile:{$channel->id}", true, now()->addMinutes(5));
+        }
+    }
+
     /** @param array<string, mixed> $event */
     private function messageReceived(WhatsAppChannel $channel, array $event): void
     {
         $info = is_array($event['Info'] ?? null) ? $event['Info'] : [];
         $message = is_array($event['Message'] ?? null) ? $event['Message'] : [];
+
+        if (!empty($info['IsFromMe'])) {
+            $this->profileNameChanged($channel, $info['PushName'] ?? null);
+        }
 
         // Sent from the phone itself, groups, reactions (they'd count as replies and wake the bot), edits and deletions.
         if (!empty($info['IsFromMe']) || !empty($info['IsGroup'])

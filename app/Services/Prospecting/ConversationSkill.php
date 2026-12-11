@@ -13,7 +13,7 @@ final class ConversationSkill
     public const PATH = 'ai/skills/conversa-ate-reuniao/SKILL.md';
 
     /** Stages of the skill; "automatica" is another company's auto-reply, which gets no answer. */
-    public const STAGES = ['abertura', 'diagnostico', 'convite', 'agendada', 'humano', 'encerrada', 'automatica'];
+    public const STAGES = ['abertura', 'diagnostico', 'convite', 'agendada', 'retorno', 'humano', 'encerrada', 'automatica'];
 
     /** The instructions, without the front matter. */
     public static function instructions(): string

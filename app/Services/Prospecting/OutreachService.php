@@ -6,6 +6,7 @@ use App\Jobs\GenerateOutreachDraftJob;
 use App\Jobs\SendOutreachDraftJob;
 use App\Jobs\SendWhatsAppMessageJob;
 use App\Models\Conversation;
+use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\Message;
 use App\Models\OutreachAttempt;
@@ -15,7 +16,9 @@ use App\Models\WhatsAppTemplate;
 use App\Notifications\ProspectNeedsYou;
 use App\Services\Agenda\MeetingService;
 use App\Services\Costs\UsageMeter;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The one place that decides whether and how a prospect is approached. Nothing goes out without
@@ -83,6 +86,7 @@ class OutreachService
     private function assertReachableByApi(Lead $lead): void
     {
         $this->assertReachable($lead);
+        app(ContactEligibility::class)->assert($lead);
 
         if ($lead->lacksProbableWhatsApp()) {
             throw new OutreachException('no_whatsapp');
@@ -97,6 +101,15 @@ class OutreachService
      * @throws OutreachException
      */
     public function request(Lead $lead, ?WhatsAppChannel $channel = null, bool $indicacao = false): OutreachDraft
+    {
+        return DB::transaction(function () use ($lead, $channel, $indicacao) {
+            Empresa::whereKey($lead->empresa_id)->lockForUpdate()->firstOrFail();
+
+            return $this->requestLocked($lead, $channel, $indicacao);
+        });
+    }
+
+    private function requestLocked(Lead $lead, ?WhatsAppChannel $channel, bool $indicacao): OutreachDraft
     {
         $this->assertReachable($lead);
 
@@ -130,12 +143,16 @@ class OutreachService
         $draft = OutreachDraft::create([
             'empresa_id'          => $empresa->id,
             'lead_id'             => $lead->id,
-            'whatsapp_channel_id' => ($channel ?? $empresa->defaultChannel())?->id,
+            'whatsapp_channel_id' => $channel?->id,
             'status'              => 'generating',
             'indicacao'           => $indicacao,
         ]);
 
-        GenerateOutreachDraftJob::dispatch($draft->id);
+        if (!$channel && ($assigned = $this->writingChannel($draft))) {
+            $draft->update(['whatsapp_channel_id' => $assigned->id]);
+        }
+
+        GenerateOutreachDraftJob::dispatch($draft->id)->afterCommit();
 
         return $draft;
     }
@@ -160,7 +177,7 @@ class OutreachService
         );
 
         if ($written === null) {
-            $draft->update(['status' => 'failed', 'erro' => 'generation_failed']);
+            OutreachDraft::whereKey($draft->id)->where('status', 'generating')->update(['status' => 'failed', 'erro' => 'generation_failed']);
             return;
         }
 
@@ -198,6 +215,17 @@ class OutreachService
      */
     public function approve(OutreachDraft $draft, ?string $texto = null): OutreachDraft
     {
+        return DB::transaction(function () use ($draft, $texto) {
+            // Serialize slot reservations across all workers and channels of this tenant.
+            Empresa::whereKey($draft->empresa_id)->lockForUpdate()->firstOrFail();
+            $draft->refresh();
+
+            return $this->approveLocked($draft, $texto);
+        });
+    }
+
+    private function approveLocked(OutreachDraft $draft, ?string $texto): OutreachDraft
+    {
         $this->assertStatus($draft, 'draft');
 
         if ($texto !== null) {
@@ -221,9 +249,41 @@ class OutreachService
             'erro'                => null,
         ])->save();
 
-        SendOutreachDraftJob::dispatch($draft->id)->delay($slot);
+        SendOutreachDraftJob::dispatch($draft->id)->delay($slot)->afterCommit();
 
         return $draft;
+    }
+
+    /** Rebook missed reservations and ignore duplicate jobs that arrive before their current slot. */
+    public function deferMissedSlot(OutreachDraft $draft): bool
+    {
+        return DB::transaction(function () use ($draft) {
+            Empresa::whereKey($draft->empresa_id)->lockForUpdate()->firstOrFail();
+            $draft->refresh();
+            if ($draft->status !== 'approved') {
+                return true;
+            }
+            $this->assertReachableByApi($draft->lead);
+            $this->assertStillWanted($draft);
+            if ($draft->scheduled_for?->isFuture()) {
+                return true;
+            }
+
+            $channel = $this->channelFor($draft);
+            $tz = $draft->empresa->timezone ?: config('app.timezone');
+            $today = CarbonImmutable::now($tz)->toDateString();
+            if ($draft->scheduled_for?->copy()->setTimezone($tz)->toDateString() === $today
+                && $this->scheduler->usedToday($channel) <= $channel->limite_diario_prospeccao) {
+                return false;
+            }
+
+            // Recover delayed workers without consuming another day's reserved capacity.
+            $slot = $this->scheduler->nextSlot($channel, $draft->lead->horario_funcionamento, $draft->id);
+            $draft->update(['scheduled_for' => $slot]);
+            SendOutreachDraftJob::dispatch($draft->id)->delay($slot)->afterCommit();
+
+            return true;
+        });
     }
 
     /**
@@ -275,6 +335,7 @@ class OutreachService
 
         $message = Message::create([
             'outreach_draft_id' => $draft->id,
+            'automation_purpose' => 'prospecting',
             'conversation_id'   => $conversation->id,
             'sender'            => 'user',
             'message'           => $text,
@@ -320,6 +381,8 @@ class OutreachService
     {
         $this->assertStatus($draft, 'draft');
         $this->assertReachable($draft->lead);
+
+        app(ContactEligibility::class)->assert($draft->lead);
 
         $draft->update(['texto_final' => trim($texto), 'status' => 'sent', 'sent_at' => now()]);
 
@@ -472,9 +535,19 @@ class OutreachService
             : ['mode' => 'template', 'template' => $template['template']->nome, 'preview' => $template['template']->render($template['variables'])];
     }
 
+    /** Use the delivery channel when available; assisted drafts can exist without a channel. */
+    private function writingChannel(OutreachDraft $draft): ?WhatsAppChannel
+    {
+        try {
+            return $this->channelFor($draft);
+        } catch (OutreachException) {
+            return $draft->whatsappChannel;
+        }
+    }
+
     /**
      * The contact keeps hearing from the number they already talk to; otherwise the draft's
-     * channel or the empresa's default. Only active channels of the empresa, and not while
+     * channel or a balanced allocation across available numbers. Only active channels of the empresa, and not while
      * prospecting is paused on it (quality dropped): another number would not help that contact.
      *
      * @throws OutreachException
@@ -484,7 +557,6 @@ class OutreachService
         $candidates = [
             $this->conversationOf($draft)?->whatsappChannel,
             $draft->whatsappChannel,
-            $draft->empresa->defaultChannel(),
         ];
 
         foreach ($candidates as $channel) {
@@ -493,8 +565,38 @@ class OutreachService
                     throw new OutreachException('channel_paused');
                 }
 
+                $this->assertLinked($channel);
+
                 return $channel;
             }
+        }
+
+        // Prefer a free day, then balance pending and reserved work by each number's daily capacity.
+        $channels = $draft->empresa->whatsappChannels()->sendable()->orderBy('id')->get();
+        $available = $channels->reject(fn (WhatsAppChannel $channel) =>
+            $channel->isUnlinked() || $channel->isProspectingPaused()
+        );
+        $channel = $available->sortBy(function (WhatsAppChannel $channel) use ($draft) {
+            $slot = $this->scheduler->nextSlot($channel, $draft->lead->horario_funcionamento);
+            $pending = OutreachDraft::where('whatsapp_channel_id', $channel->id)
+                ->whereIn('status', ['generating', 'draft'])->count();
+
+            return [
+                $slot->setTimezone($draft->empresa->timezone ?: config('app.timezone'))->toDateString(),
+                ($this->scheduler->usedToday($channel) + $pending) / max(1, $channel->limite_diario_prospeccao),
+                $slot->getTimestamp(),
+                $channel->id,
+            ];
+        })->first();
+
+        if ($channel) {
+            return $channel;
+        }
+        if ($channels->isNotEmpty() && $channels->every->isUnlinked()) {
+            throw new OutreachException('channel_disconnected');
+        }
+        if ($channels->contains(fn ($channel) => $channel->isProspectingPaused())) {
+            throw new OutreachException('channel_paused');
         }
 
         throw new OutreachException('no_channel');
@@ -568,7 +670,7 @@ class OutreachService
     /** @return array<string, mixed>|null the draft fields, or null when no message passed review */
     private function writeFirst(OutreachDraft $draft): ?array
     {
-        $written = $this->writer->firstMessage($draft->lead);
+        $written = $this->writer->firstMessage($draft->lead, $this->writingChannel($draft));
         if ($written === null) {
             return null;
         }
@@ -592,7 +694,7 @@ class OutreachService
         $historico = $draft->lead->outreachAttempts()->where('id', '>=', $since)->orderBy('id')->pluck('mensagem')->all();
         $dorHipotese = $this->firstMessageSent($draft->lead_id)?->dor_hipotese;
 
-        $text = $this->writer->followUp($draft->lead, $objetivo, $historico, $dorHipotese);
+        $text = $this->writer->followUp($draft->lead, $objetivo, $historico, $dorHipotese, $this->writingChannel($draft));
         if ($text === null) {
             return null;
         }
@@ -611,7 +713,7 @@ class OutreachService
         // The pain found for the company holds for the person its team pointed to.
         $dorHipotese = $this->firstMessageSent($draft->lead_id)?->dor_hipotese;
 
-        $text = $this->writer->referralMessage($draft->lead, $dorHipotese);
+        $text = $this->writer->referralMessage($draft->lead, $dorHipotese, $this->writingChannel($draft));
         if ($text === null) {
             return null;
         }

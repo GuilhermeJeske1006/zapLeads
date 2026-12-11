@@ -28,16 +28,23 @@ class GooglePlaceDetailsStep implements EnrichmentStep
             return;
         }
 
-        $response = Http::timeout(15)
-            ->withHeaders(['X-Goog-Api-Key' => $key, 'X-Goog-FieldMask' => self::FIELDS])
-            ->get('https://places.googleapis.com/v1/places/' . rawurlencode($lead->external_id), ['languageCode' => 'pt-BR']);
-
+        try {
+            $response = app(UsageMeter::class)->paid((float) config('costs.google_places.place_details_enterprise_atmosphere'), function () use ($lead, $key) {
+                $response = Http::timeout(15)
+                    ->withHeaders(['X-Goog-Api-Key' => $key, 'X-Goog-FieldMask' => self::FIELDS])
+                    ->get('https://places.googleapis.com/v1/places/' . rawurlencode($lead->external_id), ['languageCode' => 'pt-BR']);
+                if ($response->successful()) {
+                    app(UsageMeter::class)->places('place_details_enterprise_atmosphere');
+                }
+                return $response;
+            });
+        } catch (\App\Services\Costs\BudgetExceeded) {
+            return;
+        }
         if ($response->failed()) {
             Log::warning('Place Details failed', ['lead_id' => $lead->id, 'status' => $response->status(), 'error' => $response->json('error.message')]);
             return;
         }
-
-        app(UsageMeter::class)->places('place_details_enterprise_atmosphere');
 
         $place = $response->json();
         $lead->business_status = $place['businessStatus'] ?? $lead->business_status;

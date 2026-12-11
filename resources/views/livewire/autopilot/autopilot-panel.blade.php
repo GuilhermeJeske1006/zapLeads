@@ -34,7 +34,7 @@
                 <p class="text-sm font-medium text-yellow-300">{{ __('messages.autopilot_blockers') }}</p>
                 <ul class="mt-1 list-disc list-inside text-sm text-yellow-200/90">
                     @foreach ($blockers as $blocker)
-                        <li>{{ __("messages.autopilot_blocker_{$blocker}") }}</li>
+                        <li>{{ $blocker === 'infraestrutura' ? __('prospecting.infrastructure') : __("messages.autopilot_blocker_{$blocker}") }}</li>
                     @endforeach
                 </ul>
             </div>
@@ -57,6 +57,102 @@
         </div>
     </section>
 
+    <form wire:submit="salvarSilencio" class="{{ $card }} space-y-3" aria-labelledby="silencio-titulo">
+        <h2 id="silencio-titulo" class="text-base font-semibold text-white">{{ __('silence.title') }}</h2>
+        <p class="text-xs text-gray-500">{{ __('silence.hint') }}</p>
+        <div class="grid sm:grid-cols-2 gap-3">
+            @foreach ([['silencioCutucar', 'nudge_after', 720], ['silencioAvisar', 'alert_after', 1440]] as [$model, $text, $max])
+                <div>
+                    <label for="piloto-{{ $model }}" class="{{ $label }}">{{ __("silence.{$text}") }}</label>
+                    <input id="piloto-{{ $model }}" type="number" min="0" max="{{ $max }}" wire:model="{{ $model }}" class="{{ $input }}">
+                    @error($model) <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+            @endforeach
+        </div>
+        <button type="submit" class="{{ $primary }}" wire:loading.attr="disabled">{{ __('messages.save') }}</button>
+    </form>
+
+    <section class="{{ $card }} space-y-3" aria-labelledby="commercial-outcomes">
+        <h2 id="commercial-outcomes" class="text-base font-semibold text-white">{{ __('prospecting.outcomes_30_days') }}</h2>
+        <dl class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
+            @foreach ($outcomes as $metric => $value)
+                <div class="rounded-lg bg-gray-800/60 p-3">
+                    <dt class="text-gray-400">{{ __('operations.metric_'.$metric) }}</dt>
+                    <dd class="text-lg font-semibold text-white">{{ $value }}</dd>
+                </div>
+            @endforeach
+        </dl>
+        <p class="text-xs text-gray-400">{{ __('prospecting.cost_estimate') }}</p>
+    </section>
+
+    <section class="{{ $card }} space-y-3" aria-labelledby="operation-readiness">
+        <h2 id="operation-readiness" class="text-base font-semibold text-white">{{ __('prospecting.readiness') }}</h2>
+        <dl class="grid sm:grid-cols-2 gap-2 text-sm">
+            @foreach ($readiness['checks'] as $name => $check)
+                <div class="flex justify-between gap-3 rounded-lg bg-gray-800/60 p-3">
+                    <dt class="text-gray-300">{{ __('prospecting.check_'.$name) }}</dt>
+                    <dd class="{{ $check['healthy'] ? 'text-emerald-300' : 'text-yellow-300' }}">{{ __('prospecting.'.($check['healthy'] ? 'healthy' : 'unhealthy')) }}</dd>
+                </div>
+            @endforeach
+        </dl>
+        <p class="text-xs text-gray-400">{{ __('prospecting.internal_calendar') }}</p>
+    </section>
+
+    <section class="{{ $card }} space-y-3" aria-labelledby="opportunity-tasks">
+        <h2 id="opportunity-tasks" class="text-base font-semibold text-white">{{ __('prospecting.tasks') }} <span class="text-sm text-yellow-300">{{ $overdueTasks }} {{ __('prospecting.overdue') }}</span></h2>
+        @forelse ($tasks as $task)
+            <article class="rounded-lg border border-gray-700 p-3 space-y-2" wire:key="opportunity-task-{{ $task->id }}">
+                <p class="text-sm font-medium text-white">{{ $task->lead?->nome }} · {{ __('prospecting.action_'.$task->kind) }}</p>
+                <p class="text-xs text-gray-400">{{ $when($task->due_at) }} · {{ __('prospecting.owner') }}: {{ $empresa->user?->name ?? __('prospecting.human') }}</p>
+                <details>
+                    <summary class="text-sm text-emerald-300 cursor-pointer">{{ __('prospecting.complete') }}</summary>
+                <form wire:submit="concluirPendencia({{ $task->id }})" class="space-y-2">
+                    <label for="task-resolution-{{ $task->id }}" class="{{ $label }}">{{ __('prospecting.resolution') }}</label>
+                    <textarea id="task-resolution-{{ $task->id }}" wire:model="taskResolutions.{{ $task->id }}" maxlength="2000" required class="{{ $input }}"></textarea>
+                    @error('taskResolutions.'.$task->id) <p class="text-xs text-red-300">{{ $message }}</p> @enderror
+                    <label for="task-next-{{ $task->id }}" class="{{ $label }}">{{ __('prospecting.next_date') }}</label>
+                    <input id="task-next-{{ $task->id }}" type="datetime-local" wire:model="taskNextDates.{{ $task->id }}" required class="{{ $input }}">
+                    @error('taskNextDates.'.$task->id) <p class="text-xs text-red-300">{{ $message }}</p> @enderror
+                    <button type="submit" class="{{ $ghost }}" wire:loading.attr="disabled">{{ __('prospecting.complete') }}</button>
+                </form>
+                </details>
+            </article>
+        @empty
+            <p class="text-sm text-gray-400">{{ __('prospecting.tasks_empty') }}</p>
+        @endforelse
+        {{ $tasks->links() }}
+    </section>
+
+    <section class="{{ $card }} space-y-3">
+        <h2 class="text-base font-semibold text-white">{{ __('operations.title') }}</h2>
+        <p class="text-sm text-gray-400">{{ $empresa->operacao_pausada_at ? __('operations.paused') : __('operations.policy') }}</p>
+        <div class="flex flex-wrap gap-3">
+            <button type="button" wire:click="ativarOperacao" wire:confirm="{{ __($empresa->prospeccao_envio_automatico ? 'operations.activate_confirm_auto' : 'operations.activate_confirm') }}" class="{{ $primary }}">{{ __('operations.activate') }}</button>
+            <button type="button" wire:click="pausarOperacao" class="{{ $ghost }}">{{ __('operations.pause') }}</button>
+        </div>
+        @error('operation') <p role="alert" class="text-sm text-red-400">{{ $message }}</p> @enderror
+        <form wire:submit="salvarSupervisao" class="space-y-3">
+            <label class="{{ $label }}" for="service-budget">{{ __('operations.service_budget') }}</label>
+            <input id="service-budget" type="number" step="0.1" min="0.1" max="100" wire:model="atendimentoDia" class="{{ $input }}">
+            @error('atendimentoDia') <p class="text-red-400">{{ $message }}</p> @enderror
+            <label class="{{ $label }}" for="digest-frequency">{{ __('operations.digest_frequency') }}</label>
+            <select id="digest-frequency" wire:model="resumoFrequencia" class="{{ $input }}">
+                <option value="daily">{{ __('operations.daily') }}</option>
+                <option value="weekly">{{ __('operations.weekly') }}</option>
+            </select>
+            <button class="{{ $ghost }}">{{ __('messages.save') }}</button>
+        </form>
+        @foreach ($incidents as $incident)
+            <p class="text-sm text-yellow-300">{{ __('operations.incident_' . explode(':', $incident->key)[0]) }} <span class="text-gray-500">#{{ $incident->id }}</span></p>
+        @endforeach
+        <details class="text-sm text-gray-400">
+            <summary>{{ __('operations.history') }}</summary>
+            @foreach ($runs as $run)
+                <p>{{ $run->started_at->timezone($empresa->timezone ?: 'America/Sao_Paulo')->format('d/m H:i') }} · {{ __('operations.run_' . $run->status) }}</p>
+            @endforeach
+        </details>
+    </section>
+
     {{-- Today --}}
     <section class="grid grid-cols-2 lg:grid-cols-4 gap-3" aria-label="{{ __('messages.autopilot_today') }}">
         @foreach ($stats as $key => $value)
@@ -65,6 +161,23 @@
                 <p class="text-xl font-semibold text-white mt-1 tabular-nums">{{ $value }}</p>
             </div>
         @endforeach
+    </section>
+
+    <section class="{{ $card }}" aria-labelledby="funil-titulo">
+        <h2 id="funil-titulo" class="text-base font-semibold text-white">{{ __('messages.autopilot_funnel') }}</h2>
+        <dl class="mt-2 divide-y divide-gray-800 text-sm">
+            @foreach ($funnel as $step => $total)
+                <div class="flex justify-between gap-3 py-2">
+                    <dt class="text-gray-300">{{ __("messages.autopilot_funnel_{$step}") }}</dt>
+                    <dd class="text-white tabular-nums">{{ $total }}</dd>
+                </div>
+            @endforeach
+        </dl>
+        @if ($ambiguous = $funnel['never_approached'] - $funnel['identified'])
+            <a href="{{ route('leads.index', ['cnpj' => 'ambiguo']) }}" class="mt-2 inline-block text-sm text-emerald-300 underline">
+                {{ trans_choice('messages.autopilot_funnel_ambiguous', $ambiguous, ['count' => $ambiguous]) }}
+            </a>
+        @endif
     </section>
 
     {{-- Meetings --}}
@@ -77,7 +190,7 @@
                             class="text-sm font-medium text-white hover:underline text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400 rounded">
                         {{ $meeting->lead?->nome }}
                     </button>
-                    <p class="text-xs text-gray-400">{{ $when($meeting->starts_at) }}</p>
+                    <p class="text-xs text-gray-400">{{ $when($meeting->starts_at) }}@if ($meeting->seller) · {{ $meeting->seller->nome }}@endif</p>
                 </div>
                 @if ($meeting->ends_at->isPast())
                     <button type="button" wire:click="encerrarReuniao({{ $meeting->id }}, 'done')" class="{{ $ghost }}">{{ __('messages.meeting_done') }}</button>
@@ -148,6 +261,8 @@
             </div>
         </form>
     </div>
+
+    <livewire:autopilot.sellers-panel />
 
     {{-- Log --}}
     <section class="{{ $card }}" aria-labelledby="atividade-titulo">

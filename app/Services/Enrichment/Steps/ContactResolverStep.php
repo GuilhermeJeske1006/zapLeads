@@ -3,6 +3,7 @@
 namespace App\Services\Enrichment\Steps;
 
 use App\Models\Lead;
+use App\Models\Conversation;
 use App\Models\LeadContact;
 use App\Services\Enrichment\ContactScorer;
 use App\Services\Enrichment\ContactSignal;
@@ -39,7 +40,13 @@ class ContactResolverStep implements EnrichmentStep
      */
     public function rescore(Lead $lead, ?EnrichmentContext $ctx = null): void
     {
+        $blocked = Conversation::where('empresa_id', $lead->empresa_id)->where('status', 'blocked')
+            ->whereNotNull('telefone_e164')->pluck('telefone_e164')->all();
         foreach ($lead->contacts()->whereIn('tipo', ['whatsapp', 'telefone'])->get() as $contact) {
+            if (in_array($contact->valor_e164, $blocked, true)) {
+                $contact->update(['confianca' => 0, 'dono_confirmado_em' => null, 'provavel_decisor' => false]);
+                continue;
+            }
             if ($check = $ctx?->whatsapp[$contact->valor_e164] ?? null) {
                 $contact->fill(['tem_whatsapp' => $check['tem'], 'business_name' => $check['business_name'], 'verificado_em' => now()]);
             } elseif (isset($ctx?->verified[$contact->valor_e164])) {

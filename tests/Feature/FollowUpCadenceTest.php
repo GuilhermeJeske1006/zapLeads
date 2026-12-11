@@ -34,6 +34,7 @@ class FollowUpCadenceTest extends TestCase
         Queue::fake();
         $this->empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Agenda Fácil']);
         $this->lead = Lead::create(['empresa_id' => $this->empresa->id, 'nome' => 'Studio Bella', 'telefone' => '+55 47 99999-8888', 'source' => 'internet']);
+        app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, $this->lead->telefone_e164, 'written_request', 'Autorização explícita do destinatário fictício.');
     }
 
     public function test_sending_the_first_message_starts_the_cadence_two_days_later(): void

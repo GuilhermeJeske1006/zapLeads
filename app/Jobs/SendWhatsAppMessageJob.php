@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Lead;
 use App\Models\Message;
+use App\Models\ScheduledCallback;
 use App\Services\Prospecting\OutreachService;
 use App\Services\WhatsAppService;
 use Illuminate\Bus\Queueable;
@@ -47,6 +48,15 @@ class SendWhatsAppMessageJob implements ShouldQueue
         $phone        = $conversation->telefone;
         $empresaId    = $conversation->empresa_id;
         $channel      = $conversation->whatsappChannel;
+
+        $callback = ScheduledCallback::where('message_id', $this->message->id)->first();
+        if ($callback && ($callback->status !== 'queued' || !$callback->conversation->botMayReply()
+            || !$conversation->botMayReply() || !$conversation->empresa?->bot_ativo
+            || $conversation->telefone_e164 !== $callback->recipient_phone
+            || $callback->lead?->isOptedOut() || $callback->lead?->status === 'descartado')) {
+            $this->message->advanceStatus('failed', 'callback_cancelled');
+            return;
+        }
 
         if ($conversation->empresa?->operacao_pausada_at || $conversation->status === 'blocked'
             || $conversation->lead?->isOptedOut()

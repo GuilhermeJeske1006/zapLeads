@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Models\Empresa;
+use App\Services\Prospecting\CommercialContext;
 use Livewire\Component;
 
 /**
@@ -15,6 +16,7 @@ class SalesProfile extends Component
 
     public Empresa $empresa;
 
+    public string $nomeVendedor = '';
     public string $descricaoEmpresa = '';
     public string $tipoClienteAlvo = '';
     public string $ofertaPrincipal = '';
@@ -24,9 +26,11 @@ class SalesProfile extends Component
     public string $provasSociais = '';
     public string $ofertaDeEntrada = '';
     public string $segmentosExcluidos = '';
+    public array $contextoComercial = [];
 
     public function mount(): void
     {
+        $this->nomeVendedor = trim((string) $this->empresa->nome_vendedor) ?: 'Lucas';
         $this->descricaoEmpresa = (string) $this->empresa->descricao_empresa;
         $this->tipoClienteAlvo = (string) $this->empresa->tipo_cliente_alvo;
         $this->ofertaPrincipal = (string) $this->empresa->oferta_principal;
@@ -35,11 +39,16 @@ class SalesProfile extends Component
         $this->provasSociais = implode("\n", $this->empresa->provas_sociais ?? []);
         $this->ofertaDeEntrada = (string) $this->empresa->oferta_de_entrada;
         $this->segmentosExcluidos = (string) $this->empresa->segmentos_excluidos;
+        $this->contextoComercial = array_replace(
+            array_fill_keys(array_keys(CommercialContext::FIELDS), ''),
+            CommercialContext::data($this->empresa),
+        );
     }
 
     public function salvar(): void
     {
         $this->validate([
+            'nomeVendedor'       => 'nullable|string|max:80',
             'descricaoEmpresa'   => 'nullable|string|max:1000',
             'tipoClienteAlvo'    => 'nullable|string|max:500',
             'ofertaPrincipal'    => 'nullable|string|max:255',
@@ -48,6 +57,10 @@ class SalesProfile extends Component
             'provasSociais'      => 'nullable|string|max:3000',
             'ofertaDeEntrada'    => 'nullable|string|max:255',
             'segmentosExcluidos' => 'nullable|string|max:500',
+            'contextoComercial' => 'array:'.implode(',', array_keys(CommercialContext::FIELDS)),
+            ...collect(CommercialContext::FIELDS)->mapWithKeys(
+                fn (int $limit, string $field) => ["contextoComercial.{$field}" => "nullable|string|max:{$limit}"],
+            )->all(),
         ]);
 
         $provas = array_values(array_filter(array_map(
@@ -61,6 +74,7 @@ class SalesProfile extends Component
         }
 
         $this->empresa->update([
+            'nome_vendedor'        => self::nullable($this->nomeVendedor),
             'descricao_empresa'    => self::nullable($this->descricaoEmpresa),
             'tipo_cliente_alvo'    => self::nullable($this->tipoClienteAlvo),
             'oferta_principal'     => self::nullable($this->ofertaPrincipal),
@@ -69,6 +83,7 @@ class SalesProfile extends Component
             'provas_sociais'       => $provas ?: null,
             'oferta_de_entrada'    => self::nullable($this->ofertaDeEntrada),
             'segmentos_excluidos'  => self::nullable($this->segmentosExcluidos),
+            'contexto_comercial'   => CommercialContext::normalize($this->contextoComercial) ?: null,
         ]);
 
         $this->provasSociais = implode("\n", $provas);

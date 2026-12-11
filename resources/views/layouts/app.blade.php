@@ -121,7 +121,7 @@
         </header>
 
         {{-- Content --}}
-        <main class="flex-1 overflow-y-auto p-4 sm:p-6">
+        <main class="flex-1 overflow-y-auto p-4 sm:p-6 box-border">
             @if (session('success'))
                 <div class="mb-4 px-4 py-3 bg-green-600/20 border border-green-600/30 rounded-xl text-green-400 text-sm">
                     {{ session('success') }}

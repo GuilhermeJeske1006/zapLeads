@@ -61,6 +61,9 @@ class LeadsTable extends Component
     #[Url(as: 'ps')]
     public string $filterProspectingSearchId = '';
 
+    #[Url(as: 'cnpj')]
+    public string $filterCnpj = '';
+
     #[Url(as: 'proximo')]
     public bool $filterNearby = false;
 
@@ -83,6 +86,11 @@ class LeadsTable extends Component
     }
 
     public function updatingFilterProspectingSearchId(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatingFilterCnpj(): void
     {
         $this->resetPage();
     }
@@ -133,6 +141,7 @@ class LeadsTable extends Component
         $this->filterSource = '';
         $this->filterProspectingSearchId = '';
         $this->filterNearby = false;
+        $this->filterCnpj = '';
         $this->filterMinScore = '';
         $this->geoFilterEnabled = false;
         $this->geoLat = null;
@@ -340,6 +349,7 @@ class LeadsTable extends Component
             ->when(array_key_exists($this->filterStatus, Lead::STATUSES), fn ($q) => $q->where('status', $this->filterStatus))
             ->when(isset(self::ORIGENS[$this->filterSource]), fn ($q) => $q->whereIn('source', self::ORIGENS[$this->filterSource]))
             ->when($this->filterProspectingSearchId !== '', fn ($q) => $q->where('prospecting_search_id', (int) $this->filterProspectingSearchId))
+            ->when($this->filterCnpj === 'ambiguo', fn ($q) => $q->where('cnpj_match_status', 'ambiguo'))
             ->when($this->filterNearby, fn ($q) => $q->where('is_nearby', true))
             ->when($this->filterMinScore !== '', fn ($q) => $q->where('lead_score', '>=', (int) $this->filterMinScore));
 
@@ -408,6 +418,7 @@ class LeadsTable extends Component
             || $this->filterSource
             || $this->filterProspectingSearchId !== ''
             || $this->filterNearby
+            || $this->filterCnpj !== ''
             || $this->filterMinScore !== ''
             || $this->geoFilterEnabled;
 

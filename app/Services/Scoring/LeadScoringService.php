@@ -6,6 +6,7 @@ use App\Jobs\ScoreLeadsJob;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Services\AIService;
+use App\Services\Prospecting\CommercialContext;
 use App\Services\Enrichment\ContactScorer;
 use App\Services\Enrichment\EnrichmentContext;
 use Illuminate\Database\Eloquent\Collection;
@@ -121,6 +122,7 @@ class LeadScoringService
 
         $lead->lead_score = (int) round($total);
         $lead->ai_insights = array_merge($insights, [
+            'score_policy_version' => '2026-12-11',
             'score_breakdown' => $parts + ['contatabilidade_estimada' => $lead->contact_confidence === null],
         ]);
     }
@@ -136,7 +138,8 @@ class LeadScoringService
             'diferencial'          => $empresa->diferencial,
             'cliente_ideal'        => $empresa->tipo_cliente_alvo,
             'segmentos_excluidos'  => $empresa->segmentos_excluidos,
-        ], fn ($value) => trim((string) $value) !== '');
+            'contexto_comercial'   => CommercialContext::data($empresa) ?: null,
+        ], fn ($value) => $value !== null && $value !== '');
     }
 
     /** What is known about the business, without contact data (the AI doesn't need it). */

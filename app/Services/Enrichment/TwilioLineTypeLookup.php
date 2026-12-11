@@ -18,7 +18,11 @@ class TwilioLineTypeLookup
             return Cache::get($key);
         }
 
-        $type = $this->fetch($e164);
+        try {
+            $type = app(UsageMeter::class)->paid((float) config('costs.twilio_lookup.line_type_intelligence'), fn () => $this->fetch($e164));
+        } catch (\App\Services\Costs\BudgetExceeded) {
+            return null;
+        }
         if ($type !== null) {
             Cache::put($key, $type, now()->addDays(30));
         }

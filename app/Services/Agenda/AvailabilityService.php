@@ -4,11 +4,13 @@ namespace App\Services\Agenda;
 
 use App\Models\Empresa;
 use App\Models\Meeting;
+use App\Models\Seller;
 use Carbon\CarbonImmutable;
 
 /**
  * The times a meeting can be booked: the empresa's weekdays and hours (in its timezone), cut in
- * slots of the meeting's length, minus what is already booked and what is too soon.
+ * slots of the meeting's length, minus what is already booked and what is too soon. With sellers,
+ * a time is free while at least one of them has neither a meeting nor a calendar event in it.
  */
 class AvailabilityService
 {
@@ -23,19 +25,114 @@ class AvailabilityService
         'es'    => [1 => 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'],
     ];
 
+    public function __construct(
+        private readonly SellerCalendar $calendar,
+    ) {}
+
     /** @return list<CarbonImmutable> free start times, soonest first, in the empresa's timezone */
     public function freeSlots(Empresa $empresa): array
+    {
+        $sellers = $empresa->sellers()->active()->get();
+        if ($sellers->isEmpty()) {
+            $booked = $this->booked($empresa)->map(fn (Meeting $m) => [$m->starts_at->getTimestamp(), $m->ends_at->getTimestamp()])->all();
+
+            return $this->openSlots($empresa, fn (int $start, int $end) => !self::overlaps($booked, $start, $end));
+        }
+
+        $busy = $this->busyBySeller($empresa, $sellers);
+
+        return $this->openSlots($empresa, function (int $start, int $end) use ($busy) {
+            foreach ($busy as $periods) {
+                if (!self::overlaps($periods, $start, $end)) {
+                    return true;
+                }
+            }
+
+            return false;
+        });
+    }
+
+    /**
+     * The sellers who can take a meeting at $start, their calendars read again now.
+     *
+     * @return list<Seller>
+     */
+    public function freeSellers(Empresa $empresa, \DateTimeInterface $start): array
+    {
+        $sellers = $empresa->sellers()->active()->get();
+        $from = $start->getTimestamp();
+        $to = $from + $this->length($empresa) * 60;
+        $busy = $this->busyBySeller($empresa, $sellers, fresh: true);
+
+        return $sellers
+            ->filter(fn (Seller $s) => isset($busy[$s->id]) && !self::overlaps($busy[$s->id], $from, $to))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Busy periods of each seller: their meetings (and those with no seller, which could be
+     * anyone's) plus their calendar. A seller whose calendar is unknown is left out.
+     *
+     * @return array<int, list<array{int, int}>>
+     */
+    private function busyBySeller(Empresa $empresa, \Illuminate\Support\Collection $sellers, bool $fresh = false): array
+    {
+        $tz = $empresa->timezone ?: config('app.timezone');
+        $until = CarbonImmutable::now($tz)->addDays((int) $empresa->agenda_horizonte_dias + 1)->endOfDay();
+        $booked = $this->booked($empresa);
+
+        $busy = [];
+        foreach ($sellers as $seller) {
+            $external = $this->calendar->busy($seller, $tz, $until, $fresh);
+            if ($external === null) {
+                continue;
+            }
+            $own = $booked->filter(fn (Meeting $m) => $m->seller_id === null || $m->seller_id === $seller->id)
+                ->map(fn (Meeting $m) => [$m->starts_at->getTimestamp(), $m->ends_at->getTimestamp()])
+                ->values()->all();
+            $busy[$seller->id] = [...$own, ...$external];
+        }
+
+        return $busy;
+    }
+
+    private function booked(Empresa $empresa): \Illuminate\Support\Collection
+    {
+        return Meeting::scheduled()
+            ->where('empresa_id', $empresa->id)
+            ->where('ends_at', '>', now())
+            ->get(['starts_at', 'ends_at', 'seller_id']);
+    }
+
+    /** @param  list<array{int, int}>  $periods */
+    private static function overlaps(array $periods, int $start, int $end): bool
+    {
+        foreach ($periods as [$from, $to]) {
+            if ($from < $end && $to > $start) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function length(Empresa $empresa): int
+    {
+        return max(10, (int) $empresa->agenda_duracao);
+    }
+
+    /**
+     * @param  \Closure(int, int): bool  $isFree  given the slot's start and end timestamps
+     * @return list<CarbonImmutable>
+     */
+    private function openSlots(Empresa $empresa, \Closure $isFree): array
     {
         $tz = $empresa->timezone ?: config('app.timezone');
         $now = CarbonImmutable::now($tz);
         $earliest = $now->addHours((int) $empresa->agenda_antecedencia_horas);
-        $length = max(10, (int) $empresa->agenda_duracao);
+        $length = $this->length($empresa);
         $days = array_map('intval', $empresa->agenda_dias ?? self::DEFAULT_DAYS);
-
-        $booked = Meeting::scheduled()
-            ->where('empresa_id', $empresa->id)
-            ->where('ends_at', '>', now())
-            ->get(['starts_at', 'ends_at']);
 
         $slots = [];
         for ($offset = 0; $offset <= (int) $empresa->agenda_horizonte_dias; $offset++) {
@@ -47,7 +144,7 @@ class AvailabilityService
             $close = $day->setTimeFromTimeString($empresa->agenda_fim);
             for ($start = $day->setTimeFromTimeString($empresa->agenda_inicio); $start->addMinutes($length)->lte($close); $start = $start->addMinutes($length)) {
                 $end = $start->addMinutes($length);
-                if ($start->lt($earliest) || $booked->contains(fn (Meeting $m) => $m->starts_at->lt($end) && $m->ends_at->gt($start))) {
+                if ($start->lt($earliest) || !$isFree($start->getTimestamp(), $end->getTimestamp())) {
                     continue;
                 }
                 $slots[] = $start;

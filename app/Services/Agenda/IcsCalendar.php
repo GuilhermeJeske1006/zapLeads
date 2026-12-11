@@ -8,15 +8,20 @@ use Carbon\CarbonImmutable;
 /** Meetings as iCalendar (RFC 5545), for the e-mail attachment and the subscription feed. */
 class IcsCalendar
 {
-    /** @param  iterable<Meeting>  $meetings  with their lead */
-    public function render(iterable $meetings, ?string $name = null): string
+    /**
+     * @param  iterable<Meeting>  $meetings  with their lead
+     * @param  ?string  $attendee  e-mail the file is an invitation (or its cancellation) for
+     */
+    public function render(iterable $meetings, ?string $name = null, ?string $attendee = null): string
     {
+        $meetings = collect($meetings);
+        $cancelling = $attendee !== null && $meetings->every(fn (Meeting $m) => $m->status === Meeting::CANCELLED);
         $lines = [
             'BEGIN:VCALENDAR',
             'VERSION:2.0',
             'PRODID:-//' . self::escape((string) config('app.name')) . '//Agenda//PT',
             'CALSCALE:GREGORIAN',
-            'METHOD:PUBLISH',
+            'METHOD:' . ($attendee === null ? 'PUBLISH' : ($cancelling ? 'CANCEL' : 'REQUEST')),
         ];
         if ($name !== null) {
             $lines[] = 'X-WR-CALNAME:' . self::escape($name);
@@ -35,11 +40,20 @@ class IcsCalendar
                 'DTSTAMP:' . self::utc($meeting->updated_at ?? now()),
                 'DTSTART:' . self::utc($meeting->starts_at),
                 'DTEND:' . self::utc($meeting->ends_at),
-                'SUMMARY:' . self::escape(__('messages.meeting_ics_summary', ['nome' => (string) $lead?->nome])),
+                'SUMMARY:' . self::escape(__('messages.meeting_ics_summary', ['nome' => (string) $lead?->nome]) . ($attendee === null && $meeting->seller ? " ({$meeting->seller->nome})" : '')),
                 'DESCRIPTION:' . self::escape(trim(__('messages.meeting_ics_phone', ['telefone' => (string) $phone]))),
                 'STATUS:' . ($meeting->status === Meeting::CANCELLED ? 'CANCELLED' : 'CONFIRMED'),
-                'END:VEVENT',
             );
+            // An address that breaks the line would start a property of its own.
+            if ($attendee !== null && filter_var($attendee, FILTER_VALIDATE_EMAIL)) {
+                array_push(
+                    $lines,
+                    'SEQUENCE:' . ($cancelling ? 1 : 0),
+                    'ORGANIZER:mailto:' . config('mail.from.address'),
+                    "ATTENDEE;RSVP=FALSE:mailto:{$attendee}",
+                );
+            }
+            $lines[] = 'END:VEVENT';
         }
 
         $lines[] = 'END:VCALENDAR';

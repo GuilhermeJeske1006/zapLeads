@@ -1,0 +1,1 @@
+{"healthy":false,"checks":{"scheduler":{"healthy":false,"age_seconds":null},"worker:default":{"healthy":false,"age_seconds":null},"worker:enrichment":{"healthy":false,"age_seconds":null},"self-test":{"healthy":true,"age_seconds":587}}}

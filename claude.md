@@ -15,6 +15,7 @@ Multi-tenant (one `Empresa` per user). Onboarding wizard before app access.
 ## Dev Setup
 
 ```bash
+composer start          # everything below at once (+ Reverb, receita-db, WuzAPI via WUZAPI_COMPOSE_DIR); scripts/start.sh
 php artisan serve       # http://localhost:8000
 npm run dev             # Vite HMR
 php artisan queue:work --queue=default,enrichment  # jobs; "enrichment" runs lead enrichment
@@ -23,7 +24,8 @@ php artisan queue:work receita --queue=receita --timeout=14400  # the monthly Re
 ```
 
 Migrate + seed: `php artisan migrate --seed`
-Receita (local CNPJ data, Postgres): `docker compose up -d receita-db`, then `php artisan migrate --database=receita --path=database/migrations/receita`; load with `php artisan receita:import` (≈ 7 GB download for the month; zips deleted once read)
+Receita (local CNPJ data, Postgres): `docker compose up -d receita-db`, then `php artisan migrate --database=receita --path=database/migrations/receita`; load with `php artisan receita:import` (≈ 7 GB download for the month; zips deleted once read); then `php artisan leads:enrich-receita` queues the existing leads to be crossed with it (free steps only, resumable; `--agora` runs here)
+Deployed app (no local import): `php artisan receita:publicar` copies the local "atual" to `RECEITA_PUBLISH_URL` into a new schema and swaps when complete
 Places (prospecting search, free): `brew install duckdb` once, then `php artisan places:import` (Overture Maps Places for `PLACES_UFS` into `storage/app/places/places.sqlite`; monthly via the scheduler)
 Master admin: `php artisan make:master-admin`
 
@@ -42,6 +44,10 @@ PLACES_PROVIDER=overture         # overture (local, free) | google (billed) | ma
 PLACES_UFS=SC                    # states imported by places:import; empty = whole country
 PLACES_MIN_CONFIDENCE=0.4        # Overture's certainty that a place exists
 PLACES_DUCKDB_BIN=duckdb
+PLACES_DISK=                     # object storage disk the places copy is published to (places:import, --publicar) and downloaded from
+PLACES_AUTO_IMPORT=true          # false where DuckDB isn't installed (Laravel Cloud)
+RECEITA_PUBLISH_URL=             # importing machine: the deployed app's Postgres, written by receita:publicar
+RECEITA_AUTO_IMPORT=true         # false on a host that only reads a published copy
 GOOGLE_PLACES_API_KEY=           # only with PLACES_PROVIDER=google (search + Place Details)
 ENRICHMENT_WEB_RESEARCH=false    # web search on Claude, US$ 10 / 1,000 searches
 TWILIO_LOOKUP_ENABLED=false      # line type lookup, paid per query
@@ -63,8 +69,10 @@ RECEITA_MATCH_MIN=70             # CnpjMatcher: name + address score to accept a
 RECEITA_MATCH_GAP=15             #   ... and its lead over another company
 ENRICHMENT_CONTACT_MIN=20        # contact score for a number to be the lead's WhatsApp (config/enrichment.php)
 ENRICHMENT_CONTACT_DIRECT=70     #   ... and to write to it as the owner's (estrategia direto)
+PROSPECTING_REQUIRE_PERMISSION=false # true: prospect only numbers with a recorded permission (revoked always blocks)
 BOT_REPLY_DELAY_MIN=8            # seconds the bot waits before answering (random up to _MAX);
 BOT_REPLY_DELAY_MAX=25           #   a burst of messages then gets one answer
+BOT_TYPING_MAX_SECONDS=12        # then "digitando…" by text size, up to this (max 20, 0 = off)
 SIMULATOR_ENABLED=               # /simulador; default: only when APP_ENV=local (Claude calls are billed)
 ```
 
@@ -166,7 +174,9 @@ app/
 
 - `AutopilotService` (`autopilot:run` → `RunAutopilotJob`, unique per empresa) is a workflow in code, not an LLM agent: each round queues the day's first messages for qualified leads never drafted (`OutreachService::request()`) and, with less than a day's stock, starts a search (customer types in turn, radius ×1/×2/×4, `filtros.apenas_novos` skips known places and numbers). It stops on blockers (`blockers()`), the daily US$ cap (`api_usages`), Sunday, or a full review queue. It never bypasses `OutreachService`: sending without review is still only `prospeccao_envio_automatico`. Replies to prospects are not capped by the budget. Off by default.
 - Meetings: only `MeetingService` writes `meetings` (`slot_key` unique per empresa prevents double booking). With `empresas.agenda_ativa`, `ReplyPlaybook` lists free times (`AvailabilityService`) and the AI returns `reuniao_inicio`; the code books it and never lets a reply confirm a time it couldn't book. Free dates/times are stripped before the invented-number check. Opt-out and `descartado` cancel. `meetings:remind` sends one reminder in the 24h before. Without the agenda, the free-text `leads.reuniao_quando` flow stands.
+- Sellers (`sellers`, `/piloto` → `Autopilot/SellersPanel`): with active ones, a time is free while at least one has no meeting and no calendar event in it; `MeetingService` gives the meeting to the free one with the fewest ahead (`meetings.seller_id`, `slot_key` suffixed `#id`) and e-mails them the invite/cancellation (`SellerMeetingInvite`). Without sellers the single agenda stands. Calendars are iCal addresses (encrypted, read-only, via `SafeHttp`): `SellerCalendar` caches busy times 5 min, rereads when booking, serves the last good reading for 1 h, then stops offering that seller. `IcsBusyReader` expands recurrences itself and throws on anything it can't read exactly. A taken time gets the closest free ones back (`sellers.time_taken`).
 - `AutoRespondJob` answers a burst of messages once and hands over after 15 bot replies in 24h.
+- Silence (`SilenceFollowUp`, `conversations:silence` every minute): a bot reply ending in "?" is watched; unanswered after `empresas.silencio_cutucar_min` (15) the bot asks once if the contact is still there, after `silencio_avisar_min` (60) the owner and active sellers get `ContactWentSilent` by e-mail (0 turns a step off; set in `/piloto`). Anything written afterwards, a booked meeting or a requested callback ends it. At most one nudge per conversation per 24h, only 08–21h (and within the bot's hours).
 
 ## Simulator
 
@@ -220,4 +230,5 @@ Webhook: `POST /webhook/twilio` — receives inbound messages, fires `NewMessage
 - Channel health: `ChannelHealthService` pauses prospecting on a channel (quality dropped to LOW, sender OFFLINE, ≥10% opt-outs among API prospects in 7 days); `OutreachService` then refuses with `channel_paused`. Only the user resumes it (`WhatsAppChannels::retomarProspeccao`).
 - Phones: match, dedupe and send by `telefone_e164` (`App\Support\Phone::canonical()`, read with `empresas.country`); `telefone` keeps the raw input. Never compare raw `telefone` strings. `Lead`/`Conversation` fill `telefone_e164` on save; `php artisan leads:normalize-phones` re-runs the backfill.
 - Receita (CNPJ open data): a Postgres of its own (`receita` connection), shared by every empresa and read-only for the app. Query `atual.<table>` (estabelecimentos, empresas, socios, simples, qualificacoes); each monthly load goes into `receita_AAAA_MM` and swaps in only when complete (`ReceitaSchema::swap`), the previous one stays as `anterior`. Compare names with `App\Support\NomeNormalizer` (`nome()` for companies, `lugar()` for cities/streets), the same rules the import used. No CPF is imported. Tests use the `receita_test` database (`Tests\Concerns\UsesReceitaDb`) and are skipped when the container is down.
+- Owners' other companies (`Receita\OwnerCompanies`, run by `CnpjStep`, local copy only): registry phones shared by more than `RECEITA_SHARED_PHONE_MAX` (3) companies without a common partner are the accountant's and are dropped. Partners' other companies and MEIs (matched by name: there is no CPF) go to `dossie.outras_empresas` when confirmed (shared phone, e-mail or address) or probable (rare name, same city); others are namesakes, only counted. Confirmed phones are contacts (`cnpj_socio`, `cnpj_socio_mei`); probable ones (`cnpj_socio_provavel`) are listed but score too low to be picked. Outreach never mentions the other companies; the dossier warns when another lead has the same owner.
 - LGPD: `leads.descartado_em` is set when a lead becomes `descartado`; `leads:purge-discarded` (daily) deletes partners and contacts and clears the decision maker (and `dono_confirmado_em`) of leads discarded more than `LEAD_DISCARDED_RETENTION_DAYS` (90) ago. The lead and its phone stay (no re-prospecting, opt-out honored).

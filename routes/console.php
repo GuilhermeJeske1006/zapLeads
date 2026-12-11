@@ -16,14 +16,25 @@ Schedule::command('whatsapp:check-channels')->hourly()->withoutOverlapping();
 Schedule::command('autopilot:run')->everyTenMinutes()->withoutOverlapping();
 
 Schedule::command('meetings:remind')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('callbacks:send')->everyMinute()->withoutOverlapping();
+Schedule::command('conversations:silence')->everyMinute()->withoutOverlapping();
 
 // CNPJ open data: the Receita publishes around the 12th; on the 20th the month is out. Runs on the
 // "receita" queue (php artisan queue:work receita --queue=receita --timeout=14400).
-Schedule::job(new ImportReceitaJob)->monthlyOn(20, '03:00')->withoutOverlapping();
+Schedule::job(new ImportReceitaJob)->monthlyOn(20, '03:00')->withoutOverlapping()
+    ->when(fn () => config('services.receita.auto_import'));
 
 // Places for prospecting (Overture Maps): released monthly around the 18th; skipped when already loaded.
 Schedule::command('places:import')->monthlyOn(25, '02:00')->withoutOverlapping()
-    ->when(fn () => config('places.provider') === 'overture');
+    ->when(fn () => config('places.provider') === 'overture' && config('places.auto_import'));
 
 // LGPD: personal data of leads discarded more than LEAD_DISCARDED_RETENTION_DAYS (90) ago.
 Schedule::command('leads:purge-discarded')->dailyAt('04:30')->withoutOverlapping();
+
+// Independent heartbeat jobs verify that the scheduler and both commercial queues make progress.
+Schedule::command('operations:heartbeat')->everyMinute()->withoutOverlapping();
+Schedule::command('autopilot:supervise')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('opportunities:reconcile')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('operations:digest')->hourly()->withoutOverlapping();
+Schedule::command('operations:self-test')->dailyAt('05:15')->withoutOverlapping();
+Schedule::command('operations:prune')->dailyAt('04:45')->withoutOverlapping();

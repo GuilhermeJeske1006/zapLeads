@@ -23,7 +23,7 @@ class OperationControl
 
         $empresa->update([
             'piloto_ativo' => true, 'bot_ativo' => true, 'agenda_ativa' => true,
-            'prospeccao_envio_automatico' => true, 'operacao_pausada_at' => null,
+            'operacao_pausada_at' => null,
             'piloto_ativado_at' => now(),
         ]);
         RunAutopilotJob::dispatch($empresa->id);

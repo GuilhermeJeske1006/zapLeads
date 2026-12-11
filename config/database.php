@@ -38,10 +38,11 @@ return [
             'database' => env('DB_DATABASE', database_path('database.sqlite')),
             'prefix' => '',
             'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
-            'busy_timeout' => null,
-            'journal_mode' => null,
+            // Workers and database cache share SQLite: serialize writers before reading.
+            'busy_timeout' => (int) env('DB_BUSY_TIMEOUT', 10000),
+            'journal_mode' => env('DB_JOURNAL_MODE', 'WAL'),
             'synchronous' => null,
-            'transaction_mode' => 'DEFERRED',
+            'transaction_mode' => env('DB_TRANSACTION_MODE', 'IMMEDIATE'),
         ],
 
         // Throwaway database of the prospecting simulator; the file is set per empresa at runtime.
@@ -122,6 +123,18 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('RECEITA_DB_SSLMODE', 'prefer'),
+        ],
+
+        // The Postgres the deployed app reads, written only by receita:publicar from the machine
+        // that imports. Everything comes from the URL.
+        'receita_destino' => [
+            'driver' => 'pgsql',
+            'url' => env('RECEITA_PUBLISH_URL'),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => 'require',
         ],
 
         'sqlsrv' => [

@@ -32,8 +32,11 @@ class LeadMessenger
      *
      * @return string one of the outcome constants; only SENT and TEMPLATE queued a message
      */
-    public function send(Lead $lead, string $text, ?string $imageUrl = null, ?Conversation $conversation = null): string
+    public function send(Lead $lead, string $text, ?string $imageUrl = null, ?Conversation $conversation = null, ?\Closure $beforeDispatch = null, string $purpose = 'prospecting'): string
     {
+        if (!in_array($purpose, ['prospecting', 'callback', 'meeting_reminder'], true)) {
+            throw new \InvalidArgumentException('Unsupported automatic message purpose');
+        }
         if ($lead->empresa()->value('operacao_pausada_at')) {
             return self::PAUSED;
         }
@@ -47,6 +50,9 @@ class LeadMessenger
         }
 
         $conversation ??= Conversation::where('empresa_id', $lead->empresa_id)->where('telefone_e164', $phone)->first();
+        if ($reason = app(\App\Services\Prospecting\ContactEligibility::class)->reason($lead, $conversation, $purpose === 'prospecting')) {
+            return $reason;
+        }
         if ($conversation?->status === 'blocked') {
             return self::OPTED_OUT;
         }
@@ -94,9 +100,11 @@ class LeadMessenger
             'status'            => 'sending',
             'content_sid'       => $template['template']->content_sid ?? null,
             'content_variables' => $template['variables'] ?? null,
+            'automation_purpose' => $purpose,
         ]);
 
-        SendWhatsAppMessageJob::dispatch($message);
+        $beforeDispatch?->__invoke($message);
+        SendWhatsAppMessageJob::dispatch($message)->afterCommit();
 
         return $template ? self::TEMPLATE : self::SENT;
     }

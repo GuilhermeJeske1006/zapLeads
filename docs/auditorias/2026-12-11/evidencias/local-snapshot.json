@@ -1,0 +1,98 @@
+{
+    "environment": "local",
+    "queue": "database",
+    "mail": "log",
+    "places_provider": "overture",
+    "places_available": true,
+    "ai_configured": true,
+    "health_token_configured": false,
+    "companies": [
+        {
+            "id": 1,
+            "autopilot": false,
+            "auto_send": false,
+            "bot": false,
+            "agenda": false,
+            "paused": false,
+            "blockers": [
+                "canal"
+            ],
+            "channels": [
+                {
+                    "status": null,
+                    "provider": "twilio",
+                    "ativo": true
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "autopilot": false,
+            "auto_send": false,
+            "bot": true,
+            "agenda": false,
+            "paused": false,
+            "blockers": [],
+            "channels": [
+                {
+                    "status": "disconnected",
+                    "provider": "wuzapi",
+                    "ativo": true
+                },
+                {
+                    "status": "disconnected",
+                    "provider": "wuzapi",
+                    "ativo": true
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "autopilot": false,
+            "auto_send": false,
+            "bot": false,
+            "agenda": false,
+            "paused": false,
+            "blockers": [
+                "canal"
+            ],
+            "channels": []
+        },
+        {
+            "id": 4,
+            "autopilot": false,
+            "auto_send": false,
+            "bot": false,
+            "agenda": false,
+            "paused": false,
+            "blockers": [
+                "perfil",
+                "canal"
+            ],
+            "channels": []
+        }
+    ],
+    "jobs": {
+        "total": 0,
+        "groups": []
+    },
+    "failed_jobs": {
+        "total": 15
+    },
+    "outreach_drafts": {
+        "total": 5,
+        "groups": [
+            {
+                "status": "draft",
+                "count": 5
+            }
+        ]
+    },
+    "autopilot_runs": {
+        "total": 0,
+        "groups": []
+    },
+    "automation_incidents": {
+        "total": 0
+    }
+}

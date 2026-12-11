@@ -8,6 +8,13 @@ use RuntimeException;
 class OutreachException extends RuntimeException
 {
     private const MESSAGES = [
+        'operation_paused' => 'operations.paused',
+        'delivery_unknown' => 'operations.incident_delivery',
+        'permission_required' => 'prospecting.permission_required',
+        'human_takeover' => 'prospecting.human_takeover',
+        'contact_stale' => 'prospecting.contact_stale',
+        'identity_ambiguous' => 'prospecting.identity_ambiguous',
+        'recipient_mismatch' => 'prospecting.recipient_mismatch',
         'no_phone'            => 'messages.lead_no_phone',
         'invalid_phone'       => 'messages.lead_invalid_phone',
         'opted_out'           => 'messages.lead_opted_out',

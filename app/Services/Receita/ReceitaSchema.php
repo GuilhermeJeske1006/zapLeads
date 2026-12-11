@@ -71,11 +71,18 @@ class ReceitaSchema
         'ALTER TABLE %1$s.empresas ADD PRIMARY KEY (cnpj_basico)',
         'CREATE INDEX empresas_razao_busca_trgm ON %1$s.empresas USING gin (razao_busca public.gin_trgm_ops)',
         'CREATE INDEX socios_cnpj_basico_idx ON %1$s.socios (cnpj_basico)',
+        'CREATE INDEX socios_nome_idx ON %1$s.socios (nome)',
         'ALTER TABLE %1$s.simples ADD PRIMARY KEY (cnpj_basico)',
         'ALTER TABLE %1$s.qualificacoes ADD PRIMARY KEY (codigo)',
     ];
 
     public function __construct(private readonly string $connection = 'receita') {}
+
+    /** @return list<string> */
+    public static function tables(): array
+    {
+        return array_keys(self::TABLES);
+    }
 
     public function db(): Connection
     {

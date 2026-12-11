@@ -16,6 +16,12 @@ final class FakeWhatsAppProvider implements WhatsAppProvider
         return ['id' => $messageId, 'status' => 'delivered'];
     }
 
+    /** Nobody is watching: the simulator doesn't wait. */
+    public function typing(WhatsAppChannel $channel, string $to, bool $on): bool
+    {
+        return false;
+    }
+
     public function sendMedia(WhatsAppChannel $channel, string $to, string $type, string $url, ?string $caption, string $messageId): array
     {
         return ['id' => $messageId, 'status' => 'delivered'];
@@ -31,6 +37,11 @@ final class FakeWhatsAppProvider implements WhatsAppProvider
     public function getAccount(WhatsAppChannel $channel): array
     {
         return ['connected' => true, 'loggedIn' => true, 'qrCodeUrl' => null, 'phone' => $channel->numero];
+    }
+
+    public function getProfileName(WhatsAppChannel $channel): ?string
+    {
+        return $channel->profile_name;
     }
 
     public function requestPairingCode(WhatsAppChannel $channel, string $phone): string

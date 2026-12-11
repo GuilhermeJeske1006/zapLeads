@@ -65,6 +65,54 @@
 
                 <x-score-breakdown :lead="$lead->toArray()" />
 
+                @php
+                    $quality = app(\App\Services\Prospecting\LeadQuality::class)->summary($lead);
+                    $nextAction = app(\App\Services\Prospecting\OpportunityFollowUp::class)->next($lead);
+                    $hasPermission = app(\App\Services\Prospecting\ContactPermissionService::class)->allows($empresa->id, $lead->telefone_e164);
+                @endphp
+                <section class="bg-gray-800/60 rounded-xl p-4 space-y-3" aria-labelledby="dossier-quality">
+                    <h3 id="dossier-quality" class="text-sm font-semibold text-white">{{ __('prospecting.quality') }}</h3>
+                    <dl class="text-sm text-gray-300 space-y-1">
+                        <div><dt class="inline">{{ __('prospecting.fit') }}:</dt> <dd class="inline">{{ $quality['fit'] ?? '—' }}</dd></div>
+                        <div><dt class="inline">{{ __('prospecting.contact') }}:</dt> <dd class="inline">{{ $quality['contact_confidence'] ?? '—' }}</dd></div>
+                        <div><dt class="inline">{{ __('prospecting.interest') }}:</dt> <dd class="inline">{{ __('prospecting.'.$quality['interest']) }}</dd></div>
+                        <div><dt class="inline">{{ __('prospecting.next_action') }}:</dt> <dd class="inline">{{ __('prospecting.action_'.$nextAction['kind']) }}</dd></div>
+                    </dl>
+                    @if ($quality['reason'])
+                        <p class="text-xs text-yellow-300">{{ __(\App\Services\Prospecting\OutreachException::messageKeyFor($quality['reason'])) }}</p>
+                    @endif
+                    @if ($quality['interest'] !== 'confirmed')
+                        <form wire:submit="registrarInteresse" class="space-y-2">
+                            <label for="interest-evidence" class="block text-xs text-gray-400">{{ __('prospecting.interest_evidence') }}</label>
+                            <textarea id="interest-evidence" wire:model="interestEvidence" maxlength="2000" required class="w-full rounded-lg bg-gray-900 border-gray-700 text-sm text-white"></textarea>
+                            @error('interestEvidence') <p class="text-xs text-red-300">{{ $message }}</p> @enderror
+                            <button type="submit" class="text-sm text-emerald-300 underline" wire:loading.attr="disabled">{{ __('prospecting.register_interest') }}</button>
+                        </form>
+                    @endif
+                </section>
+
+                <details class="bg-gray-800/60 rounded-xl p-4 space-y-3">
+                    <summary class="cursor-pointer text-sm font-semibold text-white">{{ __('prospecting.permission_title') }}</summary>
+                    <p class="text-xs text-gray-400">{{ __('prospecting.permission_help') }}</p>
+                    @if ($hasPermission)
+                        <p class="text-sm text-emerald-300">{{ __('prospecting.permission_active') }}</p>
+                        <button type="button" wire:click="revogarPermissao" wire:confirm="{{ __('prospecting.permission_revoke') }}?" class="text-sm text-red-300 underline">{{ __('prospecting.permission_revoke') }}</button>
+                    @else
+                        <form wire:submit="registrarPermissao" class="space-y-2">
+                            <label for="permission-source" class="block text-xs text-gray-400">{{ __('prospecting.permission_source') }}</label>
+                            <select id="permission-source" wire:model="permissionSource" class="w-full rounded-lg bg-gray-900 border-gray-700 text-sm text-white">
+                                @foreach (['form', 'written_request', 'recorded_permission'] as $source)
+                                    <option value="{{ $source }}">{{ __('prospecting.source_'.$source) }}</option>
+                                @endforeach
+                            </select>
+                            <label for="permission-evidence" class="block text-xs text-gray-400">{{ __('prospecting.permission_evidence') }}</label>
+                            <textarea id="permission-evidence" wire:model="permissionEvidence" maxlength="2000" required class="w-full rounded-lg bg-gray-900 border-gray-700 text-sm text-white"></textarea>
+                            @error('permissionEvidence') <p class="text-xs text-red-300">{{ $message }}</p> @enderror
+                            <button type="submit" class="text-sm text-emerald-300 underline" wire:loading.attr="disabled">{{ __('prospecting.permission_save') }}</button>
+                        </form>
+                    @endif
+                </details>
+
                 {{-- Empresa (CNPJ) --}}
                 <section aria-labelledby="dossier-empresa" class="bg-gray-800/60 rounded-xl p-4 space-y-3">
                     <h3 id="dossier-empresa" class="text-xs font-semibold text-gray-300">{{ __('messages.company_registry') }}</h3>
@@ -76,6 +124,14 @@
                                 CNPJ <span class="font-mono">{{ \App\Support\Cnpj::format($lead->cnpj) }}</span>
                                 @if ($lead->is_mei) · MEI @elseif ($lead->porte) · {{ $lead->porte }} @endif
                             </p>
+                            @if (!empty($dossie['capital_social']) || !empty($dossie['filiais']))
+                                <p class="text-xs text-gray-400">
+                                    {{ collect([
+                                        empty($dossie['capital_social']) ? null : __('messages.company_capital', ['valor' => 'R$ ' . number_format($dossie['capital_social'], 2, ',', '.')]),
+                                        empty($dossie['filiais']) ? null : __('messages.company_branches', ['count' => $dossie['filiais']]),
+                                    ])->filter()->join(' · ') }}
+                                </p>
+                            @endif
                             @if ($lead->cnpj_match_metodo)
                                 <p class="text-xs text-gray-400">{{ __('messages.cnpj_found_by_' . $lead->cnpj_match_metodo) }}</p>
                             @endif
@@ -161,6 +217,48 @@
                         <p class="mt-1 text-sm text-gray-400">{{ __('messages.decision_maker_unknown') }}</p>
                     @endif
                 </section>
+
+                @if (!empty($dossie['outras_empresas']) || !empty($dossie['homonimos_ignorados']))
+                    <section aria-labelledby="dossier-outras" class="bg-gray-800/60 rounded-xl p-4 space-y-2">
+                        <h3 id="dossier-outras" class="text-xs font-semibold text-gray-300">{{ __('messages.owner_companies') }}</h3>
+                        @if (!empty($dossie['outras_empresas']))
+                            <p class="text-xs text-gray-400">{{ __('messages.owner_companies_hint') }}</p>
+                            <ul class="space-y-2">
+                                @foreach ($dossie['outras_empresas'] as $outra)
+                                    <li class="rounded-lg border border-gray-700 p-3 text-sm">
+                                        <p class="text-white break-words">{{ $outra['nome'] }}@if ($outra['mei']) <span class="text-gray-400">· MEI</span>@endif</p>
+                                        <p class="text-xs text-gray-400 break-words">{{ $outra['pessoa'] }} · {{ \Illuminate\Support\Str::title($outra['municipio']) }}/{{ $outra['uf'] }}</p>
+                                        <p class="text-xs text-gray-400">CNPJ <span class="font-mono">{{ \App\Support\Cnpj::format($outra['cnpj']) }}</span></p>
+                                        <p class="text-xs {{ $outra['confianca'] === 'confirmada' ? 'text-emerald-300' : 'text-amber-300' }}">
+                                            {{ __('messages.owner_company_' . $outra['confianca'], ['evidencias' => collect($outra['evidencias'])->map(fn ($e) => __('messages.owner_evidence_' . $e))->join(', ')]) }}
+                                        </p>
+                                        @if ($outra['telefones'])
+                                            <p class="text-xs text-gray-300 font-mono">{{ collect($outra['telefones'])->map(fn ($t) => \App\Support\Phone::display($t, $country))->join(' · ') }}</p>
+                                        @endif
+                                    </li>
+                                @endforeach
+                            </ul>
+                        @endif
+                        @if (!empty($dossie['homonimos_ignorados']))
+                            <p class="text-xs text-gray-400">{{ __('messages.owner_namesakes', ['count' => $dossie['homonimos_ignorados']]) }}</p>
+                        @endif
+                    </section>
+                @endif
+
+                @if ($mesmoDono->isNotEmpty())
+                    <section aria-labelledby="dossier-mesmo-dono" class="bg-amber-950/40 border border-amber-800 rounded-xl p-4 space-y-2">
+                        <h3 id="dossier-mesmo-dono" class="text-xs font-semibold text-amber-200">{{ __('messages.same_owner_leads') }}</h3>
+                        <p class="text-xs text-amber-200">{{ __('messages.same_owner_warning') }}</p>
+                        <ul class="space-y-1">
+                            @foreach ($mesmoDono as $outroLead)
+                                <li class="text-sm">
+                                    <button type="button" wire:click="abrir({{ $outroLead->id }})" class="text-gray-100 underline break-words text-left">{{ $outroLead->nome }}</button>
+                                    <span class="text-xs text-gray-400">· {{ __('messages.status_' . ($outroLead->status ?? 'novo')) }}</span>
+                                </li>
+                            @endforeach
+                        </ul>
+                    </section>
+                @endif
 
                 {{-- Contatos --}}
                 <section aria-labelledby="dossier-contatos" class="bg-gray-800/60 rounded-xl p-4 space-y-3">

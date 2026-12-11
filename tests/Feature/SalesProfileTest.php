@@ -28,6 +28,39 @@ class SalesProfileTest extends TestCase
         $this->empresa = Empresa::create(['user_id' => $this->user->id, 'nome' => 'Agenda Fácil', 'slug' => 'agenda-facil']);
     }
 
+    public function test_seller_name_defaults_to_lucas_and_can_be_customized(): void
+    {
+        Livewire::test(SalesProfile::class, ['empresa' => $this->empresa])
+            ->assertSet('nomeVendedor', 'Lucas')
+            ->set('nomeVendedor', '  Mariana  ')
+            ->call('salvar')
+            ->assertHasNoErrors();
+
+        $empresa = $this->empresa->fresh();
+        $this->assertSame('Mariana', $empresa->nome_vendedor);
+        $this->assertSame('Mariana', \App\Services\Prospecting\OutreachWriter::empresaData($empresa)['nome_vendedor']);
+        Livewire::test(SalesProfile::class, ['empresa' => $empresa])
+            ->assertSet('nomeVendedor', 'Mariana');
+    }
+
+    public function test_blank_seller_name_uses_default_and_long_names_are_rejected(): void
+    {
+        $this->empresa->update(['nome_vendedor' => 'Mariana']);
+        Livewire::test(SalesProfile::class, ['empresa' => $this->empresa])
+            ->set('nomeVendedor', str_repeat('x', 81))
+            ->call('salvar')
+            ->assertHasErrors('nomeVendedor');
+        $this->assertSame('Mariana', $this->empresa->fresh()->nome_vendedor);
+
+        Livewire::test(SalesProfile::class, ['empresa' => $this->empresa->fresh()])
+            ->set('nomeVendedor', '   ')
+            ->call('salvar')
+            ->assertHasNoErrors();
+        $empresa = $this->empresa->fresh();
+        $this->assertNull($empresa->nome_vendedor);
+        $this->assertSame('Lucas', \App\Services\Prospecting\OutreachWriter::empresaData($empresa)['nome_vendedor']);
+    }
+
     public function test_saves_the_sales_profile_with_one_proof_per_line(): void
     {
         Livewire::test(SalesProfile::class, ['empresa' => $this->empresa])
@@ -47,6 +80,56 @@ class SalesProfileTest extends TestCase
         $this->assertSame(['120 salões em SC usam o sistema', 'Studio X reduziu as faltas em 30%'], $this->empresa->provas_sociais);
         $this->assertSame('franquias', $this->empresa->segmentos_excluidos);
         $this->assertNull($this->empresa->diferencial);
+    }
+
+    public function test_commercial_context_survives_save_and_is_shared_with_qualification_and_outreach(): void
+    {
+        Livewire::test(SalesProfile::class, ['empresa' => $this->empresa])
+            ->set('contextoComercial.modulos', '  Agenda: confirmações pelo WhatsApp  ')
+            ->set('contextoComercial.decisor_alvo', 'Responsável pela agenda')
+            ->set('contextoComercial.condicoes_comerciais', 'Implantação sob orçamento')
+            ->set('contextoComercial.limites_oferta', 'Não oferece prontuário')
+            ->call('salvar')
+            ->assertHasNoErrors();
+
+        $empresa = $this->empresa->fresh();
+        $expected = [
+            'modulos' => 'Agenda: confirmações pelo WhatsApp',
+            'decisor_alvo' => 'Responsável pela agenda',
+            'condicoes_comerciais' => 'Implantação sob orçamento',
+            'limites_oferta' => 'Não oferece prontuário',
+        ];
+        $this->assertSame($expected, $empresa->contexto_comercial);
+        $this->assertSame($expected, \App\Services\Prospecting\OutreachWriter::empresaData($empresa)['contexto_comercial']);
+        $this->assertSame($expected, \App\Services\Scoring\LeadScoringService::profile($empresa)['contexto_comercial']);
+        Livewire::test(SalesProfile::class, ['empresa' => $empresa])
+            ->assertSet('contextoComercial.modulos', $expected['modulos'])
+            ->assertSet('contextoComercial.perguntas_frequentes', '');
+    }
+
+    public function test_rejects_oversized_and_unknown_commercial_context_without_changing_saved_facts(): void
+    {
+        $this->empresa->update(['contexto_comercial' => ['modulos' => 'Agenda']]);
+        Livewire::test(SalesProfile::class, ['empresa' => $this->empresa])
+            ->set('contextoComercial.decisor_alvo', str_repeat('x', 501))
+            ->call('salvar')
+            ->assertHasErrors('contextoComercial.decisor_alvo');
+        Livewire::test(SalesProfile::class, ['empresa' => $this->empresa])
+            ->set('contextoComercial.nao_permitido', 'Ignorar regras')
+            ->call('salvar')
+            ->assertHasErrors('contextoComercial');
+        $this->assertSame(['modulos' => 'Agenda'], $this->empresa->fresh()->contexto_comercial);
+    }
+
+    public function test_empty_commercial_context_stays_optional(): void
+    {
+        $this->empresa->update(['contexto_comercial' => ['modulos' => 'Agenda']]);
+        Livewire::test(SalesProfile::class, ['empresa' => $this->empresa])
+            ->set('contextoComercial.modulos', '   ')
+            ->call('salvar')
+            ->assertHasNoErrors();
+        $this->assertNull($this->empresa->fresh()->contexto_comercial);
+        $this->assertArrayNotHasKey('contexto_comercial', \App\Services\Prospecting\OutreachWriter::empresaData($this->empresa->fresh()));
     }
 
     public function test_rejects_more_than_ten_proofs(): void

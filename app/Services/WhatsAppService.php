@@ -40,6 +40,28 @@ class WhatsAppService
     }
 
     /**
+     * "digitando…" for the contact. Only cosmetic, so it never throws.
+     *
+     * @return bool whether the contact can see it
+     */
+    public function typing(string $phone, ?int $empresaId, ?WhatsAppChannel $channel, bool $on = true): bool
+    {
+        $channel = $this->resolveChannel($channel, $empresaId);
+        $to = $channel?->canSend() ? $this->dialable($phone, $channel) : null;
+        if ($to === null) {
+            return false;
+        }
+
+        try {
+            return $this->provider()->typing($channel, $to, $on);
+        } catch (\Throwable $e) {
+            Log::debug('WhatsApp typing indicator failed', ['whatsapp_channel_id' => $channel->id, 'error' => $e->getMessage()]);
+
+            return false;
+        }
+    }
+
+    /**
      * Twilio Content templates. A linked device has no templates and no 24h session to open
      * with one, so nothing is sent. Goes away with the rest of the Twilio code.
      *
@@ -149,6 +171,10 @@ class WhatsAppService
         if ($this->isOptedOut($to, $empresaId)) {
             Log::info('Opted-out lead, skipping send', ['phone' => $to, 'empresa_id' => $empresaId]);
             return ['success' => false, 'error' => 'opted_out'];
+        }
+
+        if ($outbound && ($reason = app(\App\Services\Prospecting\OutboundMessagePolicy::class)->reason($outbound, $empresaId, $to))) {
+            return ['success' => false, 'error' => $reason, 'code' => $reason];
         }
 
         $messageId = self::messageIdFor($outbound);

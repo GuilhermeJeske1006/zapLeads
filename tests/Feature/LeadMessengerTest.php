@@ -36,6 +36,7 @@ class LeadMessengerTest extends TestCase
         $this->empresa = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Doce Lar']);
         $this->channel = WhatsAppChannel::create(['empresa_id' => $this->empresa->id, 'provider_account_id' => 'acc_loja', 'provider_token' => 'test-token', 'nome' => 'Loja', 'numero' => '+5547900000001', 'is_default' => true, 'ativo' => true]);
         $this->lead = Lead::create(['empresa_id' => $this->empresa->id, 'nome' => 'Carla', 'telefone' => '(47) 99280-1006', 'source' => 'internal']);
+        app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, $this->lead->telefone_e164, 'written_request', 'Autorização explícita do contato fictício.');
     }
 
     public function test_inside_the_session_free_text_goes_and_shows_in_the_chat(): void
@@ -85,6 +86,7 @@ class LeadMessengerTest extends TestCase
 
         $this->channel->update(['ativo' => false]);
         $third = Lead::create(['empresa_id' => $this->empresa->id, 'nome' => 'Ana', 'telefone' => '(47) 99111-2222']);
+        app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, $third->telefone_e164, 'written_request', 'Autorização explícita do destinatário fictício.');
         $this->assertSame(LeadMessenger::NO_CHANNEL, $this->messenger()->send($third, 'Oi!'));
 
         $this->assertDatabaseCount('messages', 0);

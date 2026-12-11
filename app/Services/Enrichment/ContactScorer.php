@@ -74,7 +74,8 @@ final class ContactScorer
         $score = max(array_map([self::class, 'base'], $origens))
             + ($lineType === 'mobile' ? $cfg['celular'] : 0)
             + ($temWhatsApp === true && $businessName === null ? $cfg['sem_business_name'] : 0)
-            + (count($origens) >= 2 ? $cfg['varias_fontes'] : 0)
+            // Two registry records are one source: both were written at the same office.
+            + (count(array_unique(array_map(fn (string $o) => str_starts_with($o, 'cnpj_') ? 'cnpj' : $o, $origens))) >= 2 ? $cfg['varias_fontes'] : 0)
             + ($porte === 'DEMAIS' ? $cfg['porte_demais'] : 0);
 
         return max(0, min(100, $score));

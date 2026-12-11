@@ -6,7 +6,10 @@ use App\Models\Lead;
 use App\Services\Enrichment\Cnpj\CnpjLookup;
 use App\Services\Enrichment\EnrichmentContext;
 use App\Services\Enrichment\EnrichmentStep;
+use App\Services\Receita\OwnerCompanies;
+use App\Support\NomeNormalizer;
 use App\Support\Phone;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -32,6 +35,7 @@ class CnpjStep implements EnrichmentStep
 
     public function __construct(
         private readonly CnpjLookup $lookup,
+        private readonly OwnerCompanies $owners,
     ) {}
 
     public function run(Lead $lead, EnrichmentContext $ctx): void
@@ -71,6 +75,89 @@ class CnpjStep implements EnrichmentStep
         $this->saveSocios($lead, $data['socios']);
 
         $this->addRegistryContacts($lead, $ctx, $data);
+
+        $this->addOwnerCompanies($lead, $ctx);
+    }
+
+    /**
+     * Capital and branches, and the owners' other companies: kept in the dossier, and their phones
+     * are one more way to reach the owner. Only with the local copy; without it nothing changes.
+     */
+    private function addOwnerCompanies(Lead $lead, EnrichmentContext $ctx): void
+    {
+        try {
+            $profile = $this->owners->profile($lead->cnpj);
+            if ($profile === null) {
+                return;
+            }
+            $related = $this->owners->related($lead->cnpj);
+        } catch (\Throwable $e) {
+            Log::warning('Owner companies lookup failed', ['lead_id' => $lead->id, 'error' => $e->getMessage()]);
+
+            return;
+        }
+
+        $dossie = $lead->dossie ?? [];
+        unset($dossie['capital_social'], $dossie['filiais'], $dossie['outras_empresas'], $dossie['homonimos_ignorados']);
+        $lead->dossie = array_merge($dossie, array_filter([
+            'capital_social'      => $profile['capital_social'],
+            'filiais'             => $profile['filiais'],
+            'outras_empresas'     => $related['empresas'],
+            'homonimos_ignorados' => $related['homonimos'],
+        ]));
+
+        $leadAreas = self::areaCodes([$lead->telefone_e164, ...$ctx->phones()]);
+        $current = [];
+
+        foreach ($related['empresas'] as $company) {
+            $origem = match (true) {
+                $company['confianca'] !== 'confirmada'              => 'cnpj_socio_provavel',
+                $company['mei'] || $company['vinculo'] === 'titular' => 'cnpj_socio_mei',
+                default                                              => 'cnpj_socio',
+            };
+            $evidencia = Str::limit("Receita: outra empresa de {$company['pessoa']} ({$company['nome']}, CNPJ {$company['cnpj']})", 250);
+
+            foreach ($company['telefones'] as $phone) {
+                $e164 = Phone::canonical($phone, $ctx->region);
+                $area = self::areaCodes([$e164]);
+                // A person keeps their own number when they move; a company's is of where it is.
+                if ($e164 === null || ($origem !== 'cnpj_socio_mei' && $leadAreas !== [] && $area !== [] && array_intersect($area, $leadAreas) === [])) {
+                    continue;
+                }
+                $current[$origem][] = $e164;
+                $ctx->addPhone($phone, $origem, decisor: $origem === 'cnpj_socio_mei' && self::samePerson($lead, $company['pessoa']), evidencia: $evidencia);
+            }
+        }
+
+        // Numbers from an earlier run's companies that no longer are the owner's.
+        foreach (['cnpj_socio', 'cnpj_socio_mei', 'cnpj_socio_provavel'] as $origem) {
+            $this->dropOrigins($lead, [$origem], fn (string $e164) => !in_array($e164, $current[$origem] ?? [], true));
+        }
+    }
+
+    private static function samePerson(Lead $lead, string $name): bool
+    {
+        return $lead->decisor_nome !== null && NomeNormalizer::pessoa($lead->decisor_nome) === NomeNormalizer::pessoa($name);
+    }
+
+    /**
+     * Takes these sources away from the lead's phones that $matches: a number only they had found
+     * is removed.
+     *
+     * @param  list<string>  $origens
+     * @param  \Closure(string $e164): bool  $matches
+     */
+    private function dropOrigins(Lead $lead, array $origens, \Closure $matches): void
+    {
+        foreach ($lead->contacts()->whereNotNull('valor_e164')->get() as $contact) {
+            $current = $contact->origens ?: [$contact->origem];
+            $left = array_values(array_diff($current, $origens));
+            // What the conversation or the user proved stays.
+            if (count($left) === count($current) || $contact->dono_confirmado_em || !$matches($contact->valor_e164)) {
+                continue;
+            }
+            $left === [] ? $contact->delete() : $contact->update(['origens' => $left, 'origem' => $left[0]]);
+        }
     }
 
     /**
@@ -85,6 +172,7 @@ class CnpjStep implements EnrichmentStep
         $accountant = $email !== null && preg_match(self::ACCOUNTANT_EMAIL, $email);
         $leadAreas = self::areaCodes([$lead->telefone_e164, ...$ctx->phones()]);
         $skipped = $accountant ? 'contador' : null;
+        $shared = $this->sharedPhones($lead, $data['telefones']);
 
         // In MEI/ME the registry phone is usually the owner's own; in a MEI the company is the person.
         $ownersPhone = in_array($data['porte'], ['MEI', 'ME'], true);
@@ -94,6 +182,12 @@ class CnpjStep implements EnrichmentStep
             $area = self::areaCodes([Phone::canonical($phone, $ctx->region)]);
             if ($accountant || ($data['porte'] !== 'MEI' && $leadAreas !== [] && $area !== [] && array_intersect($area, $leadAreas) === [])) {
                 $skipped ??= 'outra_regiao';
+                continue;
+            }
+            if (in_array($phone, $shared, true)) {
+                $skipped ??= 'compartilhado';
+                $e164 = Phone::canonical($phone, $ctx->region);
+                $this->dropOrigins($lead, ['cnpj_receita', 'cnpj_receita_mei'], fn (string $number) => $number === $e164);
                 continue;
             }
             $ctx->addPhone($phone, $origem, decisor: $ownersPhone, evidencia: $evidencia);
@@ -110,6 +204,18 @@ class CnpjStep implements EnrichmentStep
             $this->forgetRegistryContacts($lead, $accountant ? $email : null);
         }
         $lead->dossie = $dossie;
+    }
+
+    /** Registry phones many unrelated companies registered; none without the local copy. */
+    private function sharedPhones(Lead $lead, array $phones): array
+    {
+        try {
+            return $this->owners->sharedPhones($lead->cnpj, $phones);
+        } catch (\Throwable $e) {
+            Log::info('Shared registry phones not checked', ['lead_id' => $lead->id, 'error' => $e->getMessage()]);
+
+            return [];
+        }
     }
 
     /** Registry contacts kept from an earlier run that only the registry had found. */

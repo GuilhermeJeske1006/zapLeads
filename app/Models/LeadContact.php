@@ -35,6 +35,7 @@ class LeadContact extends Model
         'tem_whatsapp',
         'business_name',
         'dono_confirmado_em',
+        'indicacao_contexto',
     ];
 
     protected $casts = [
@@ -45,6 +46,7 @@ class LeadContact extends Model
         'origens'            => 'array',
         'tem_whatsapp'       => 'boolean',
         'dono_confirmado_em' => 'datetime',
+        'indicacao_contexto' => 'array',
     ];
 
     public function lead(): BelongsTo

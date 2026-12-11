@@ -15,7 +15,7 @@ class Meeting extends Model
     public const NO_SHOW = 'no_show';
 
     protected $fillable = [
-        'empresa_id', 'lead_id', 'conversation_id', 'starts_at', 'ends_at',
+        'empresa_id', 'lead_id', 'conversation_id', 'seller_id', 'starts_at', 'ends_at',
         'slot_key', 'status', 'origem', 'reminder_sent_at', 'cancelled_by_owner',
     ];
 
@@ -45,6 +45,11 @@ class Meeting extends Model
     public function conversation(): BelongsTo
     {
         return $this->belongsTo(Conversation::class);
+    }
+
+    public function seller(): BelongsTo
+    {
+        return $this->belongsTo(Seller::class);
     }
 
     public function scopeScheduled(Builder $query): void

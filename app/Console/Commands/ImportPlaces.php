@@ -11,7 +11,8 @@ class ImportPlaces extends Command
     protected $signature = 'places:import
         {--arquivo= : load an export already on disk (one JSON per line) instead of running DuckDB}
         {--release= : Overture release (default: PLACES_RELEASE, else the latest)}
-        {--force : import even when this release and area are already loaded}';
+        {--force : import even when this release and area are already loaded}
+        {--publicar : send the copy already here to PLACES_DISK, without importing}';
 
     protected $description = 'Load Overture Maps Places (open data) into the local places database used by prospecting';
 
@@ -21,6 +22,11 @@ class ImportPlaces extends Command
         set_time_limit(0);
 
         try {
+            if ($this->option('publicar')) {
+                $this->publish($database);
+                return self::SUCCESS;
+            }
+
             if ($this->option('release')) {
                 config(['places.release' => $this->option('release')]);
             }
@@ -37,11 +43,21 @@ class ImportPlaces extends Command
 
             $this->info(sprintf('%d places in %s (%d s).', $total, $database->path(), microtime(true) - $inicio));
 
+            if (config('places.disk')) {
+                $this->publish($database);
+            }
+
             return self::SUCCESS;
         } catch (\Throwable $e) {
             $this->error($e->getMessage());
 
             return self::FAILURE;
         }
+    }
+
+    private function publish(PlacesDatabase $database): void
+    {
+        $database->publish();
+        $this->info('Copy published to the disk "' . config('places.disk') . '".');
     }
 }

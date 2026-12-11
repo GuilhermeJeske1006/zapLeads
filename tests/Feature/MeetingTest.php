@@ -167,9 +167,10 @@ class MeetingTest extends TestCase
 
         $this->respond($conversation, 'quinta às 15h');
 
-        $this->assertSame(__('messages.meeting_time_unavailable', [], 'pt_BR'), $conversation->messages()->where('sender', 'user')->value('message'));
+        // The closest free times are offered instead.
+        $this->assertSame(__('sellers.time_taken', ['horarios' => 'quinta, 03/12 às 14:00; quinta, 03/12 às 14:30; quinta, 03/12 às 15:30'], 'pt_BR'), $conversation->messages()->where('sender', 'user')->value('message'));
         $this->assertSame('respondeu', $lead->fresh()->status);
-        Notification::assertSentTo($this->empresa->user, ProspectNeedsYou::class, fn ($n) => $n->motivo === ProspectNeedsYou::HUMAN);
+        $this->assertSame(1, Meeting::count());
     }
 
     public function test_a_booked_time_is_confirmed_even_when_the_ai_text_was_rejected(): void

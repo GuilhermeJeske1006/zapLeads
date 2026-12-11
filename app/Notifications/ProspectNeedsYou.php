@@ -63,6 +63,26 @@ class ProspectNeedsYou extends Notification implements ShouldQueue
             )
             ->salutation(__('messages.mail_salutation', ['app' => config('app.name')]));
 
+        if ($this->motivo === self::SCHEDULED) {
+            $brief = [
+                'source' => $this->lead->external_source ?: $this->lead->source,
+                'summary' => $this->lead->dossie['resumo'] ?? null,
+                'hypothesis' => $this->lead->ai_insights['dor_provavel'] ?? null,
+            ];
+            foreach (array_filter($brief, fn ($value) => is_scalar($value) && trim((string) $value) !== '') as $key => $value) {
+                $mail->line(__('operations.brief_'.$key).': '.self::plain((string) $value));
+            }
+            $recent = \App\Models\Message::whereHas('conversation', fn ($q) => $q->where('empresa_id', $this->lead->empresa_id)->where('lead_id', $this->lead->id))
+                ->where('sender', 'lead')->whereNotNull('message')->latest('id')->limit(3)->pluck('message')->reverse();
+            foreach ($recent as $text) {
+                $mail->line(__('operations.brief_recent').': '.self::plain($text));
+            }
+        }
+
+        if ($booked?->seller) {
+            $mail->line(__('sellers.owner_mail_line', ['vendedor' => self::plain($booked->seller->nome)]));
+        }
+
         // The old invite has no cancellation of its own: the owner removes it by hand.
         if ($this->antes !== null) {
             $mail->line(__('messages.prospect_scheduled_mail_moved', ['quando' => self::plain($this->antes)]));
@@ -79,7 +99,7 @@ class ProspectNeedsYou extends Notification implements ShouldQueue
      * Names and times come from third parties and the mail is rendered as Markdown: no links or
      * formatting of theirs may end up in an e-mail we send.
      */
-    private static function plain(string $text): string
+    public static function plain(string $text): string
     {
         $text = preg_replace(['~\b(?:https?://|www\.)\S+~iu', '~[\[\]()<>*_`#|\\\\]~u', '~\s+~u'], ['', '', ' '], $text);
 

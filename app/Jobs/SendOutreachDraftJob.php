@@ -30,6 +30,9 @@ class SendOutreachDraftJob implements ShouldQueue
         }
 
         try {
+            if ($outreach->deferMissedSlot($draft)) {
+                return;
+            }
             $outreach->send($draft);
         } catch (OutreachException $e) {
             OutreachDraft::whereKey($draft->id)->where('status', 'approved')

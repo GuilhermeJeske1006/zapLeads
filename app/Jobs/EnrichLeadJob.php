@@ -21,12 +21,20 @@ class EnrichLeadJob implements ShouldQueue
     // Up to 5 page reads of 8 s plus Place Details, CNPJ and an optional web search.
     public int $timeout = 120;
 
-    /** $companyOnly: the user picked the company; only its registry data and the contacts again. */
+    /** Not promoted: jobs queued before this property existed still unserialize with the default. */
+    public bool $free = false;
+
+    /**
+     * $companyOnly: the user picked the company; only its registry data and the contacts again.
+     * $free: only the steps that cost nothing, without Claude.
+     */
     public function __construct(
         public readonly int $leadId,
         public readonly ?int $searchId = null,
         public readonly bool $companyOnly = false,
+        bool $free = false,
     ) {
+        $this->free = $free;
         $this->onQueue('enrichment');
     }
 
@@ -40,7 +48,7 @@ class EnrichLeadJob implements ShouldQueue
             if ($lead->empresa?->operacao_pausada_at) {
                 return;
             }
-            $enrichment->enrich($lead, $this->searchId, $this->companyOnly);
+            $enrichment->enrich($lead, $this->searchId, $this->companyOnly, $this->free);
         }
     }
 

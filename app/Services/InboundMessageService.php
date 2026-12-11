@@ -35,6 +35,7 @@ class InboundMessageService
         private readonly OutreachService $outreach,
         private readonly ReferralService $referrals,
         private readonly MeetingService $meetings,
+        private readonly ContactIdentityService $identity,
     ) {}
 
     /**
@@ -114,6 +115,7 @@ class InboundMessageService
         );
 
         if (!$optedOut) {
+            $this->identity->rejectWrongRecipient($message);
             $this->learnWhoTheOwnerIs($message);
         }
 

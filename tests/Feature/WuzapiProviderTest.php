@@ -155,6 +155,37 @@ class WuzapiProviderTest extends TestCase
         );
     }
 
+    public function test_sender_profile_uses_own_push_name_and_never_instance_or_contact_labels(): void
+    {
+        $this->fakeWuzapi([
+            'wuzapi.test/session/status' => Http::response(['success' => true, 'data' => [
+                'loggedIn' => true, 'jid' => '554792801006:12@s.whatsapp.net', 'name' => 'zapleads-instance',
+            ]]),
+            'wuzapi.test/user/contacts' => Http::response(['success' => true, 'data' => [
+                '554792801006@s.whatsapp.net' => ['PushName' => '  Rafael  ', 'FullName' => 'Saved label'],
+                '5547900000002@s.whatsapp.net' => ['PushName' => 'Recipient'],
+            ]]),
+        ]);
+
+        $this->assertSame('Rafael', $this->provider()->getProfileName($this->channel));
+        Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/user/contacts'
+            && $request->hasHeader('Token', 'token-7'));
+    }
+
+    public function test_missing_own_profile_does_not_use_another_contact_or_instance_name(): void
+    {
+        $this->fakeWuzapi([
+            'wuzapi.test/session/status' => Http::response(['success' => true, 'data' => [
+                'loggedIn' => true, 'jid' => '5547900000001@s.whatsapp.net', 'name' => 'Wrong name',
+            ]]),
+            'wuzapi.test/user/contacts' => Http::response(['success' => true, 'data' => [
+                '5547900000002@s.whatsapp.net' => ['PushName' => 'Recipient'],
+            ]]),
+        ]);
+
+        $this->assertNull($this->provider()->getProfileName($this->channel));
+    }
+
     public function test_check_numbers_takes_at_most_fifty(): void
     {
         $this->fakeWuzapi(['wuzapi.test/user/check' => Http::response(['code' => 200, 'success' => true, 'data' => ['Users' => [

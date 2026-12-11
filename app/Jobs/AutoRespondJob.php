@@ -3,18 +3,24 @@
 namespace App\Jobs;
 
 use App\Models\Conversation;
+use App\Models\Empresa;
 use App\Models\Message;
 use App\Services\Agenda\AvailabilityService;
 use App\Services\Agenda\MeetingService;
 use App\Services\AIService;
 use App\Services\Prospecting\OutreachService;
+use App\Services\Prospecting\CallbackService;
+use App\Services\Prospecting\ReferralService;
 use App\Services\Prospecting\ReplyPlaybook;
+use App\Services\Prospecting\SilenceFollowUp;
 use App\Services\WhatsAppService;
+use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Sleep;
 
 class AutoRespondJob implements ShouldQueue
 {
@@ -24,6 +30,9 @@ class AutoRespondJob implements ShouldQueue
 
     /** Bot replies to one conversation in 24h: past this, two bots may be talking to each other. */
     public const DAILY_LIMIT = 15;
+
+    /** How fast the bot "types" while the contact sees "digitando…". */
+    private const TYPING_CHARS_PER_SECOND = 25;
 
     public function __construct(
         private Conversation $conversation,
@@ -65,15 +74,35 @@ class AutoRespondJob implements ShouldQueue
         // A prospect: the conversation skill leads, and may tell us a meeting was agreed.
         if ($playbook) {
             $reply = $ai->conduzirProspeccao($this->conversation, $playbook);
+            $this->conversation->refresh()->unsetRelation('empresa');
+            if (!$this->conversation->botMayReply() || !$this->conversation->empresa?->bot_ativo) {
+                return;
+            }
+            if ($this->messageId !== null && $this->conversation->messages()->where('sender', 'lead')->where('id', '>', $this->messageId)->exists()) {
+                return;
+            }
             $aiResponse = $reply['mensagem'] ?? '';
             $lead = $playbook['lead'];
 
+            $callbackRequest = in_array($reply['retorno']['acao'] ?? null, ['agendar', 'cancelar'], true);
+            $source = $this->messageId ? Message::find($this->messageId) : null;
+            if ($callbackRequest && $source) {
+                $aiResponse = app(CallbackService::class)->apply($this->conversation, $lead, $source, $reply['retorno']);
+            } elseif ($source && CallbackService::mayRequestCallback((string) $source->message)) {
+                // A temporal phrase can also be unrelated to a callback: release a held referral.
+                app(ReferralService::class)->learnFrom($source, deferCallback: false);
+            }
+
             // Recorded even if no text goes out: the contact already said yes.
-            if ($reply && $reply['reuniao_inicio'] !== null && $playbook['agenda']) {
+            if (!$callbackRequest && $reply && $reply['reuniao_inicio'] !== null && $playbook['agenda']) {
                 $locale = $empresa->locale ?: 'pt_BR';
                 $meeting = $meetings->book($lead, $reply['reuniao_inicio'], $this->conversation);
-                if (!$meeting) {
-                    // The time is gone or was never free: don't confirm what isn't booked.
+                $others = $meeting ? null : $this->otherTimes($availability, $empresa, $reply['reuniao_inicio']);
+                if (!$meeting && $others !== null) {
+                    // Somebody else has it: say so and offer what is free.
+                    $aiResponse = __('sellers.time_taken', ['horarios' => $others], $locale);
+                } elseif (!$meeting) {
+                    // Nothing to offer: don't confirm what isn't booked.
                     $aiResponse = __('messages.meeting_time_unavailable', [], $locale);
                     $outreach->askForHuman($this->conversation, $lead);
                     $handingOver = true;
@@ -81,9 +110,9 @@ class AutoRespondJob implements ShouldQueue
                     // Booked, but the AI's text broke a rule: the contact still gets the confirmation.
                     $aiResponse = __('messages.meeting_confirmed', ['quando' => $availability->label($empresa, $meeting->starts_at)], $locale);
                 }
-            } elseif ($reply && $reply['reuniao_cancelada'] && $playbook['agenda']) {
+            } elseif (!$callbackRequest && $reply && $reply['reuniao_cancelada'] && $playbook['agenda']) {
                 $meetings->cancelAll($lead);
-            } elseif ($reply && ($reply['etapa'] ?? null) === 'agendada' && !$meetings->upcoming($lead)) {
+            } elseif (!$callbackRequest && $reply && ($reply['etapa'] ?? null) === 'agendada' && !$meetings->upcoming($lead)) {
                 if ($reply['reuniao_quando'] !== null) {
                     $outreach->bookMeeting($lead, $reply['reuniao_quando']);
                 }
@@ -97,7 +126,7 @@ class AutoRespondJob implements ShouldQueue
 
             // Asked for a person, or the contact is left unanswered (failed or rejected reply).
             $unanswered = $aiResponse === '' && ($reply['etapa'] ?? null) !== 'automatica';
-            if ($unanswered || ($reply['etapa'] ?? null) === 'humano') {
+            if ($unanswered || (!$callbackRequest && ($reply['etapa'] ?? null) === 'humano')) {
                 $outreach->askForHuman($this->conversation, $lead);
                 $handingOver = true;
             }
@@ -110,6 +139,20 @@ class AutoRespondJob implements ShouldQueue
             return;
         }
 
+        $channel = $this->conversation->whatsappChannel;
+
+        $seconds = self::typingSeconds($aiResponse);
+        if ($seconds > 0 && $whatsApp->typing($this->conversation->telefone, $this->conversation->empresa_id, $channel)) {
+            Sleep::for($seconds)->seconds();
+
+            // A person may have taken over, or the contact opted out, while it was "typing".
+            $this->conversation->refresh()->unsetRelation('empresa');
+            if (!$this->conversation->botMayReply($handingOver) || !$this->conversation->empresa?->bot_ativo) {
+                $whatsApp->typing($this->conversation->telefone, $this->conversation->empresa_id, $channel, false);
+                return;
+            }
+        }
+
         $message = Message::create([
             'conversation_id' => $this->conversation->id,
             'sender'          => 'user',
@@ -117,9 +160,8 @@ class AutoRespondJob implements ShouldQueue
             'type'            => 'text',
             'status'          => 'sending',
             'ai_generated'    => true,
+            'automation_purpose' => $handingOver ? 'handover' : 'reply',
         ]);
-
-        $channel = $this->conversation->whatsappChannel;
 
         $result = $whatsApp->sendTextMessage(
             $this->conversation->telefone,
@@ -134,8 +176,47 @@ class AutoRespondJob implements ShouldQueue
 
             $message->update(['provider_message_id' => $result['data']['id'] ?: null]);
             $message->advanceStatus(WhatsAppService::localStatus($result['data']['status']));
+
+            if (!$handingOver) {
+                app(SilenceFollowUp::class)->watch($this->conversation, $message);
+            }
         } else {
             $message->advanceStatus('failed', $result['code'] ?? null);
         }
+    }
+
+    /** By the size of the text: at least 2s, at most the configured ceiling (0 turns it off). */
+    private static function typingSeconds(string $text): int
+    {
+        // The worker is held while it waits: never long enough to reach the job timeout.
+        $max = min(20, max(0, (int) config('services.bot.typing_max_seconds')));
+
+        return min($max, max(2, (int) ceil(mb_strlen($text) / self::TYPING_CHARS_PER_SECOND)));
+    }
+
+    /**
+     * Up to three free times to offer instead of $taken, the ones closest to it first, written for
+     * the contact. Null when $taken is itself free (the booking failed for another reason) or
+     * nothing is.
+     */
+    private function otherTimes(AvailabilityService $availability, Empresa $empresa, string $taken): ?string
+    {
+        $slots = $availability->freeSlots($empresa);
+        $tz = $empresa->timezone ?: config('app.timezone');
+        try {
+            $wanted = CarbonImmutable::createFromFormat('!Y-m-d H:i', trim($taken), $tz);
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
+        if (!$slots || $availability->find($empresa, $taken)) {
+            return null;
+        }
+
+        $distance = fn (CarbonImmutable $slot) => abs($slot->getTimestamp() - $wanted->getTimestamp());
+        usort($slots, fn (CarbonImmutable $a, CarbonImmutable $b) => $distance($a) <=> $distance($b));
+        $chosen = array_slice($slots, 0, 3);
+        sort($chosen);
+
+        return implode('; ', array_map(fn (CarbonImmutable $slot) => $availability->label($empresa, $slot), $chosen));
     }
 }

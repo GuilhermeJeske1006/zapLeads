@@ -27,6 +27,14 @@ class AutopilotSupervisor
                 return;
             }
 
+            app(\App\Services\Prospecting\OpportunityFollowUp::class)->reconcile($empresa);
+            $overdue = \App\Models\OpportunityTask::where('empresa_id', $empresa->id)->where('status', 'open')->where('due_at', '<', now())->count();
+            if ($overdue > 0) {
+                $this->incidents->open($empresa, 'overdue', ['count' => $overdue]);
+            } else {
+                $this->incidents->resolve($empresa, 'overdue');
+            }
+
             $cutoff = now()->subMinutes(config('operations.stale_minutes'));
             $last = AutopilotRun::where('empresa_id', $empresa->id)->whereNotNull('finished_at')->latest('id')->first();
             $since = $last?->finished_at ?? $empresa->piloto_ativado_at ?? $empresa->piloto_ultima_execucao_at ?? $empresa->created_at;
@@ -36,7 +44,7 @@ class AutopilotSupervisor
                 $this->incidents->resolve($empresa, 'stale');
             }
 
-            if ($last && in_array($last->status, ['failed', 'blocked'], true)) {
+            if ($last && in_array($last->status, ['failed', 'blocked', 'interrupted'], true)) {
                 $this->incidents->open($empresa, 'round', ['run_id' => $last->id, 'status' => $last->status] + ($last->details ?? []));
             } else {
                 $this->incidents->resolve($empresa, 'round');
@@ -49,6 +57,12 @@ class AutopilotSupervisor
             $this->recoverSearches($empresa);
             $this->recoverEnrichment($empresa);
             $this->recoverDrafts($empresa);
+            foreach (['search' => $empresa->prospectingSearches()->where('status', 'failed'),
+                'enrichment' => $empresa->leads()->where('enrichment_status', 'failed'),
+                'draft' => $empresa->outreachDrafts()->where('status', 'failed')] as $kind => $query) {
+                $query->eachById(fn ($item) => $this->incidents->open($empresa, "{$kind}:{$item->id}", ['failed' => true]));
+            }
+
 
             foreach ($empresa->conversations()->where('automation_mode', 'awaiting_human')->get() as $conversation) {
                 $this->incidents->open($empresa, "human:{$conversation->id}", ['conversation_id' => $conversation->id], 'critical');

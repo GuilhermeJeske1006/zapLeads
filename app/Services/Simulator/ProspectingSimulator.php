@@ -6,6 +6,7 @@ use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
+use App\Models\Seller;
 use App\Models\SequenceEnrollment;
 use App\Models\WhatsAppChannel;
 use App\Services\InboundMessageService;
@@ -51,16 +52,28 @@ class ProspectingSimulator
             'bot_horario_fim'             => null,
             'piloto_ativo'                => false,
             'prospeccao_envio_automatico' => false,
+            // Pausing the real operation must not block a simulation: nothing here is ever sent.
+            'operacao_pausada_at'         => null,
             'agenda_ativa'                => $agenda,
         ]);
 
+        // The real sellers and their calendars (read only): the free times are the real ones. No
+        // e-mail address, so nothing could reach them from here.
+        $sellers = $empresa->sellers()->active()->get()
+            ->map(fn (Seller $s) => [...$s->getAttributes(), 'email' => null])->all();
+
         $this->sandbox->create($empresa->id);
-        $this->sandbox->run($empresa->id, function () use ($attributes, $lead) {
+        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $sellers) {
             $userId = DB::table('users')->insertGetId([
                 'name' => 'Simulador', 'email' => 'simulador@sandbox.invalid', 'password' => Str::random(40),
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             DB::table('empresas')->insert([...$attributes, 'user_id' => $userId]);
+            $empresaId = DB::table('empresas')->value('id');
+            foreach ($sellers as $seller) {
+                unset($seller['id']);
+                DB::table('sellers')->insert([...$seller, 'empresa_id' => $empresaId]);
+            }
 
             $empresa = Empresa::query()->firstOrFail();
             WhatsAppChannel::create([
@@ -88,6 +101,7 @@ class ProspectingSimulator
                 'dossie'       => array_filter(['segmento' => $lead['segmento'] ?? null, 'resumo' => $lead['resumo'] ?? null]),
             ]);
 
+            app(\App\Services\Prospecting\ContactPermissionService::class)->grant($empresa, $record->telefone_e164, 'written_request', 'Autorização fictícia exclusiva do banco isolado do simulador.');
             app(OutreachService::class)->request($record);
         });
     }

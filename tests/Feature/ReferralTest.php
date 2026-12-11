@@ -210,11 +210,63 @@ class ReferralTest extends TestCase
         $this->assertSame(['draft', 'indicacao'], [$draft->status, $draft->variante_escolhida]);
         $this->assertSame([['angulo' => 'indicacao', 'mensagem' => $draft->texto_final, 'gancho_usado' => null]], $draft->variantes);
 
+        app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, $draft->lead->fresh()->telefone_e164, 'written_request', 'Destinatário fictício autorizou previamente o contato.');
         $outreach->markAssisted($draft, $draft->texto_final);
 
         // The owner is approached now: the cold cadence runs again, counted from this message.
         $this->assertSame('abordado', $this->lead->fresh()->status);
         $this->assertSame('active', SequenceEnrollment::where('lead_id', $this->lead->id)->sole()->status);
+    }
+
+    public function test_referral_keeps_previous_context_and_channel_for_outreach_and_replies(): void
+    {
+        $this->channel->update(['is_default' => false]);
+        WhatsAppChannel::create([
+            'empresa_id' => $this->empresa->id, 'nome' => 'Outro canal',
+            'numero' => '+5547900000002', 'is_default' => true, 'ativo' => true, 'status' => 'ready',
+        ]);
+        $conversation = Conversation::create([
+            'empresa_id' => $this->empresa->id, 'lead_id' => $this->lead->id,
+            'telefone' => self::COMPANY, 'status' => 'active', 'whatsapp_channel_id' => $this->channel->id,
+        ]);
+        $conversation->messages()->create([
+            'sender' => 'user', 'message' => 'Somos da Agenda Fácil. Como vocês confirmam os horários?',
+            'type' => 'text', 'status' => 'sent',
+        ]);
+        $this->receive(self::COMPANY, 'Precisamos de lembretes para 12 profissionais. Fala com a Carla: 47 99691-8841', 'Studio Bella');
+        $source = $conversation->messages()->latest('id')->first();
+        $context = $this->lead->contacts()->where('valor_e164', self::OWNER)->sole()->indicacao_contexto;
+        $this->assertSame($source->id, $context['message_id']);
+        $this->assertSame(['nossa_empresa', 'contato_anterior'], array_column($context['historico'], 'autor'));
+        $this->assertSame('Studio Bella', $context['empresa_indicadora']);
+        $draft = OutreachDraft::where('indicacao', true)->sole();
+        $this->assertSame($this->channel->id, $draft->whatsapp_channel_id);
+
+        // Later messages must not change what was known when the referral was made.
+        $conversation->messages()->create([
+            'sender' => 'lead', 'message' => 'Mensagem posterior fora do contexto.', 'type' => 'text', 'status' => 'delivered',
+        ]);
+        app(\App\Services\Prospecting\ReferralService::class)->learnFrom($source);
+        $this->assertSame($context, $this->lead->contacts()->where('valor_e164', self::OWNER)->sole()->indicacao_contexto);
+        $this->assertSame(1, OutreachDraft::where('indicacao', true)->count());
+
+        $this->mock(AIService::class, fn (MockInterface $ai) => $ai->shouldReceive('gerarMensagemIndicacao')->once()
+            ->withArgs(fn (array $empresa, array $lead) => $empresa['nome'] === 'Agenda Fácil'
+                && $lead['contexto_indicacao'] === $context)
+            ->andReturn('Oi! Sou da Agenda Fácil. O Studio Bella passou seu contato sobre lembretes para 12 profissionais. Podemos conversar?'));
+        $outreach = app(OutreachService::class);
+        $outreach->prepare($draft);
+        $this->assertSame('draft', $draft->fresh()->status);
+        app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, $draft->lead->fresh()->telefone_e164, 'written_request', 'Destinatário fictício autorizou previamente o contato.');
+        $outreach->markAssisted($draft->fresh(), $draft->fresh()->texto_final);
+
+        $this->receive(self::OWNER, 'Pode explicar?', null);
+        $ownerConversation = Conversation::where('empresa_id', $this->empresa->id)->where('telefone_e164', self::OWNER)->sole();
+        $playbook = \App\Services\Prospecting\ReplyPlaybook::for($ownerConversation);
+        $this->assertStringContainsString('12 profissionais', $playbook['system']);
+        $this->assertStringContainsString('12 profissionais', $playbook['sources']);
+        $this->assertStringNotContainsString('Mensagem posterior fora do contexto.', $playbook['system']);
+        $this->assertNull(\App\Services\Prospecting\OutreachWriter::referralContext($this->lead->fresh(), self::COMPANY));
     }
 
     public function test_follow_ups_to_the_referred_contact_only_repeat_what_they_were_sent(): void
@@ -230,6 +282,118 @@ class ReferralTest extends TestCase
         app(OutreachService::class)->prepare($followUp);
 
         $this->assertSame('draft', $followUp->fresh()->status);
+    }
+
+    public function test_audit_referral_is_sent_when_enabled_and_the_recipient_has_given_permission(): void
+    {
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-11 10:00', 'America/Sao_Paulo')->utc());
+        Queue::fake([GenerateOutreachDraftJob::class, AutoRespondJob::class, \App\Jobs\SendOutreachDraftJob::class]);
+        app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, self::OWNER, 'written_request', 'Destinatário fictício autorizou previamente o contato.');
+        $this->empresa->update(['prospeccao_envio_automatico' => true]);
+        $this->receive(self::COMPANY, 'Fala com a Carla: 47 99691-8841', 'Studio Bella');
+        $draft = OutreachDraft::where('indicacao', true)->sole();
+        $this->mock(AIService::class, fn (MockInterface $ai) => $ai->shouldReceive('gerarMensagemIndicacao')->once()
+            ->andReturn('Oi! A equipe do Studio Bella me passou seu contato. Posso te mostrar como evitar clientes sem resposta?'));
+        $outreach = app(OutreachService::class);
+        (new GenerateOutreachDraftJob($draft->id))->handle($outreach);
+        $draft->refresh();
+        $this->assertSame('approved', $draft->status, (string) $draft->erro);
+        Queue::assertPushed(\App\Jobs\SendOutreachDraftJob::class);
+        $this->travelTo($draft->scheduled_for);
+        (new \App\Jobs\SendOutreachDraftJob($draft->id))->handle($outreach);
+        $this->assertSame('sent', $draft->fresh()->status);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/chat/send/text') && str_contains($request['Phone'], '5547996918841'));
+    }
+
+    public function test_audit_explicit_identity_denial_overrides_matching_profile_name(): void
+    {
+        $this->receive(self::COMPANY, 'Não sou a Carla, este número agora é de outra pessoa.', 'Carla Souza');
+        $this->assertNull($this->lead->fresh()->dono_confirmado_em, 'Negação explícita não deve confirmar identidade pelo perfil.');
+    }
+
+    public function test_audit_wrong_number_without_referral_is_stopped(): void
+    {
+        $this->receive(self::COMPANY, 'Número errado. Não conheço essa empresa nem a Carla.', 'João');
+        $lead = $this->lead->fresh();
+        $conversation = Conversation::where('telefone_e164', self::COMPANY)->sole();
+        $this->assertTrue($lead->isOptedOut() || $lead->status === 'descartado' || !$conversation->botMayReply(), 'Número errado deve interromper contato automático.');
+    }
+
+    public function test_identity_denial_revokes_confirmation_and_survives_rescoring(): void
+    {
+        $this->empresa->update(['bot_ativo' => true]);
+        $this->receive(self::COMPANY, 'Oi, sou eu', 'Carla Souza');
+        $this->assertNotNull($this->lead->fresh()->dono_confirmado_em);
+        $pending = OutreachDraft::create([
+            'empresa_id' => $this->empresa->id, 'lead_id' => $this->lead->id,
+            'status' => 'approved', 'texto_final' => 'Retorno pendente',
+        ]);
+        $sequence = \App\Models\Sequence::create(['empresa_id' => $this->empresa->id, 'nome' => 'Retorno', 'status' => 'active']);
+        $enrollment = SequenceEnrollment::create([
+            'sequence_id' => $sequence->id, 'lead_id' => $this->lead->id, 'status' => 'active', 'next_send_at' => now(),
+        ]);
+        Queue::fake([GenerateOutreachDraftJob::class, AutoRespondJob::class]);
+
+        $this->receive(self::COMPANY, 'Não sou a Carla, este número agora é de outra pessoa.', 'Carla Souza');
+
+        $lead = $this->lead->fresh();
+        app(\App\Services\Enrichment\Steps\ContactResolverStep::class)->rescore($lead);
+        $lead->save();
+        $this->assertNull($lead->dono_confirmado_em);
+        $this->assertNull($lead->contacts()->sole()->dono_confirmado_em);
+        $this->assertSame(0, $lead->contact_confidence);
+        $this->assertSame('skipped', $pending->fresh()->status);
+        $this->assertSame('stopped', $enrollment->fresh()->status);
+        Queue::assertNotPushed(AutoRespondJob::class);
+        $plan = app(OutreachService::class)->deliveryPlan($pending->fresh());
+        $this->assertSame('blocked', $plan['mode']);
+    }
+
+    public function test_wrong_recipient_can_refer_a_new_contact_without_opting_out_the_lead(): void
+    {
+        $this->receive(self::COMPANY, 'Não sou a Carla. Fala com ela: 47 99691-8841', 'Carla Souza');
+
+        $lead = $this->lead->fresh();
+        $this->assertSame(self::OWNER, $lead->telefone_e164);
+        $this->assertFalse($lead->isOptedOut());
+        $this->assertNull($lead->dono_confirmado_em);
+        $this->assertSame('blocked', Conversation::where('telefone_e164', self::COMPANY)->sole()->status);
+        $this->assertSame('generating', OutreachDraft::where('indicacao', true)->sole()->status);
+        $this->assertSame(0, $lead->contacts()->where('valor_e164', self::COMPANY)->sole()->confianca);
+
+        $this->receive(self::OWNER, 'Oi, sou eu', 'Carla Souza');
+        $this->assertNotNull($lead->fresh()->dono_confirmado_em);
+        $this->assertTrue(Conversation::where('telefone_e164', self::OWNER)->sole()->botMayReply());
+    }
+
+    public function test_wrong_number_is_scoped_to_the_company_and_does_not_send_confirmation(): void
+    {
+        $other = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Outra empresa']);
+        $otherLead = Lead::create(['empresa_id' => $other->id, 'nome' => 'Carla', 'telefone' => self::COMPANY, 'source' => 'manual']);
+        $otherConversation = Conversation::create(['empresa_id' => $other->id, 'lead_id' => $otherLead->id, 'telefone' => self::COMPANY, 'status' => 'active']);
+
+        $this->receive(self::COMPANY, 'Número errado.', 'João');
+
+        Http::assertNothingSent();
+        $this->assertTrue($otherConversation->fresh()->botMayReply());
+        $this->assertFalse($otherLead->fresh()->isOptedOut());
+        $this->assertFalse($this->lead->fresh()->isOptedOut());
+    }
+
+    public function test_correcting_wrong_number_phrase_does_not_block_the_contact(): void
+    {
+        $this->receive(self::COMPANY, 'Não é número errado. Sou a Carla, pode falar.', 'Carla Souza');
+
+        $this->assertSame('active', Conversation::where('telefone_e164', self::COMPANY)->sole()->status);
+        $this->assertNotNull($this->lead->fresh()->dono_confirmado_em);
+    }
+
+    public function test_spanish_wrong_number_blocks_automation(): void
+    {
+        $this->receive(self::COMPANY, 'Número equivocado, no conozco a Carla.', 'Juan');
+
+        $this->assertFalse(Conversation::where('telefone_e164', self::COMPANY)->sole()->botMayReply());
+        $this->assertSame(0, $this->lead->fresh()->contact_confidence);
     }
 
     private function receive(string $from, string $text, ?string $profileName): void

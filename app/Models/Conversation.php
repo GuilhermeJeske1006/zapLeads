@@ -17,12 +17,16 @@ class Conversation extends Model
         'empresa_id', 'whatsapp_channel_id', 'lead_id', 'telefone', 'telefone_e164', 'nome_contato',
         'last_message', 'last_message_at', 'last_inbound_at', 'unread_count', 'status', 'perfil_nome',
         'automation_mode', 'human_requested_at',
+        'silencio_message_id', 'silencio_desde', 'silencio_cutucado_em', 'silencio_avisado_em',
     ];
 
     protected $casts = [
         'last_message_at' => 'datetime',
         'last_inbound_at' => 'datetime',
         'human_requested_at' => 'datetime',
+        'silencio_desde' => 'datetime',
+        'silencio_cutucado_em' => 'datetime',
+        'silencio_avisado_em' => 'datetime',
     ];
 
     protected $attributes = ['automation_mode' => 'bot'];

@@ -20,7 +20,40 @@ use Livewire\Component;
  */
 class LeadDossier extends Component
 {
+    #[Locked]
     public Empresa $empresa;
+
+    public string $permissionSource = 'written_request';
+    public string $permissionEvidence = '';
+    public string $interestEvidence = '';
+
+    public function registrarPermissao(): void
+    {
+        $this->validate(['permissionSource' => 'required|in:form,written_request,recorded_permission', 'permissionEvidence' => 'required|string|min:10|max:2000']);
+        $lead = $this->lead();
+        app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, $lead->telefone_e164 ?? '',
+            $this->permissionSource, $this->permissionEvidence, auth()->id());
+        $this->permissionEvidence = '';
+        $this->dispatch('lead-updated');
+        $this->dispatch('toast', type: 'success', message: __('prospecting.permission_saved'));
+    }
+
+    public function revogarPermissao(): void
+    {
+        $lead = $this->lead();
+        app(\App\Services\Prospecting\ContactPermissionService::class)->revoke($this->empresa->id, $lead->telefone_e164 ?? '');
+        $this->dispatch('lead-updated');
+        $this->dispatch('toast', type: 'success', message: __('prospecting.permission_revoked'));
+    }
+
+    public function registrarInteresse(): void
+    {
+        $this->validate(['interestEvidence' => 'required|string|min:10|max:2000']);
+        \App\Models\LeadMilestone::record($this->lead(), 'interesse', evidence: $this->interestEvidence, actorId: auth()->id());
+        $this->interestEvidence = '';
+        $this->dispatch('lead-updated');
+        $this->dispatch('toast', type: 'success', message: __('prospecting.interest_saved'));
+    }
 
     #[Locked]
     public ?int $leadId = null;
@@ -30,6 +63,8 @@ class LeadDossier extends Component
     {
         // Only the empresa's own leads: the id comes from the browser.
         $this->leadId = $this->empresa->leads()->whereKey($id)->value('id');
+        $this->reset('permissionEvidence', 'interestEvidence');
+        $this->resetValidation();
     }
 
     public function fechar(): void
@@ -122,6 +157,26 @@ class LeadDossier extends Component
     }
 
     /**
+     * The empresa's other leads of the same owner: the same company, one of the owner's other
+     * companies, or a lead whose other companies include this one.
+     *
+     * @return Collection<int, Lead>
+     */
+    private function sameOwnerLeads(Lead $lead): Collection
+    {
+        if (!$lead->cnpj) {
+            return collect();
+        }
+
+        $basicos = collect([$lead->cnpj, ...array_column($lead->dossie['outras_empresas'] ?? [], 'cnpj')])
+            ->map(fn (string $cnpj) => substr($cnpj, 0, 8))->unique();
+
+        return $this->empresa->leads()->whereKeyNot($lead->id)
+            ->where(fn ($q) => $basicos->each(fn (string $basico) => $q->orWhere('cnpj', 'like', $basico . '%')))
+            ->limit(10)->get(['id', 'nome', 'status']);
+    }
+
+    /**
      * What happened to the lead, oldest first.
      *
      * @return Collection<int, array{when: \Carbon\CarbonInterface, text: string}>
@@ -181,6 +236,7 @@ class LeadDossier extends Component
             'lead'      => $lead,
             'contatos'  => $lead->contacts()->orderByDesc('is_primary')->orderByDesc('confianca')->get(),
             'socios'    => $lead->socios()->orderByRaw("tipo = 'pj'")->orderBy('id')->get(),
+            'mesmoDono' => $this->sameOwnerLeads($lead),
             'draft'     => $draft,
             'timeline'  => $this->timeline($lead),
             'waitingReply' => $lead->outreachAttempts->whereNull('responded_at')->isNotEmpty(),

@@ -13,6 +13,13 @@ return [
     // SQLite file with the imported places, shared by every empresa. Replaced whole on each import.
     'database' => env('PLACES_DATABASE') ?: storage_path('app/places/places.sqlite'),
 
+    // Disk (object storage) the file is published to and downloaded from, for hosts whose own disk
+    // is wiped on each deploy. Empty: the local file only.
+    'disk' => env('PLACES_DISK'),
+
+    // false where DuckDB isn't installed: places:import runs elsewhere and publishes to the disk.
+    'auto_import' => (bool) env('PLACES_AUTO_IMPORT', true),
+
     // ISO country and states to import ("SC,PR"); empty states = the whole country.
     'country' => strtoupper((string) env('PLACES_COUNTRY', 'BR')),
     'ufs'     => array_values(array_filter(array_map('trim', explode(',', strtoupper((string) env('PLACES_UFS', 'SC')))))),

@@ -36,6 +36,8 @@ class FunnelReport
             ->when($searchId, fn ($q) => $q->where('prospecting_search_id', $searchId))
             ->when(!$searchId && $days, fn ($q) => $q->where('created_at', '>=', now()->subDays($days)))
             ->select(['id', 'status', 'enrichment_status', 'contact_confidence', 'telefone_e164'])
+            ->with('milestones')
+            ->withExists(['meetings as teve_reuniao'])
             ->withExists([
                 'outreachAttempts as foi_abordado',
                 'outreachAttempts as respondeu_abordagem' => fn ($q) => $q->whereNotNull('responded_at'),
@@ -44,10 +46,11 @@ class FunnelReport
             ->each(function (Lead $lead) use (&$counts) {
                 $counts['buscados']++;
                 $counts['whatsapp'] += (int) $lead->hasProbableWhatsApp();
-                $counts['abordados'] += (int) ($lead->foi_abordado || in_array($lead->status, self::APPROACHED, true));
-                $counts['responderam'] += (int) ($lead->respondeu_abordagem || in_array($lead->status, self::REPLIED, true));
-                $counts['reuniao'] += (int) in_array($lead->status, self::MEETING, true);
-                $counts['convertidos'] += (int) ($lead->status === 'convertido');
+                $stages = $lead->milestones->pluck('stage');
+                $counts['abordados'] += (int) ($lead->foi_abordado || $stages->contains('abordados') || in_array($lead->status, self::APPROACHED, true));
+                $counts['responderam'] += (int) ($lead->respondeu_abordagem || $stages->contains('responderam') || in_array($lead->status, self::REPLIED, true));
+                $counts['reuniao'] += (int) ($lead->teve_reuniao || $stages->contains('reuniao') || in_array($lead->status, self::MEETING, true));
+                $counts['convertidos'] += (int) ($stages->contains('convertidos') || $lead->status === 'convertido');
             });
 
         return $counts;
@@ -88,6 +91,22 @@ class FunnelReport
             ->get(['canal', DB::raw('count(*) as envios'), DB::raw('count(responded_at) as respostas')])
             ->map(fn ($row) => self::rate($row->canal, (int) $row->envios, (int) $row->respostas, 'canal'))
             ->all();
+    }
+
+    /** Event counts use event dates; acquisition cohorts remain available through funnel(). */
+    public function outcomes(int $empresaId, ?\Carbon\CarbonInterface $since = null): array
+    {
+        $metrics = [];
+        foreach (['interesse' => 'interested', 'compareceu' => 'attended', 'proposta' => 'proposals', 'convertidos' => 'won'] as $stage => $key) {
+            $metrics[$key] = \App\Models\LeadMilestone::where('empresa_id', $empresaId)->where('stage', $stage)
+                ->when($since, fn ($q) => $q->where('reached_at', '>=', $since))->count();
+        }
+        $metrics['overdue'] = \App\Models\OpportunityTask::where('empresa_id', $empresaId)->where('status', 'open')->where('due_at', '<', now())->count();
+        $cost = (float) \App\Models\ApiUsage::where('empresa_id', $empresaId)
+            ->when($since, fn ($q) => $q->where('created_at', '>=', $since))->sum('custo_usd');
+        $metrics['cost_per_attended'] = $metrics['attended'] ? 'US$ '.number_format($cost / $metrics['attended'], 4) : '—';
+
+        return $metrics;
     }
 
     private static function rate(string $label, int $envios, int $respostas, string $key): array

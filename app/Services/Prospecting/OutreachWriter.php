@@ -4,6 +4,8 @@ namespace App\Services\Prospecting;
 
 use App\Models\Empresa;
 use App\Models\Lead;
+use App\Models\WhatsAppChannel;
+use App\Services\WhatsApp\SenderIdentity;
 use App\Services\AIService;
 use App\Services\Scoring\LeadScoringService;
 
@@ -22,9 +24,9 @@ class OutreachWriter
      *
      * @return array{dor_hipotese: ?string, variantes: list<array{angulo: string, mensagem: string, gancho_usado: ?string}>}|null
      */
-    public function firstMessage(Lead $lead): ?array
+    public function firstMessage(Lead $lead, ?WhatsAppChannel $channel = null): ?array
     {
-        [$empresa, $leadData, $sources, $idioma] = $this->inputs($lead);
+        [$empresa, $leadData, $sources, $idioma] = $this->inputs($lead, channel: $channel);
 
         $first = $this->ai->gerarAbordagem($empresa, $leadData, $idioma);
         $valid = $this->passing($first['variantes'] ?? [], $sources);
@@ -56,9 +58,9 @@ class OutreachWriter
      *
      * @param  list<string>  $historico  messages already sent to the lead, oldest first
      */
-    public function followUp(Lead $lead, string $objetivo, array $historico, ?string $dorHipotese): ?string
+    public function followUp(Lead $lead, string $objetivo, array $historico, ?string $dorHipotese, ?WhatsAppChannel $channel = null): ?string
     {
-        [$empresa, $leadData, $sources, $idioma] = $this->inputs($lead, array_filter(['dor_hipotese' => $dorHipotese]));
+        [$empresa, $leadData, $sources, $idioma] = $this->inputs($lead, array_filter(['dor_hipotese' => $dorHipotese]), channel: $channel);
         // What the user already said to the lead may be repeated.
         $sources .= ' ' . implode(' ', $historico);
 
@@ -73,15 +75,27 @@ class OutreachWriter
      * The first message to the contact the lead's team passed on, or null when no version passed
      * review. The person isn't called by name: who they are is only known once they answer.
      */
-    public function referralMessage(Lead $lead, ?string $dorHipotese): ?string
+    public function referralMessage(Lead $lead, ?string $dorHipotese, ?WhatsAppChannel $channel = null): ?string
     {
         [$empresa, $leadData, $sources, $idioma] = $this->inputs(
             $lead,
-            array_filter(['dor_hipotese' => $dorHipotese, 'indicado_pela_equipe' => true]),
+            array_filter([
+                'dor_hipotese' => $dorHipotese,
+                'indicado_pela_equipe' => true,
+                'contexto_indicacao' => self::referralContext($lead, $lead->telefone_e164),
+            ]),
             without: ['decisor_primeiro_nome'],
+            channel: $channel,
         );
 
         return $this->single(fn (array $correcoes) => $this->ai->gerarMensagemIndicacao($empresa, $leadData, $idioma, $correcoes), $sources, needsQuestion: true);
+    }
+
+    public static function referralContext(Lead $lead, ?string $phone): ?array
+    {
+        return $phone === null ? null : $lead->contacts()
+            ->where('empresa_id', $lead->empresa_id)->where('valor_e164', $phone)
+            ->value('indicacao_contexto');
     }
 
     /**
@@ -108,10 +122,11 @@ class OutreachWriter
     }
 
     /** What the seller offers, with only the filled fields. */
-    public static function empresaData(Empresa $empresa): array
+    public static function empresaData(Empresa $empresa, ?WhatsAppChannel $channel = null): array
     {
         return array_filter([
             'nome'                 => $empresa->nome,
+            'nome_vendedor'        => app(SenderIdentity::class)->name($empresa, $channel),
             'cidade'               => $empresa->cidade,
             'o_que_faz'            => $empresa->descricao_empresa,
             'oferta_principal'     => $empresa->oferta_principal,
@@ -120,6 +135,8 @@ class OutreachWriter
             'cliente_ideal'        => $empresa->tipo_cliente_alvo,
             'provas_sociais'       => $empresa->provas_sociais ?: null,
             'oferta_de_entrada'    => $empresa->oferta_de_entrada,
+            'contexto_comercial'   => CommercialContext::data($empresa) ?: null,
+            'tom_de_voz'           => trim((string) $empresa->ai_persona) ?: null,
         ], fn ($value) => $value !== null && $value !== '');
     }
 
@@ -139,8 +156,12 @@ class OutreachWriter
             'gancho'                => $insights['gancho'] ?? null,
             'dor_provavel'          => $insights['dor_provavel'] ?? null,
             'decisor_primeiro_nome' => $lead->primeiroNomeDecisor(),
+            'identidade_confirmada' => $lead->dono_confirmado_em !== null,
             // direto: the number is probably the owner's; pedir_indicacao: the company's, ask for the owner.
             'estrategia'            => $lead->estrategia,
+            // Their other businesses are for the seller to know, never for the message.
+            'dono_com_outros_negocios' => empty($lead->dossie['outras_empresas']) ? null
+                : 'O decisor tem outros negócios. Fale só deste, pelo nome, sem citar nem insinuar os outros.',
             ...$extra,
         ], fn ($value) => $value !== null && $value !== '');
     }
@@ -149,9 +170,9 @@ class OutreachWriter
      * @param  list<string>  $without  lead data the message must not use
      * @return array{0: array, 1: array, 2: string, 3: string} empresa data, lead data, sources text, language
      */
-    private function inputs(Lead $lead, array $extra = [], array $without = []): array
+    private function inputs(Lead $lead, array $extra = [], array $without = [], ?WhatsAppChannel $channel = null): array
     {
-        $empresa = self::empresaData($lead->empresa);
+        $empresa = self::empresaData($lead->empresa, $channel);
         $leadData = array_diff_key(self::leadData($lead, $extra), array_flip($without));
 
         return [$empresa, $leadData, json_encode([$empresa, $leadData], JSON_UNESCAPED_UNICODE), (string) ($lead->empresa->locale ?: 'pt_BR')];

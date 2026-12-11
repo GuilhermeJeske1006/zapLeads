@@ -17,6 +17,7 @@ class WhatsAppChannel extends Model
     protected $fillable = [
         'empresa_id', 'provider', 'provider_account_id', 'provider_token', 'webhook_hmac_key',
         'status', 'disconnect_reason', 'last_connected_at',
+        'profile_name',
         'nome', 'numero', 'is_default', 'ativo', 'limite_diario_prospeccao',
         'qualidade', 'limite_mensagens', 'sender_status', 'saude_verificada_em',
         'prospeccao_pausada_em', 'pausa_motivo', 'prospeccao_retomada_em',

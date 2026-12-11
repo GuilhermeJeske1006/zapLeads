@@ -22,6 +22,14 @@ interface WhatsAppProvider
     public function sendText(WhatsAppChannel $channel, string $to, string $text, string $messageId): array;
 
     /**
+     * Shows ($on) or takes back the "typing…" indicator the contact sees.
+     *
+     * @return bool whether the contact can see it: false means there is nothing to wait for
+     * @throws WuzapiException
+     */
+    public function typing(WhatsAppChannel $channel, string $to, bool $on): bool;
+
+    /**
      * @param 'image' $type
      * @param string $url public URL the server downloads
      * @return array{id: string, status: string}
@@ -41,6 +49,9 @@ interface WhatsAppProvider
 
     /** @return array{connected: bool, loggedIn: bool, qrCodeUrl: ?string, phone: ?string} */
     public function getAccount(WhatsAppChannel $channel): array;
+
+    /** The linked sender's WhatsApp display name, never the instance label or a recipient's name. */
+    public function getProfileName(WhatsAppChannel $channel): ?string;
 
     /** @return string the code typed on the phone ("Link with phone number instead") */
     public function requestPairingCode(WhatsAppChannel $channel, string $phone): string;

@@ -48,6 +48,27 @@ class AngleExperiment
         return $stats;
     }
 
+    /** Commercial outcomes of distinct first-contact cohorts aged at least seven days. */
+    public function commercialStats(int $empresaId): array
+    {
+        $stats = array_fill_keys(AIService::ANGULOS, ['envios' => 0, 'respostas' => 0, 'taxa' => null]);
+        OutreachAttempt::where('empresa_id', $empresaId)->where('etapa', 0)
+            ->whereIn('variante', AIService::ANGULOS)->where('created_at', '<=', now()->subDays(7))
+            ->whereRaw('id = (select min(first_attempt.id) from outreach_attempts first_attempt where first_attempt.lead_id = outreach_attempts.lead_id and first_attempt.empresa_id = outreach_attempts.empresa_id and first_attempt.etapa = 0)')
+            ->with('lead.milestones')->eachById(function (OutreachAttempt $attempt) use (&$stats) {
+                $stats[$attempt->variante]['envios']++;
+                $positive = $attempt->lead?->milestones->contains(fn ($milestone) =>
+                    in_array($milestone->stage, ['interesse', 'compareceu', 'proposta', 'convertidos'], true)
+                    && $milestone->reached_at->gte($attempt->created_at));
+                $stats[$attempt->variante]['respostas'] += (int) $positive;
+            });
+        foreach ($stats as &$row) {
+            $row['taxa'] = $row['envios'] ? $row['respostas'] / $row['envios'] : null;
+        }
+
+        return $stats;
+    }
+
     /**
      * The angle with the best reply rate, once each of $angles has MIN_SENDS sends. Ties go to the
      * one with more sends, then to the order of AIService::ANGULOS.
@@ -65,6 +86,10 @@ class AngleExperiment
             if (($stats[$angle]['envios'] ?? 0) < self::MIN_SENDS) {
                 return null;
             }
+        }
+
+        if (max(array_column(array_intersect_key($stats, array_flip($angles)), 'respostas')) === 0) {
+            return null;
         }
 
         usort($angles, fn (string $a, string $b) => [-$stats[$a]['taxa'], -$stats[$a]['envios'], array_search($a, AIService::ANGULOS)]
@@ -86,7 +111,9 @@ class AngleExperiment
         }
 
         $stats = $this->stats($empresaId);
-        $winner = $this->winner($stats, $angles);
+        // Reply volume stays descriptive; automatic selection uses mature commercial outcomes.
+        $commercial = $this->commercialStats($empresaId);
+        $winner = $this->winner($commercial, $angles);
 
         if ($winner === null) {
             return $this->leastSent($stats, $angles);

@@ -50,6 +50,19 @@ class WuzapiWebhookTest extends TestCase
         ]);
     }
 
+    public function test_own_profile_changes_and_own_messages_update_sender_name_only(): void
+    {
+        $this->postEvent(['type' => 'PushNameSetting', 'event' => ['Action' => ['name' => 'Rafael']]])->assertNoContent();
+        $this->assertSame('Rafael', $this->channel->fresh()->profile_name);
+
+        $this->postEvent($this->message(['Info' => ['IsFromMe' => true, 'PushName' => 'Mariana']]))->assertNoContent();
+        $this->assertSame('Mariana', $this->channel->fresh()->profile_name);
+        $this->assertDatabaseCount('messages', 0);
+
+        $this->postEvent($this->message(['Info' => ['PushName' => 'Carla']]))->assertNoContent();
+        $this->assertSame('Mariana', $this->channel->fresh()->profile_name);
+    }
+
     // Signature
 
     public function test_events_not_signed_by_the_instance_are_refused(): void

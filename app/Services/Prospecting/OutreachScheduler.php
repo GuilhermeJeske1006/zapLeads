@@ -32,14 +32,14 @@ class OutreachScheduler
      *
      * @param array{periods?: array}|null $openingHours the lead's leads.horario_funcionamento (Google regularOpeningHours)
      */
-    public function nextSlot(WhatsAppChannel $channel, ?array $openingHours = null): CarbonImmutable
+    public function nextSlot(WhatsAppChannel $channel, ?array $openingHours = null, ?int $excludeDraftId = null): CarbonImmutable
     {
         $tz = $this->timezone($channel);
         $limit = max(1, (int) $channel->limite_diario_prospeccao);
         $windows = self::windows($openingHours);
 
         $slot = CarbonImmutable::now($tz);
-        $last = $this->scheduled($channel)->max('scheduled_for');
+        $last = $this->scheduled($channel)->when($excludeDraftId, fn ($q) => $q->whereKeyNot($excludeDraftId))->max('scheduled_for');
         if ($last) {
             $slot = $slot->max(CarbonImmutable::parse($last, config('app.timezone'))->setTimezone($tz)->addSeconds($this->gap()));
         }
@@ -48,7 +48,7 @@ class OutreachScheduler
         while (true) {
             $slot = $this->intoBusinessHours($slot, $windows);
 
-            if ($this->countOnDay($channel, $slot) < $limit) {
+            if ($this->countOnDay($channel, $slot, $excludeDraftId) < $limit) {
                 return $slot->setTimezone(config('app.timezone'));
             }
 
@@ -144,11 +144,12 @@ class OutreachScheduler
         return $windows;
     }
 
-    private function countOnDay(WhatsAppChannel $channel, CarbonImmutable $day): int
+    private function countOnDay(WhatsAppChannel $channel, CarbonImmutable $day, ?int $excludeDraftId = null): int
     {
         $appTz = config('app.timezone');
 
         return $this->scheduled($channel)
+            ->when($excludeDraftId, fn ($q) => $q->whereKeyNot($excludeDraftId))
             ->whereBetween('scheduled_for', [
                 $day->startOfDay()->setTimezone($appTz),
                 $day->endOfDay()->setTimezone($appTz),

@@ -12,6 +12,10 @@ return [
             'indicacao'        => 70,   // given by the company in a conversation
             'manual'           => 70,   // typed by the user
             'cnpj_receita_mei' => 60,   // a MEI's registry phone: the company is the person
+            'cnpj_socio_mei'   => 50,   // the registry phone of the owner's own MEI / individual company
+            'cnpj_socio'       => 20,   // of another company of a partner: below the business' own listing
+            // Same name and city only, maybe a namesake: listed for the user, never picked alone.
+            'cnpj_socio_provavel' => -10,
             'website_wa_link'  => 45,
             'website_wa_text'  => 45,
             'linktree'         => 40,

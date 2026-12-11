@@ -201,6 +201,103 @@ class OutreachServiceTest extends TestCase
         $this->deliver($message, fn (Request $request) => $request['Body'] === 'Oi! Posso te mandar um vídeo de 1 minuto?');
     }
 
+    public function test_new_contacts_are_distributed_in_proportion_to_daily_capacity(): void
+    {
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-02 10:00', 'America/Sao_Paulo'));
+        $small = $this->channel($this->empresa);
+        $large = $this->channel($this->empresa, '+5547900000002');
+        $small->update(['limite_diario_prospeccao' => 1]);
+        $large->update(['limite_diario_prospeccao' => 2]);
+
+        $drafts = collect(range(1, 3))->map(fn ($n) =>
+            $this->outreach()->request($this->lead('+554799280100'.$n))
+        );
+
+        $this->assertSame(1, $drafts->where('whatsapp_channel_id', $small->id)->count());
+        $this->assertSame(2, $drafts->where('whatsapp_channel_id', $large->id)->count());
+        foreach ($drafts as $draft) {
+            $assigned = $draft->whatsapp_channel_id;
+            $draft->update(['status' => 'draft', 'texto_final' => 'Oi!']);
+            $approved = $this->outreach()->approve($draft);
+            $this->assertSame($assigned, $approved->whatsapp_channel_id);
+            $this->assertSame('2026-12-02', $approved->scheduled_for->toDateString());
+        }
+    }
+
+    public function test_full_channels_do_not_delay_an_unassigned_contact_when_another_has_room(): void
+    {
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-02 10:00', 'America/Sao_Paulo'));
+        $full = $this->channel($this->empresa);
+        $full->update(['limite_diario_prospeccao' => 1]);
+        $first = $this->outreach()->approve($this->draft($this->lead('+5547992801001'), channel: $full));
+        $available = $this->channel($this->empresa, '+5547900000002');
+
+        $second = $this->outreach()->approve($this->draft($this->lead('+5547992801002')));
+        $overflow = $this->outreach()->approve($this->draft($this->lead('+5547992801003'), channel: $full));
+
+        $this->assertSame($available->id, $second->whatsapp_channel_id);
+        $this->assertSame($first->scheduled_for->toDateString(), $second->scheduled_for->toDateString());
+        $this->assertSame('2026-12-03', $overflow->scheduled_for->toDateString());
+    }
+
+    public function test_distribution_excludes_unavailable_and_foreign_channels(): void
+    {
+        $disconnected = $this->channel($this->empresa);
+        $disconnected->update(['status' => 'disconnected']);
+        $paused = $this->channel($this->empresa, '+5547900000002');
+        $paused->update(['prospeccao_pausada_em' => now()]);
+        $inactive = $this->channel($this->empresa, '+5547900000003');
+        $inactive->update(['ativo' => false]);
+        $this->channel($this->empresa());
+        $usable = $this->channel($this->empresa, '+5547900000004');
+
+        $draft = $this->outreach()->request($this->lead('+5547992801001'));
+        $this->assertSame($usable->id, $draft->whatsapp_channel_id);
+    }
+
+    public function test_duplicate_approval_does_not_reserve_another_slot_or_job(): void
+    {
+        $this->channel($this->empresa);
+        $draft = $this->draft($this->lead('+5547992801001'));
+        $stale = $draft->fresh();
+        $this->outreach()->approve($draft);
+
+        $this->assertRefused('not_pending', fn () => $this->outreach()->approve($stale));
+        Queue::assertPushed(SendOutreachDraftJob::class, 1);
+    }
+
+    public function test_overdue_jobs_reserve_capacity_again_instead_of_sending_over_the_daily_cap(): void
+    {
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-02 10:00', 'America/Sao_Paulo'));
+        $channel = $this->channel($this->empresa);
+        $channel->update(['limite_diario_prospeccao' => 1]);
+        $old = $this->outreach()->approve($this->draft($this->lead('+5547992801001'), channel: $channel));
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-03 10:00', 'America/Sao_Paulo'));
+        $this->outreach()->approve($this->draft($this->lead('+5547992801002'), channel: $channel));
+
+        (new SendOutreachDraftJob($old->id))->handle($this->outreach());
+
+        $this->assertSame('approved', $old->fresh()->status);
+        $this->assertSame('2026-12-04', $old->fresh()->scheduled_for->toDateString());
+        $this->assertDatabaseCount('messages', 0);
+        Queue::assertPushed(SendOutreachDraftJob::class, 3);
+    }
+
+    public function test_duplicate_job_cannot_send_a_future_reservation_early(): void
+    {
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-02 10:00', 'America/Sao_Paulo'));
+        $channel = $this->channel($this->empresa);
+        $channel->update(['limite_diario_prospeccao' => 1]);
+        $this->outreach()->approve($this->draft($this->lead('+5547992801001'), channel: $channel));
+        $tomorrow = $this->outreach()->approve($this->draft($this->lead('+5547992801002'), channel: $channel));
+
+        (new SendOutreachDraftJob($tomorrow->id))->handle($this->outreach());
+
+        $this->assertSame('approved', $tomorrow->fresh()->status);
+        $this->assertDatabaseCount('messages', 0);
+        Queue::assertPushed(SendOutreachDraftJob::class, 2);
+    }
+
     public function test_approval_needs_an_active_channel(): void
     {
         $this->channel($this->empresa)->update(['ativo' => false]);
@@ -379,12 +476,18 @@ class OutreachServiceTest extends TestCase
 
     private function lead(string $telefone, bool $optedOut = false): Lead
     {
-        return Lead::create([
+        $lead = Lead::create([
             'empresa_id'   => $this->empresa->id,
             'nome'         => 'Studio Bella',
             'telefone'     => $telefone,
             'opted_out_at' => $optedOut ? now() : null,
         ]);
+        if ($lead->telefone_e164) {
+            app(\App\Services\Prospecting\ContactPermissionService::class)->grant(
+                $this->empresa, $lead->telefone_e164, 'written_request', 'Autorização explícita de teste, destinatário fictício.');
+        }
+
+        return $lead;
     }
 
     private function channel(Empresa $empresa, string $numero = '+5547900000001', ?string $accountId = null): WhatsAppChannel

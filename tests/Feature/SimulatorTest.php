@@ -7,16 +7,20 @@ use App\Livewire\Simulator\SimulatorPanel;
 use App\Models\Conversation;
 use App\Models\Lead;
 use App\Models\Message;
+use App\Models\ScheduledCallback;
 use App\Services\Simulator\ProspectingSimulator;
+use App\Services\Simulator\SimulatorSandbox;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Promise\FulfilledPromise;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 use Psr\Http\Message\RequestInterface;
 use Tests\Concerns\MakesProspects;
@@ -108,12 +112,54 @@ class SimulatorTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_a_paused_operation_does_not_block_the_simulation(): void
+    {
+        $empresa = $this->empresa(['operacao_pausada_at' => now()]);
+        $this->actingAs($empresa->user);
+
+        Livewire::test(SimulatorPanel::class)->call('iniciar')->assertSet('erro', null);
+
+        $draft = app(ProspectingSimulator::class)->snapshot($empresa->id)['drafts'][0];
+        $this->assertSame('draft', $draft['status'], (string) $draft['erro']);
+        $this->assertNotNull($empresa->fresh()->operacao_pausada_at);
+    }
+
     public function test_the_screen_is_off_when_the_simulator_is_disabled(): void
     {
         config(['simulator.enabled' => false]);
         $empresa = $this->empresa();
 
         $this->actingAs($empresa->user)->get(route('simulador.index'))->assertNotFound();
+    }
+
+    public function test_reopening_an_old_simulation_migrates_it_without_losing_its_data(): void
+    {
+        $sandbox = app(SimulatorSandbox::class);
+        $sandbox->create(2);
+        $originalConnection = config('database.default');
+        $realLeadCount = Lead::count();
+        $leadId = $sandbox->run(2, function () {
+            $lead = $this->lead($this->empresa());
+            $this->assertSame(0, Artisan::call('migrate:rollback', [
+                '--database' => 'simulador',
+                '--path' => 'database/migrations/2026_12_11_000002_create_scheduled_callbacks.php',
+                '--force' => true,
+            ]));
+            $this->assertFalse(Schema::hasTable('scheduled_callbacks'));
+
+            return $lead->id;
+        });
+
+        $sandbox->run(2, function () use ($leadId) {
+            $this->assertTrue(Schema::hasTable('scheduled_callbacks'));
+            $this->assertNotNull(Lead::find($leadId));
+            $this->assertSame(0, ScheduledCallback::where('conversation_id', 1)
+                ->whereIn('status', ScheduledCallback::ACTIVE)->count());
+        });
+        $sandbox->run(2, fn () => $this->assertSame(1, Lead::count()));
+        $this->assertSame($originalConnection, config('database.default'));
+        $this->assertSame($realLeadCount, Lead::count());
+        Http::assertNothingSent();
     }
 
     private function fakeClaude(): void

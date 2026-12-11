@@ -40,6 +40,8 @@ return [
     'bot' => [
         'reply_delay_min' => (int) env('BOT_REPLY_DELAY_MIN', 8),
         'reply_delay_max' => (int) env('BOT_REPLY_DELAY_MAX', 25),
+        // Ceiling of the "digitando…" shown before the answer goes out; 0 turns it off.
+        'typing_max_seconds' => (int) env('BOT_TYPING_MAX_SECONDS', 12),
     ],
 
     'anthropic' => [
@@ -76,6 +78,8 @@ return [
         // {mes} = AAAA-MM. Mirror: https://dados-abertos-rf-cnpj.casadosdados.com.br/arquivos/<date>/ (use --url).
         'base_url'      => env('RECEITA_BASE_URL') ?: 'https://arquivos.receitafederal.gov.br/public.php/dav/files/YggdBLfdninEJX9/{mes}/',
         'ufs'           => array_values(array_filter(array_map('trim', explode(',', strtoupper(env('RECEITA_UFS', 'SC')))))),
+        'publish_url'   => env('RECEITA_PUBLISH_URL'),                // receita:publicar writes there
+        'auto_import'   => (bool) env('RECEITA_AUTO_IMPORT', true),   // false on a host that only reads a published copy
         'partes'        => (int) env('RECEITA_PARTES', 10),           // Empresas0..9, Estabelecimentos0..9, Socios0..9
         'download_path' => env('RECEITA_DOWNLOAD_PATH', storage_path('app/receita')),
         'keep_zips'     => (bool) env('RECEITA_KEEP_ZIPS', false),    // ≈ 7 GB a month: deleted once read by default
@@ -83,6 +87,8 @@ return [
         // CnpjMatcher by name and address (0-100): accepted at match_min, and only that far ahead of another company.
         'match_min'     => (int) env('RECEITA_MATCH_MIN', 70),
         'match_gap'     => (int) env('RECEITA_MATCH_GAP', 15),
+        // A registry phone shared by more unrelated companies than this is an accountant's.
+        'shared_phone_max' => (int) env('RECEITA_SHARED_PHONE_MAX', 3),
     ],
 
     'mapbox' => [

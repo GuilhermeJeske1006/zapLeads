@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Log;
  * GETs pages at addresses we don't control (lead sites, some typed by users) without letting them
  * reach the internal network: http/https on web ports only, every hop must resolve to public IPs
  * only, the connection is pinned to the IP that was checked (no DNS rebinding between check and
- * connect), at most 3 redirects, and at most 1 MB is read per response.
+ * connect), at most 3 redirects, and at most 1 MB (or the caller's cap) is read per response.
  */
 class SafeHttp
 {
@@ -28,7 +28,7 @@ class SafeHttp
      * @param (callable(string): bool)|null $follow asked before each redirect is followed; false stops there
      * @return array{url: string, status: int, body: string, content_type: string}|null null when blocked, stopped or unreachable
      */
-    public function get(string $url, int $timeout = 8, ?callable $follow = null): ?array
+    public function get(string $url, int $timeout = 8, ?callable $follow = null, int $maxBytes = self::MAX_BYTES): ?array
     {
         for ($hop = 0; $hop <= self::MAX_REDIRECTS; $hop++) {
             $target = $this->target($url);
@@ -38,7 +38,7 @@ class SafeHttp
 
             // Politeness: a cap per host, shared by every worker (many leads sit on the same platform).
             if (!Throttle::attempt('host:' . $target['host'], (int) config('services.enrichment.per_host_per_minute', 30))) {
-                Log::info('SafeHttp skipped a request: per-host limit reached', ['url' => $url]);
+                Log::info('SafeHttp skipped a request: per-host limit reached', ['url' => self::loggable($url)]);
                 return null;
             }
 
@@ -52,7 +52,7 @@ class SafeHttp
                     ])
                     ->get($url);
             } catch (\Throwable $e) {
-                Log::info('SafeHttp request failed', ['url' => $url, 'error' => $e->getMessage()]);
+                Log::info('SafeHttp request failed', ['url' => self::loggable($url), 'error' => str_replace($url, self::loggable($url), $e->getMessage())]);
                 return null;
             }
 
@@ -71,12 +71,12 @@ class SafeHttp
             return [
                 'url'          => $url,
                 'status'       => $response->status(),
-                'body'         => self::readLimited($response),
+                'body'         => self::readLimited($response, $maxBytes),
                 'content_type' => $response->header('Content-Type'),
             ];
         }
 
-        Log::info('SafeHttp gave up after redirects', ['url' => $url]);
+        Log::info('SafeHttp gave up after redirects', ['url' => self::loggable($url)]);
 
         return null;
     }
@@ -107,7 +107,7 @@ class SafeHttp
 
         // Every address must be public: a host answering with one public and one private IP is refused.
         if ($ips === [] || array_filter($ips, fn (string $ip) => !self::isPublic($ip)) !== []) {
-            Log::info('SafeHttp blocked address', ['url' => $url, 'ips' => $ips]);
+            Log::info('SafeHttp blocked address', ['url' => self::loggable($url), 'ips' => $ips]);
             return null;
         }
 
@@ -121,12 +121,18 @@ class SafeHttp
         return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) !== false;
     }
 
-    private static function readLimited(Response $response): string
+    /** Scheme and host: paths and queries may carry a secret token. */
+    private static function loggable(string $url): string
+    {
+        return (parse_url($url, PHP_URL_SCHEME) ?: '?') . '://' . (parse_url($url, PHP_URL_HOST) ?: '?');
+    }
+
+    private static function readLimited(Response $response, int $maxBytes): string
     {
         $stream = $response->toPsrResponse()->getBody();
         $body = '';
 
-        while (!$stream->eof() && strlen($body) < self::MAX_BYTES) {
+        while (!$stream->eof() && strlen($body) < $maxBytes) {
             $chunk = $stream->read(65_536);
             if ($chunk === '') {
                 break;
@@ -134,7 +140,7 @@ class SafeHttp
             $body .= $chunk;
         }
 
-        return substr($body, 0, self::MAX_BYTES);
+        return substr($body, 0, $maxBytes);
     }
 
     /** Resolves a Location header (absolute, protocol-relative, absolute path or relative path) against $base. */

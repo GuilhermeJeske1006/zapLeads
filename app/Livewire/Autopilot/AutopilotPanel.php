@@ -12,10 +12,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 /** /piloto: turns the autopilot on, sets its limits and the agenda, and shows what it did. */
 class AutopilotPanel extends Component
 {
+    use WithPagination;
+
     /** The scheduler runs every 10 minutes: after this without a round, it is probably not running. */
     private const STALE_MINUTES = 30;
 
@@ -25,6 +28,35 @@ class AutopilotPanel extends Component
     public int $abordagensDia = 10;
     public int $buscasDia = 2;
     public string $gastoDia = '2';
+    public array $taskResolutions = [];
+    public array $taskNextDates = [];
+
+    public function concluirPendencia(int $id): void
+    {
+        $this->validate([
+            "taskResolutions.{$id}" => 'required|string|min:10|max:2000',
+            "taskNextDates.{$id}" => 'required|date_format:Y-m-d\\TH:i',
+        ]);
+        $date = \Carbon\CarbonImmutable::createFromFormat('!Y-m-d\\TH:i', $this->taskNextDates[$id], $this->empresa->timezone ?: config('app.timezone'));
+        if (!$date->isFuture() || $date->gt(now()->addDays(90))) {
+            $this->addError("taskNextDates.{$id}", __('prospecting.next_date_invalid'));
+            return;
+        }
+        \Illuminate\Support\Facades\DB::transaction(function () use ($id, $date) {
+            $task = \App\Models\OpportunityTask::where('empresa_id', $this->empresa->id)->whereKey($id)->lockForUpdate()->firstOrFail();
+            if ($task->status !== 'open') {
+                return;
+            }
+            $task->update(['status' => 'done', 'completed_at' => now(), 'resolution' => $this->taskResolutions[$id]]);
+            if (!$task->lead->isOptedOut() && !in_array($task->lead->status, ['descartado', 'convertido'], true)) {
+                \App\Models\OpportunityTask::firstOrCreate(['empresa_id' => $this->empresa->id, 'source_key' => 'manual:'.$task->id], [
+                    'lead_id' => $task->lead_id, 'assigned_to' => $this->empresa->user_id,
+                    'kind' => 'manual_follow_up', 'due_at' => $date->setTimezone(config('app.timezone')),
+                ]);
+            }
+        });
+        unset($this->taskResolutions[$id], $this->taskNextDates[$id]);
+    }
 
     public bool $agendaAtiva = false;
     /** @var list<int|string> */
@@ -35,12 +67,37 @@ class AutopilotPanel extends Component
     public int $agendaAntecedencia = 3;
     public int $agendaHorizonte = 14;
 
+    public int $silencioCutucar = 15;
+    public int $silencioAvisar = 60;
+
+    public function salvarSilencio(): void
+    {
+        $this->validate([
+            'silencioCutucar' => 'required|integer|min:0|max:720',
+            'silencioAvisar'  => 'required|integer|min:0|max:1440',
+        ], attributes: [
+            'silencioCutucar' => __('silence.nudge_after'),
+            'silencioAvisar'  => __('silence.alert_after'),
+        ]);
+
+        $this->empresa->update([
+            'silencio_cutucar_min' => $this->silencioCutucar,
+            'silencio_avisar_min'  => $this->silencioAvisar,
+        ]);
+
+        $this->dispatch('toast', type: 'success', message: __('messages.saved'));
+    }
+
     public function mount(): void
     {
         $e = $this->empresa;
         $this->abordagensDia = $e->piloto_abordagens_dia;
         $this->buscasDia = $e->piloto_buscas_dia;
         $this->gastoDia = (string) $e->piloto_gasto_dia_usd;
+        $this->silencioCutucar = $e->silencio_cutucar_min;
+        $this->silencioAvisar = $e->silencio_avisar_min;
+        $this->atendimentoDia = (string) $e->piloto_atendimento_dia_usd;
+        $this->resumoFrequencia = $e->piloto_resumo_frequencia;
         $this->agendaAtiva = $e->agenda_ativa;
         $this->agendaDias = array_map('strval', $e->agenda_dias ?? AvailabilityService::DEFAULT_DAYS);
         $this->agendaInicio = $e->agenda_inicio;
@@ -48,6 +105,27 @@ class AutopilotPanel extends Component
         $this->agendaDuracao = $e->agenda_duracao;
         $this->agendaAntecedencia = $e->agenda_antecedencia_horas;
         $this->agendaHorizonte = $e->agenda_horizonte_dias;
+    }
+
+    public string $atendimentoDia = '1';
+    public string $resumoFrequencia = 'daily';
+
+    public function ativarOperacao(\App\Services\Autopilot\OperationControl $control): void
+    {
+        $control->activate($this->empresa);
+        $this->empresa->refresh();
+    }
+
+    public function pausarOperacao(\App\Services\Autopilot\OperationControl $control): void
+    {
+        $control->pause($this->empresa);
+        $this->empresa->refresh();
+    }
+
+    public function salvarSupervisao(): void
+    {
+        $this->validate(['atendimentoDia' => 'required|numeric|min:0.1|max:100', 'resumoFrequencia' => 'required|in:daily,weekly']);
+        $this->empresa->update(['piloto_atendimento_dia_usd' => $this->atendimentoDia, 'piloto_resumo_frequencia' => $this->resumoFrequencia]);
     }
 
     public function alternarPiloto(AutopilotService $autopilot): void
@@ -170,19 +248,28 @@ class AutopilotPanel extends Component
 
     private function scheduledMeetings(): HasMany
     {
-        return $this->empresa->meetings()->where('status', Meeting::SCHEDULED)->with('lead:id,nome,telefone');
+        return $this->empresa->meetings()->where('status', Meeting::SCHEDULED)->with('lead:id,nome,telefone', 'seller:id,nome');
     }
 
     public function render(AutopilotService $autopilot, AvailabilityService $availability)
     {
         $e = $this->empresa;
 
+        $funnel = $autopilot->selectionFunnel($e);
+
         return view('livewire.autopilot.autopilot-panel', [
+            'funnel' => $funnel,
+            'outcomes' => app(\App\Services\Metrics\FunnelReport::class)->outcomes($e->id, now()->subDays(30)),
+            'readiness' => app(\App\Services\Autopilot\OperationReadiness::class)->report(),
+            'tasks' => \App\Models\OpportunityTask::where('empresa_id', $e->id)->where('status', 'open')->with('lead:id,nome')->orderBy('due_at')->orderBy('id')->paginate(10, pageName: 'opportunityPage'),
+            'overdueTasks' => \App\Models\OpportunityTask::where('empresa_id', $e->id)->where('status', 'open')->where('due_at', '<', now())->count(),
+            'incidents' => \App\Models\AutomationIncident::where('empresa_id', $e->id)->whereNull('resolved_at')->latest('id')->limit(20)->get(),
+            'runs' => \App\Models\AutopilotRun::where('empresa_id', $e->id)->latest('id')->limit(10)->get(),
             'blockers'   => $autopilot->blockers($e),
             'stale'      => $e->piloto_ativo && (!$e->piloto_ultima_execucao_at || $e->piloto_ultima_execucao_at->lt(now()->subMinutes(self::STALE_MINUTES))),
             'stats'      => [
                 'autopilot_stat_queued'     => $autopilot->queuedToday($e) . ' / ' . $e->piloto_abordagens_dia,
-                'autopilot_stat_candidates' => $autopilot->candidates($e)->count(),
+                'autopilot_stat_candidates' => $funnel['qualified'],
                 'autopilot_stat_review'     => $e->outreachDrafts()->where('status', 'draft')->count(),
                 'autopilot_stat_spent'      => 'US$ ' . number_format($autopilot->spentToday($e), 2) . ' / ' . number_format($e->piloto_gasto_dia_usd, 2),
             ],

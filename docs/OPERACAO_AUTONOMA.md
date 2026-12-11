@@ -1,0 +1,51 @@
+# Operação autônoma: instalação e revisão
+
+## Comportamento entregue
+
+O fluxo existente continua pesquisando, enriquecendo e abordando leads, conduzindo conversas e reservando reuniões. A evolução acrescenta histórico de rodadas por empresa, recuperação limitada de tarefas paradas, alertas por e-mail sem depender da fila, relatório diário ou semanal, pausa geral e transferência persistente para uma pessoa.
+
+No painel `/piloto`, **Ativar operação** verifica os pré-requisitos e liga pesquisa, atendimento e agenda. O envio automático é uma chave à parte e fica como o usuário deixou. A ativação precisa de oferta, público, canal disponível, fonte de locais, chave de IA e horários disponíveis. A pausa geral impede novas ações automáticas, cancela rascunhos pendentes e interrompe sequências. Uma requisição que já chegou ao provedor pode terminar; a pausa não recolhe mensagens já enviadas. Ao retomar, os rascunhos cancelados não são reenviados; o lead ainda não abordado volta a ser candidato a uma nova primeira mensagem.
+
+Uma mensagem humana no chat assume a conversa. O botão **Devolver ao robô** libera o atendimento automático novamente. Pedidos de intervenção ficam persistidos e geram exceções para revisão.
+
+## Implantação
+
+1. Faça backup consistente do banco e preserve arquivos enviados, configuração e chave de criptografia em armazenamento protegido. Para SQLite: `php scripts/backup-sqlite.php database/database.sqlite /caminho/protegido/backup.sqlite`. Valide restauração em uma cópia antes de depender desse backup. Para outro banco, use a ferramenta nativa correspondente.
+2. Instale dependências e execute `php artisan migrate --force` e `npm run build` no ambiente de implantação.
+3. Configure `OPERATIONS_HEALTH_TOKEN` com um segredo aleatório, fila persistente e e-mail com entrega funcional. Recrie o cache de configuração quando usado.
+4. Adapte `deploy/zapleads-supervisor.conf` ao caminho, usuário e PHP do servidor. O agendador roda continuamente; dois workers consomem `default,enrichment`. A importação Receita usa processo separado.
+5. Mantenha `retry_after` da fila comercial acima de 210 segundos; o padrão atual é 240. Em SQS, ajuste a visibilidade equivalente. Instale e habilite o Supervisor no servidor; o arquivo fornecido é um modelo.
+6. Execute `php artisan operations:self-test` e `php artisan operations:heartbeat`. Após os workers processarem as sondas, `php artisan operations:health` deve retornar `healthy: true`.
+7. Em outro host, rode `scripts/operations-watchdog.php` a cada cinco minutos, com `OPERATIONS_HEALTH_URL=https://seu-dominio/operations/health` e o token em variáveis protegidas. Encaminhe saída diferente de zero ao canal de alerta do seu monitor. O script não envia alertas por conta própria. Configure também alerta para ausência de execução do próprio monitor.
+8. Ative a empresa no painel e confira o primeiro ciclo. A instalação não ativa empresas automaticamente.
+
+Evite dois agendadores para a mesma instalação. Reinicie os workers após publicar código. Configure rotação dos logs do Supervisor. O teste sintético exige PHP com SQLite, como o simulador existente.
+
+## Rotinas sem painel
+
+| Rotina | Frequência | Função |
+| --- | --- | --- |
+| `operations:heartbeat` | Um minuto | Marca o agendador e envia sondas às duas filas |
+| `autopilot:run` | Dez minutos | Pesquisa e aborda dentro dos limites |
+| `autopilot:supervise` | Cinco minutos | Recupera trabalho parado e alerta exceções |
+| `operations:digest` | Uma hora | Envia relatório devido após 08h no fuso da empresa |
+| `operations:self-test` | Diária, 05:15 no fuso da aplicação | Testa envio fictício, duplicidade, agenda, passagem humana e pausa |
+| `operations:prune` | Diária | Remove reservas vencidas, rodadas antigas e exceções resolvidas |
+
+O relatório semanal cobre desde o último envio e roda no primeiro ciclo disponível da semana após 08h. Alertas repetem no máximo a cada doze horas por exceção. Sem confirmação de entrega, o supervisor pede revisão e não reenvia automaticamente. Recuperação de busca, enriquecimento e geração ocorre após três horas sem progresso, com duas tentativas e espera crescente. Após esgotar tentativas, o item permanece como exceção.
+
+## Orçamento
+
+Reservas persistidas antecedem chamadas pagas de IA, Google Places e Twilio Lookup de empresas com piloto ativo. Aquisição e atendimento usam limites separados. O custo registrado substitui a reserva; falha sem confirmação mantém a reserva por 24 horas. O valor usa a tabela local de preços, que precisa acompanhar os provedores; não representa conciliação de fatura nem inclui infraestrutura ou transporte WhatsApp.
+
+No modo gerenciado, fallback automático de modelo e retries internos do SDK ficam desativados para não ampliar custo sem nova reserva. Pesquisa web com ferramentas de IA fica suspensa nesse modo: o custo da entrada produzida pelas ferramentas não tem teto confiável neste contrato. Busca de empresas, fontes locais, site, CNPJ e outros enriquecimentos continuam disponíveis. Pesquisa web manual com piloto desligado preserva o comportamento anterior.
+
+## Verificação e limites
+
+`php -d memory_limit=512M vendor/bin/phpunit --no-progress` executa a suíte determinística, incluindo busca até reunião, recusas, agenda, transferência humana, pausa, orçamento e isolamento. Não usa leads reais. O comando diário reutiliza o banco isolado e o WhatsApp fictício do simulador, em diretório exclusivo removido ao terminar. Ele não consulta IA nem comprova entrega do WhatsApp real, qualidade comercial ou acesso aos serviços externos.
+
+Um teste registrado como falho ou vencido bloqueia novas rodadas de aquisição até passar novamente; atendimento em andamento mantém suas proteções e reserva de orçamento. A sonda privada retorna 503 se o agendador ou qualquer fila não responde há dez minutos, se o teste diário falha ou se seu resultado tem mais de 26 horas. Um monitor externo é necessário para detectar o processo ou servidor inteiro parado. Se nenhum monitor externo for instalado, a aplicação não consegue garantir alerta de sua própria indisponibilidade total.
+
+Ainda dependem de integração específica: conflitos com calendário externo, conciliação de faturamento, teste real de entrega com contato autorizado e aprendizagem por resultado comercial. A agenda atual considera reservas internas; o arquivo ICS não substitui leitura de calendários externos. Variantes continuam usando o experimento existente por respostas, sem aumentar volume automaticamente.
+
+Para restaurar SQLite, pare agendador, workers e aplicação, preserve o banco atual e arquivos WAL/SHM, restaure o backup validado com permissões corretas e só então reinicie. Antes de liberar filas restauradas, revise tarefas já executadas após a data do backup para evitar contatos repetidos. Guarde cópias fora do host da aplicação e exercite recuperação periodicamente.
