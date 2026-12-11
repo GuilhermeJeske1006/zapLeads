@@ -63,6 +63,7 @@ RECEITA_MATCH_MIN=70             # CnpjMatcher: name + address score to accept a
 RECEITA_MATCH_GAP=15             #   ... and its lead over another company
 ENRICHMENT_CONTACT_MIN=20        # contact score for a number to be the lead's WhatsApp (config/enrichment.php)
 ENRICHMENT_CONTACT_DIRECT=70     #   ... and to write to it as the owner's (estrategia direto)
+SIMULATOR_ENABLED=               # /simulador; default: only when APP_ENV=local (Claude calls are billed)
 ```
 
 Pusher: set `BROADCAST_CONNECTION=pusher` + `PUSHER_*` vars for real-time chat.
@@ -74,6 +75,7 @@ Pusher: set `BROADCAST_CONNECTION=pusher` + `PUSHER_*` vars for real-time chat.
 | GET | `/prospeccao` | Prospecting wizard: perfil → resultados → revisar → acompanhar (`?passo=`, `?busca=`) |
 | GET | `/leads` | Lead base with filters (opens the dossier panel) |
 | GET | `/piloto` | Autopilot on/off, daily limits, agenda, meetings, activity log |
+| GET | `/simulador` | Prospecting simulator (the real agent, fake WhatsApp); 404 unless `SIMULATOR_ENABLED` |
 | GET | `/agenda/{token}.ics` | Calendar subscription feed (no auth; the 40-char token is the credential) |
 | GET | `/loja/{slug}` | Public catalog — captures lead + geo |
 | POST | `/loja/{slug}/lead` | Lead capture endpoint |
@@ -109,6 +111,7 @@ app/
       EmpresaStep.php
       PlanoStep.php            # Stripe trial/subscription
     Store/ProdutoManager.php
+    Simulator/SimulatorPanel.php  # /simulador
     WhatsAppChannels.php
   Models/
     Empresa, Lead, Conversation, Message, MessageLog
@@ -133,6 +136,7 @@ app/
     Metrics/FunnelReport.php   # prospecting funnel, reply rate by template/channel
     Prospecting/AngleExperiment.php  # A/B of the first message's angle
     ChannelHealthService.php   # Twilio quality/limit per channel, pauses prospecting (+ ProspectingPaused e-mail)
+    Simulator/                 # ProspectingSimulator + SimulatorSandbox (throwaway SQLite, fake provider, sync queue)
     LeadMessenger.php          # catalog follow-up / lead_capture sends, 24h-window aware
     InboundMessageService.php  # opt-out + bot after an inbound message (ProcessInboundMessageJob)
   Jobs/
@@ -162,6 +166,10 @@ app/
 - Meetings: only `MeetingService` writes `meetings` (`slot_key` unique per empresa prevents double booking). With `empresas.agenda_ativa`, `ReplyPlaybook` lists free times (`AvailabilityService`) and the AI returns `reuniao_inicio`; the code books it and never lets a reply confirm a time it couldn't book. Free dates/times are stripped before the invented-number check. Opt-out and `descartado` cancel. `meetings:remind` sends one reminder in the 24h before. Without the agenda, the free-text `leads.reuniao_quando` flow stands.
 - `AutoRespondJob` answers a burst of messages once and hands over after 15 bot replies in 24h.
 
+## Simulator
+
+`/simulador` runs the real pipeline (review queue, send, inbound, bot, referrals, opt-out, cadence, meetings) for a fictitious lead. Each empresa gets a throwaway SQLite file in `storage/app/simulador` (connection `simulador`), rebuilt on every start; `SimulatorSandbox::run()` swaps database, queue, cache, broadcasting, mail and the WhatsApp provider for the call, and shows owner notifications as events. Nothing is sent and real data is untouched; Claude calls are real and billed.
+
 ## Multi-language
 
 Supported: `pt_BR`, `es`. Files in `lang/`. Switched via `/lang/{locale}` + session.
@@ -182,6 +190,7 @@ Webhook: `POST /webhook/twilio` — receives inbound messages, fires `NewMessage
 - 24h session: free text only within 24h of the contact's last message (`Conversation::isSessionOpen()`, `last_inbound_at`); outside it, an approved `WhatsAppTemplate` (Twilio ContentSid, `WhatsAppService::sendContentTemplate`). Every send passes `statusCallback`; Twilio errors (e.g. 63016) land in `messages.error_code`.
 - Automatic messages to catalog leads (24h follow-up, `lead_capture` sequences) go through `LeadMessenger`: free text inside the session, else the first approved template the text fills, else nothing (logged).
 - Prospect outreach never goes out unreviewed: `OutreachService::request()` → `GenerateOutreachDraftJob` → review queue (`Leads/OutreachQueue`) → `approve()` (API, scheduled by `OutreachScheduler`: daily cap per channel, business hours in `empresas.timezone`, 45–120 s gap) or `markAssisted()` (user sends from their own WhatsApp via `wa.me`).
+- A send that gives up (`SendWhatsAppMessageJob::failed`) calls `OutreachService::markUndelivered()`: the draft returns to the queue as `failed` (`send_failed`), its attempt is deleted and a first message's cadence stops. One number gets one first message: `request()` refuses `duplicate_phone` when another lead with the same `telefone_e164` has one pending or sent.
 - Outreach text: `OutreachWriter` writes the first message in three angles (observacao, dor_do_segmento, roteamento) and the follow-ups; every AI message must pass `OutreachMessageValidator` (≤300 chars, no links, ≤1 emoji, no number missing from the data). Template variables come from the reviewed text (`MessageParts`), not from the AI. After the first send, `FollowUpCadence` queues D2/D5/D10 follow-ups into the same review queue; any inbound message, "Ele respondeu" or opt-out ends it.
 - Replies to a prospect follow the skill `resources/ai/skills/conversa-ate-reuniao/SKILL.md` (`ConversationSkill`, adapted from matheusmongarde/garimpo, MIT; edit the file to change how the AI talks). `AIService::conduzirProspeccao()` returns message + stage + `reuniao_quando`, validated like outreach (no links, no invented numbers). When the bot sees the contact accept a period, `OutreachService::bookMeeting()` moves the lead to `reuniao` with `leads.reuniao_quando` for the user to confirm the time (no calendar integration). The owner gets `ProspectNeedsYou` by e-mail for a new or changed meeting, and when the bot needs a person (stage `humano`, or a failed/rejected reply; once per conversation per 12h).
 - Prospecting roadmap: `docs/PLANO_MELHORIAS_PROSPECCAO.md`.
