@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\CaptureLeadRequest;
 use App\Models\Empresa;
+use App\Support\Phone;
 use App\Services\LeadService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\View\View;
@@ -37,8 +38,9 @@ class PublicCatalogoController extends Controller
 
     private function buildWhatsAppUrl(Empresa $empresa, string $nome): string
     {
-        $message = urlencode(__('messages.whatsapp_greeting', ['nome' => $nome, 'loja' => $empresa->nome]));
-        $phone = preg_replace('/\D/', '', $empresa->whatsapp);
-        return "https://wa.me/{$phone}?text={$message}";
+        $message = __('messages.whatsapp_greeting', ['nome' => $nome, 'loja' => $empresa->nome]);
+
+        // The stored number is usually national ("4792801006"): wa.me needs the country code.
+        return Phone::waMeLink($empresa->whatsapp, $empresa->country ?? 'BR', $message) ?? 'https://wa.me/';
     }
 }
