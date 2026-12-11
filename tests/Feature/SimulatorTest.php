@@ -1,0 +1,151 @@
+<?php
+
+namespace Tests\Feature;
+
+use Anthropic\Client as AnthropicClient;
+use App\Livewire\Simulator\SimulatorPanel;
+use App\Models\Conversation;
+use App\Models\Lead;
+use App\Models\Message;
+use App\Services\Simulator\ProspectingSimulator;
+use GuzzleHttp\Client as GuzzleClient;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Promise\FulfilledPromise;
+use GuzzleHttp\Psr7\Response;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Livewire\Livewire;
+use Psr\Http\Message\RequestInterface;
+use Tests\Concerns\MakesProspects;
+use Tests\TestCase;
+
+class SimulatorTest extends TestCase
+{
+    use MakesProspects, RefreshDatabase;
+
+    private const OPENING = 'Oi! Vi a Barbearia do Zé. Vocês marcam horário só pelo WhatsApp?';
+
+    private string $dir;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->dir = sys_get_temp_dir() . '/simulator-test-' . uniqid();
+        config(['simulator.path' => $this->dir, 'simulator.enabled' => true, 'services.anthropic.key' => 'test']);
+        $this->fakeWuzapi();
+        $this->fakeClaude();
+        // Livewire::test skips the web middleware that sets the locale.
+        $this->app->setLocale('pt_BR');
+    }
+
+    protected function tearDown(): void
+    {
+        File::deleteDirectory($this->dir);
+        parent::tearDown();
+    }
+
+    public function test_a_whole_conversation_changes_stages_without_sending_or_touching_real_data(): void
+    {
+        $empresa = $this->empresa(['bot_ativo' => false]);
+        $this->actingAs($empresa->user);
+        $before = ['leads' => Lead::count(), 'messages' => Message::count(), 'jobs' => DB::table('jobs')->count()];
+
+        $panel = Livewire::test(SimulatorPanel::class)->call('iniciar')->assertSet('erro', null);
+
+        $simulator = app(ProspectingSimulator::class);
+        $state = $simulator->snapshot($empresa->id);
+        $this->assertSame('novo', $state['lead']['status']);
+        $draft = $state['drafts'][0];
+        $this->assertSame('draft', $draft['status'], (string) $draft['erro']);
+        $this->assertCount(3, $draft['variantes']);
+
+        $panel->call('enviar', $draft['id'])->assertSet('erro', null);
+        $state = $simulator->snapshot($empresa->id);
+        $this->assertSame('abordado', $state['lead']['status']);
+        $this->assertSame('active', $state['cadence']['status']);
+
+        $panel->call('semResposta')->assertSet('erro', null);
+        $followUp = $simulator->snapshot($empresa->id)['drafts'][0];
+        $this->assertSame(1, $followUp['etapa']);
+
+        $panel->set('resposta', 'Oi! Sim, marcamos pelo WhatsApp.')->call('responder')->assertSet('erro', null);
+        $state = $simulator->snapshot($empresa->id);
+        $this->assertSame('respondeu', $state['lead']['status']);
+        $this->assertSame('replied', $state['cadence']['status']);
+        $this->assertSame([], $state['drafts']);
+        $this->assertSame('Entendi! Como vocês organizam a agenda hoje?', collect($state['conversations'][0]['messages'])->last()['texto']);
+        $this->assertContains(['tipo' => 'stage', 'dados' => ['etapa' => 'diagnostico']], $panel->get('eventos'));
+
+        $panel->call('responder', 'Parem de me mandar mensagem.')->assertSet('erro', null);
+        $state = $simulator->snapshot($empresa->id);
+        $this->assertTrue($state['lead']['opted_out']);
+        $this->assertTrue($state['conversations'][0]['blocked']);
+
+        Http::assertNothingSent();
+        $this->assertSame($before, ['leads' => Lead::count(), 'messages' => Message::count(), 'jobs' => DB::table('jobs')->count()]);
+        $this->assertSame(0, Conversation::count());
+        $this->assertSame('sqlite', config('database.default'));
+    }
+
+    public function test_a_referred_number_becomes_the_contact_and_gets_its_own_draft(): void
+    {
+        $empresa = $this->empresa();
+        $this->actingAs($empresa->user);
+
+        $panel = Livewire::test(SimulatorPanel::class)->set('lead.estrategia', 'pedir_indicacao')->call('iniciar');
+        $simulator = app(ProspectingSimulator::class);
+        $panel->call('enviar', $simulator->snapshot($empresa->id)['drafts'][0]['id'])
+            ->call('responder', 'Fala com o Carlos: 47 98888-7777')
+            ->assertSet('erro', null);
+
+        $state = $simulator->snapshot($empresa->id);
+        $this->assertSame('(47) 98888-7777', collect($state['contacts'])->firstWhere('primary', true)['numero']);
+        $this->assertCount(1, $state['drafts']);
+        Http::assertNothingSent();
+    }
+
+    public function test_the_screen_is_off_when_the_simulator_is_disabled(): void
+    {
+        config(['simulator.enabled' => false]);
+        $empresa = $this->empresa();
+
+        $this->actingAs($empresa->user)->get(route('simulador.index'))->assertNotFound();
+    }
+
+    private function fakeClaude(): void
+    {
+        $handler = function (RequestInterface $request) {
+            $body = json_decode((string) $request->getBody(), true);
+            $schema = array_keys($body['output_config']['format']['schema']['properties'] ?? []);
+
+            $text = match (true) {
+                in_array('variantes', $schema, true) => json_encode([
+                    'dor_hipotese' => 'perde horário no WhatsApp',
+                    'variantes'    => array_map(fn (string $angulo) => ['angulo' => $angulo, 'mensagem' => self::OPENING, 'gancho_usado' => null], \App\Services\AIService::ANGULOS),
+                ]),
+                in_array('etapa', $schema, true) => json_encode([
+                    'mensagem' => 'Entendi! Como vocês organizam a agenda hoje?', 'etapa' => 'diagnostico',
+                    'reuniao_quando' => null, 'reuniao_inicio' => null, 'reuniao_cancelada' => false,
+                ]),
+                $schema === ['mensagem'] => json_encode(['mensagem' => 'Oi! Posso te mandar um exemplo?']),
+                default        => json_encode(['opt_out' => false, 'categoria' => 'outro']),
+            };
+
+            return new FulfilledPromise(new Response(200, ['content-type' => 'application/json'], json_encode([
+                'id' => 'msg_test', 'type' => 'message', 'role' => 'assistant', 'model' => $body['model'],
+                'content' => [['type' => 'text', 'text' => $text]],
+                'stop_reason' => 'end_turn', 'stop_sequence' => null,
+                'usage' => ['input_tokens' => 100, 'output_tokens' => 50],
+            ])));
+        };
+
+        $this->app->instance(AnthropicClient::class, new AnthropicClient(
+            apiKey: 'test-key',
+            requestOptions: ['transporter' => new GuzzleClient(['handler' => HandlerStack::create($handler)]), 'maxRetries' => 0],
+        ));
+    }
+}

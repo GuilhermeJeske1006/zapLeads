@@ -44,6 +44,14 @@ return [
             'transaction_mode' => 'DEFERRED',
         ],
 
+        // Throwaway database of the prospecting simulator; the file is set per empresa at runtime.
+        'simulador' => [
+            'driver' => 'sqlite',
+            'database' => storage_path('app/simulador/sandbox.sqlite'),
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ],
+
         'mysql' => [
             'driver' => 'mysql',
             'url' => env('DB_URL'),

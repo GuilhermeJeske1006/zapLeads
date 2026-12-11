@@ -1,0 +1,217 @@
+<?php
+
+namespace App\Services\Simulator;
+
+use App\Models\Conversation;
+use App\Models\Empresa;
+use App\Models\Lead;
+use App\Models\OutreachDraft;
+use App\Models\SequenceEnrollment;
+use App\Models\WhatsAppChannel;
+use App\Services\InboundMessageService;
+use App\Services\Prospecting\FollowUpCadence;
+use App\Services\Prospecting\OutreachException;
+use App\Services\Prospecting\OutreachService;
+use App\Support\Phone;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * One prospect, from the first message to the meeting, through the same services production uses:
+ * review queue, send, inbound webhook path, bot, referrals, opt-out and cold cadence. The user
+ * plays the prospect. Everything happens inside SimulatorSandbox.
+ */
+class ProspectingSimulator
+{
+    /** The fictitious lead's number and ours: not assigned to anyone. */
+    public const LEAD_PHONE = '+5547900000001';
+
+    private const CHANNEL_PHONE = '+5547900000000';
+
+    /** Empresa fields the screen may override: what changes how the agent sells and talks. */
+    public const PROFILE_FIELDS = ['oferta_principal', 'problema_que_resolve', 'diferencial', 'oferta_de_entrada', 'ai_persona'];
+
+    public function __construct(
+        private readonly SimulatorSandbox $sandbox,
+    ) {}
+
+    /**
+     * Starts over: copies the empresa's sales profile, creates the lead and writes the first message.
+     *
+     * @param array<string, string> $profile  PROFILE_FIELDS
+     * @param array{nome: string, cidade?: string, segmento?: string, resumo?: string, decisor?: string, gancho?: string, dor?: string, estrategia: string} $lead
+     */
+    public function start(Empresa $empresa, array $profile, array $lead, bool $agenda): void
+    {
+        $attributes = $empresa->getAttributes();
+        unset($attributes['id'], $attributes['user_id'], $attributes['slug'], $attributes['agenda_token']);
+        $attributes = array_merge($attributes, array_intersect_key($profile, array_flip(self::PROFILE_FIELDS)), [
+            'bot_ativo'                   => true,
+            'bot_horario_inicio'          => null,
+            'bot_horario_fim'             => null,
+            'piloto_ativo'                => false,
+            'prospeccao_envio_automatico' => false,
+            'agenda_ativa'                => $agenda,
+        ]);
+
+        $this->sandbox->create($empresa->id);
+        $this->sandbox->run($empresa->id, function () use ($attributes, $lead) {
+            $userId = DB::table('users')->insertGetId([
+                'name' => 'Simulador', 'email' => 'simulador@sandbox.invalid', 'password' => Str::random(40),
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('empresas')->insert([...$attributes, 'user_id' => $userId]);
+
+            $empresa = Empresa::query()->firstOrFail();
+            WhatsAppChannel::create([
+                'empresa_id' => $empresa->id, 'nome' => 'Simulador', 'numero' => self::CHANNEL_PHONE,
+                'provider' => WhatsAppChannel::PROVIDER_WUZAPI, 'provider_account_id' => 'simulador',
+                'provider_token' => 'simulador', 'webhook_hmac_key' => 'simulador', 'status' => 'connected',
+                'is_default' => true, 'ativo' => true, 'limite_diario_prospeccao' => 1000,
+            ]);
+
+            // Asking for a referral only makes sense from a public company number: a number given
+            // in the conversation then outranks it, as in production. A typed number would not be.
+            $public = $lead['estrategia'] === 'pedir_indicacao';
+
+            $record = Lead::create([
+                'empresa_id'   => $empresa->id,
+                'nome'         => $lead['nome'],
+                'telefone'     => self::LEAD_PHONE,
+                'cidade'       => ($lead['cidade'] ?? '') ?: null,
+                'source'       => $public ? 'internet' : 'manual',
+                'external_source' => $public ? 'overture' : null,
+                'status'       => 'novo',
+                'estrategia'   => $lead['estrategia'],
+                'decisor_nome' => ($lead['decisor'] ?? '') ?: null,
+                'ai_insights'  => array_filter(['match_score' => 85, 'gancho' => $lead['gancho'] ?? null, 'dor_provavel' => $lead['dor'] ?? null]),
+                'dossie'       => array_filter(['segmento' => $lead['segmento'] ?? null, 'resumo' => $lead['resumo'] ?? null]),
+            ]);
+
+            app(OutreachService::class)->request($record);
+        });
+    }
+
+    /** @throws OutreachException */
+    public function approve(int $empresaId, int $draftId, string $texto, ?string $angulo): void
+    {
+        $this->sandbox->run($empresaId, function () use ($draftId, $texto, $angulo) {
+            $draft = OutreachDraft::findOrFail($draftId);
+            if ($angulo !== null) {
+                $draft->variante_escolhida = $angulo;
+                $draft->save();
+            }
+            // Inline queue: approving sends at once, ignoring the business-hours slot.
+            app(OutreachService::class)->approve($draft, $texto);
+        });
+    }
+
+    public function skip(int $empresaId, int $draftId): void
+    {
+        $this->sandbox->run($empresaId, fn () => app(OutreachService::class)->skip(OutreachDraft::findOrFail($draftId)));
+    }
+
+    public function retry(int $empresaId, int $draftId): void
+    {
+        $this->sandbox->run($empresaId, fn () => app(OutreachService::class)->retry(OutreachDraft::findOrFail($draftId)));
+    }
+
+    /** The prospect writes from $phone, as the webhook would deliver it. */
+    public function reply(int $empresaId, string $phone, string $text, ?string $profileName): void
+    {
+        $this->sandbox->run($empresaId, function () use ($phone, $text, $profileName) {
+            app(InboundMessageService::class)->store(
+                WhatsAppChannel::query()->firstOrFail(),
+                $phone,
+                $text,
+                'sim-' . Str::uuid(),
+                $profileName ?: null,
+            );
+        });
+    }
+
+    /** Nobody answered: jumps to the next cold follow-up. False when the cadence is over. */
+    public function advanceFollowUp(int $empresaId): bool
+    {
+        return $this->sandbox->run($empresaId, function () {
+            $enrollment = SequenceEnrollment::where('status', 'active')->latest('id')->first();
+            if (!$enrollment) {
+                return false;
+            }
+            $enrollment->update(['next_send_at' => now()->subSecond()]);
+
+            return app(FollowUpCadence::class)->due($enrollment, $enrollment->current_step) !== null;
+        });
+    }
+
+    /** Everything the screen shows, as plain arrays; null when there is no simulation. */
+    public function snapshot(int $empresaId): ?array
+    {
+        if (!$this->sandbox->exists($empresaId)) {
+            return null;
+        }
+
+        return $this->sandbox->run($empresaId, function () {
+            $lead = Lead::with('contacts', 'meetings')->first();
+            if (!$lead) {
+                return null;
+            }
+            $empresa = Empresa::query()->firstOrFail();
+            $timezone = $empresa->timezone ?: config('app.timezone');
+            $region = $empresa->country ?? 'BR';
+            $enrollment = SequenceEnrollment::latest('id')->first();
+
+            return [
+                'lead' => [
+                    'nome'            => $lead->nome,
+                    'telefone'        => $lead->telefone_e164,
+                    'status'          => $lead->status ?? 'novo',
+                    'estrategia'      => $lead->estrategia,
+                    'dono_confirmado' => $lead->dono_confirmado_em !== null,
+                    'opted_out'       => $lead->isOptedOut(),
+                    'reuniao_quando'  => $lead->reuniao_quando,
+                ],
+                'contacts' => $lead->contacts->map(fn ($c) => [
+                    'numero'    => Phone::display($c->valor_e164, $region),
+                    'primary'   => (bool) $c->is_primary,
+                    'confianca' => (int) $c->confianca,
+                    'origens'   => implode(', ', $c->origens ?? [$c->origem]),
+                ])->all(),
+                'meetings' => $lead->meetings->map(fn ($m) => [
+                    'quando'    => $m->starts_at->setTimezone($timezone)->format('d/m H:i'),
+                    'cancelada' => $m->status === 'cancelled',
+                ])->all(),
+                'drafts' => OutreachDraft::whereIn('status', ['generating', 'draft', 'failed'])->orderBy('id')->get()->map(fn (OutreachDraft $d) => [
+                    'id'        => $d->id,
+                    'status'    => $d->status,
+                    'etapa'     => (int) $d->etapa,
+                    'erro'      => $d->erro,
+                    'indicacao' => (bool) $d->indicacao,
+                    'angulo'    => $d->variante_escolhida,
+                    'texto'     => $d->texto_final,
+                    'variantes' => $d->variantes ?? [],
+                    'dor'       => $d->dor_hipotese,
+                ])->all(),
+                'conversations' => Conversation::with(['messages' => fn ($q) => $q->orderBy('id')])->orderBy('id')->get()->map(fn (Conversation $c) => [
+                    'telefone' => $c->telefone_e164,
+                    'label'    => Phone::display($c->telefone_e164 ?? $c->telefone, $region),
+                    'blocked'  => $c->status === 'blocked',
+                    'messages' => $c->messages->map(fn ($m) => [
+                        'id'     => $m->id,
+                        'lead'   => $m->sender === 'lead',
+                        'texto'  => $m->message,
+                        'status' => $m->status,
+                        'hora'   => $m->created_at->setTimezone($timezone)->format('H:i'),
+                    ])->all(),
+                ])->all(),
+                'cadence' => $enrollment ? ['status' => $enrollment->status, 'step' => (int) $enrollment->current_step] : null,
+                'cost'    => (float) DB::table('api_usages')->sum('custo_usd'),
+            ];
+        });
+    }
+
+    public function reset(int $empresaId): void
+    {
+        $this->sandbox->delete($empresaId);
+    }
+}

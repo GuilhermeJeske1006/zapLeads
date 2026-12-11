@@ -18,6 +18,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(AnthropicClient::class, fn () => new AnthropicClient(apiKey: config('services.anthropic.key')));
 
         $this->app->bind(WhatsAppProvider::class, WuzapiProvider::class);
+        $this->app->scoped(\App\Services\Simulator\SimulatorLog::class);
 
         // Its context (empresa, search, lead) must not leak from one queued job to the next.
         $this->app->scoped(UsageMeter::class);
