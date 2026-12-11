@@ -130,9 +130,10 @@ class FollowUpCadence
             ->whereHas('sequence', fn ($q) => $q->where('trigger', self::TRIGGER))
             ->update(['status' => $status]);
 
+        // Failed ones too: "try again" would send a cold follow-up to someone who answered.
         OutreachDraft::where('lead_id', $lead->id)
             ->where('etapa', '>', 0)
-            ->whereIn('status', OutreachDraft::PENDING)
+            ->whereIn('status', [...OutreachDraft::PENDING, 'failed'])
             ->update(['status' => 'skipped']);
     }
 

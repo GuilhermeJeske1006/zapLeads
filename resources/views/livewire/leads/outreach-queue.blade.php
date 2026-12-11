@@ -150,6 +150,8 @@
 
                             @if ($plan['mode'] === 'session')
                                 <span class="text-emerald-400">{{ __('messages.delivery_session_open') }}</span>
+                            @elseif ($plan['mode'] === 'free')
+                                <span class="text-emerald-400">{{ __('messages.delivery_free') }}</span>
                             @elseif ($plan['mode'] === 'template')
                                 <span class="text-gray-400">{{ __('messages.delivery_template', ['nome' => $plan['template']]) }}</span>
                             @else

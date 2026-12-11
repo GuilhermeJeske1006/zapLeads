@@ -102,6 +102,17 @@ class FollowUpCadenceTest extends TestCase
         $this->assertNull(app(FollowUpCadence::class)->due($enrollment->fresh(), 1));
     }
 
+    public function test_a_reply_also_drops_a_follow_up_that_failed(): void
+    {
+        $this->sendFirst();
+        $draft = $this->followUp(SequenceEnrollment::sole(), 1);
+        $draft->update(['status' => 'failed', 'erro' => 'generation_failed']);
+
+        app(OutreachService::class)->markReplied($this->empresa->id, $this->lead->telefone_e164);
+
+        $this->assertSame('skipped', $draft->fresh()->status);
+    }
+
     public function test_he_replied_in_the_review_queue_stops_the_follow_ups(): void
     {
         $this->sendFirst();

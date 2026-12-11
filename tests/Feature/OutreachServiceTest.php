@@ -112,12 +112,38 @@ class OutreachServiceTest extends TestCase
         $this->assertSame('generation_failed', $draft->fresh()->erro);
     }
 
+    public function test_one_number_gets_one_first_message_even_with_two_leads(): void
+    {
+        $this->outreach()->request($this->lead('+55 47 99280-1006'));
+
+        $this->assertRefused('duplicate_phone', fn () => $this->outreach()->request($this->lead('47 99280 1006')));
+        $this->assertDatabaseCount('outreach_drafts', 1);
+    }
+
+    public function test_a_send_that_gives_up_returns_the_draft_to_the_queue(): void
+    {
+        $this->channel($this->empresa);
+        $lead = $this->lead('+55 47 99280-1006');
+        $draft = $this->draft($lead);
+
+        $this->outreach()->send($this->outreach()->approve($draft));
+        (new SendWhatsAppMessageJob(Message::latest('id')->firstOrFail(), $draft->id))->failed(null);
+
+        $this->assertSame(['failed', 'send_failed', null], [$draft->fresh()->status, $draft->fresh()->erro, $draft->fresh()->sent_at]);
+        $this->assertSame('novo', $lead->fresh()->status);
+        $this->assertDatabaseCount('outreach_attempts', 0);
+        $this->assertDatabaseMissing('sequence_enrollments', ['lead_id' => $lead->id, 'status' => 'active']);
+
+        $this->outreach()->retry($draft->fresh());
+        $this->assertSame('draft', $draft->fresh()->status);
+    }
+
     public function test_a_linked_number_sends_free_text_without_a_24h_session(): void
     {
         $channel = $this->channel($this->empresa, accountId: 'acc_vendas');
         $draft = $this->draft($this->lead('+55 47 99280-1006'), "Vocês ainda marcam\nhorário pelo WhatsApp?");
 
-        $this->assertSame(['mode' => 'session'], $this->outreach()->deliveryPlan($draft));
+        $this->assertSame(['mode' => 'free'], $this->outreach()->deliveryPlan($draft));
 
         $this->outreach()->approve($draft);
         $this->assertSame('approved', $draft->fresh()->status);

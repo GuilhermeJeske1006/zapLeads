@@ -38,6 +38,22 @@ class OptOutTest extends TestCase
         return [['Sair'], ['PARE!'], ['Não quero'], ['pode parar'], ['STOP']];
     }
 
+    #[DataProvider('requestsToStop')]
+    public function test_plural_and_spanish_requests_are_seen(string $text): void
+    {
+        $this->classifierAnswers('opt_out', times: 1);
+
+        $this->assertTrue($this->detector()->isOptOut($text));
+    }
+
+    public static function requestsToStop(): array
+    {
+        return [
+            ['Parem de me mandar mensagem'], ['Para de mandar mensagem pra cá'], ['Me tira da lista, por favor'],
+            ['Dejen de enviarme mensajes'], ['No me escriban más, gracias'],
+        ];
+    }
+
     #[DataProvider('wordsContainingTerms')]
     public function test_terms_only_match_whole_words(string $text): void
     {

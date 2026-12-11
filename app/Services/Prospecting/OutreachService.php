@@ -103,6 +103,19 @@ class OutreachService
             return $pending;
         }
 
+        // Two places can end up with one number (enrichment finds the same wa.me on a site):
+        // one cold message per person, not one per lead.
+        $sameNumber = $empresa->outreachDrafts()
+            ->where('lead_id', '!=', $lead->id)
+            ->where('etapa', 0)
+            ->whereIn('status', [...OutreachDraft::PENDING, 'sent'])
+            ->whereHas('lead', fn ($q) => $q->where('telefone_e164', $lead->telefone_e164))
+            ->exists();
+
+        if ($sameNumber) {
+            throw new OutreachException('duplicate_phone');
+        }
+
         $draft = OutreachDraft::create([
             'empresa_id'          => $empresa->id,
             'lead_id'             => $lead->id,
@@ -241,12 +254,13 @@ class OutreachService
             'content_variables' => $template['variables'] ?? null,
         ]);
 
-        SendWhatsAppMessageJob::dispatch($message);
-
         $this->approachReferred($draft);
         $draft->update(['status' => 'sent', 'sent_at' => now(), 'whatsapp_channel_id' => $channel->id]);
         $this->recordAttempt($draft, 'api', $text, $channel, $template['template'] ?? null);
         $this->cadence->onSent($draft);
+
+        // Last: on a sync queue a send that gives up must find the draft already recorded as sent.
+        SendWhatsAppMessageJob::dispatch($message, $draft->id);
 
         return $message;
     }
@@ -294,6 +308,25 @@ class OutreachService
             $draft->update(['status' => 'skipped']);
             $this->cadence->onSkipped($draft);
         }
+    }
+
+    /**
+     * The send gave up after the draft was already recorded: nothing reached the lead. The draft goes
+     * back to the queue as failed, the attempt leaves the metrics and a first message's cadence ends
+     * (sending it again starts it over).
+     */
+    public function markUndelivered(int $draftId): void
+    {
+        $draft = OutreachDraft::find($draftId);
+        if ($draft?->status !== 'sent') {
+            return;
+        }
+
+        OutreachAttempt::where('outreach_draft_id', $draft->id)->delete();
+        if (!$draft->isFollowUp()) {
+            $this->cadence->stop($draft->lead, 'stopped');
+        }
+        $draft->update(['status' => 'failed', 'erro' => 'send_failed', 'sent_at' => null]);
     }
 
     /** A failed draft goes back: rewritten when generation failed, otherwise to review with its text. */
@@ -386,7 +419,8 @@ class OutreachService
 
     /**
      * How "send through the API" would go out right now, for the review card:
-     * mode session (free text), template (with the text the lead will read) or blocked (with why).
+     * mode free (no session window on this channel), session (free text inside the 24h window),
+     * template (with the text the lead will read) or blocked (with why).
      *
      * @return array{mode: string, reason?: string, template?: string, preview?: string}
      */
@@ -394,13 +428,14 @@ class OutreachService
     {
         try {
             $this->assertReachableByApi($draft->lead);
-            $template = $this->templateFor($draft, $this->channelFor($draft));
+            $channel = $this->channelFor($draft);
+            $template = $this->templateFor($draft, $channel);
         } catch (OutreachException $e) {
             return ['mode' => 'blocked', 'reason' => $e->messageKey()];
         }
 
         return $template === null
-            ? ['mode' => 'session']
+            ? ['mode' => $channel->hasSessionWindow() ? 'session' : 'free']
             : ['mode' => 'template', 'template' => $template['template']->nome, 'preview' => $template['template']->render($template['variables'])];
     }
 

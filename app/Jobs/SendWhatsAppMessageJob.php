@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Lead;
 use App\Models\Message;
+use App\Services\Prospecting\OutreachService;
 use App\Services\WhatsAppService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -20,9 +21,15 @@ class SendWhatsAppMessageJob implements ShouldQueue
     public int $tries = 5;
     public int $backoff = 60;
 
+    /** Set when the message is a prospect draft, so a send that gives up reaches the review queue. */
+    public ?int $outreachDraftId = null;
+
     public function __construct(
         private Message $message,
-    ) {}
+        ?int $outreachDraftId = null,
+    ) {
+        $this->outreachDraftId = $outreachDraftId;
+    }
 
     public function handle(WhatsAppService $whatsApp): void
     {
@@ -66,5 +73,9 @@ class SendWhatsAppMessageJob implements ShouldQueue
     public function failed(?\Throwable $exception): void
     {
         $this->message->refresh()->advanceStatus('failed');
+
+        if ($this->outreachDraftId !== null) {
+            app(OutreachService::class)->markUndelivered($this->outreachDraftId);
+        }
     }
 }

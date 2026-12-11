@@ -20,6 +20,8 @@ class OutreachException extends RuntimeException
         'no_whatsapp'         => 'messages.lead_no_whatsapp',
         'channel_paused'      => 'messages.outreach_channel_paused',
         'lead_moved'          => 'messages.outreach_lead_moved',
+        'send_failed'         => 'messages.outreach_send_failed',
+        'duplicate_phone'     => 'messages.outreach_duplicate_phone',
     ];
 
     public function __construct(public readonly string $reason)

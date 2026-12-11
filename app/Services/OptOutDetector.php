@@ -14,9 +14,13 @@ use Illuminate\Support\Str;
 class OptOutDetector
 {
     private const TERMS = [
-        'sair', 'parar', 'pare', 'stop', 'cancelar', 'remover', 'remova', 'remove',
-        'descadastrar', 'descadastre', 'nao quero', 'nao tenho interesse', 'nao me mande',
-        'nao mande mais', 'nao envie mais',
+        'sair', 'parar', 'pare', 'parem', 'stop', 'cancelar', 'remover', 'remova', 'remove', 'removam',
+        'descadastrar', 'descadastre', 'descadastra', 'nao quero', 'nao tenho interesse', 'nao me mande',
+        'nao me mandem', 'nao mande mais', 'nao mandem mais', 'nao envie mais', 'nao enviem mais',
+        'para de mandar', 'para de enviar', 'para de me', 'tira da lista', 'me tira dessa lista', 'me tire da lista',
+        // Spanish ("es" is a supported locale)
+        'no me interesa', 'no quiero', 'deja de', 'dejen de', 'dar de baja', 'darme de baja', 'baja',
+        'no me escriban', 'no me escribas', 'no me envien', 'no envien mas',
     ];
 
     /** Up to this many words, a message with a term is the command itself. */
