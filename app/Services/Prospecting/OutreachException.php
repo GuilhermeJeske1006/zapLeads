@@ -19,6 +19,7 @@ class OutreachException extends RuntimeException
         'not_pending'         => 'messages.outreach_not_pending',
         'no_whatsapp'         => 'messages.lead_no_whatsapp',
         'channel_paused'      => 'messages.outreach_channel_paused',
+        'channel_disconnected' => 'messages.outreach_channel_disconnected',
         'lead_moved'          => 'messages.outreach_lead_moved',
         'send_failed'         => 'messages.outreach_send_failed',
         'duplicate_phone'     => 'messages.outreach_duplicate_phone',

@@ -616,6 +616,7 @@ return [
     // Metrics, A/B, costs and channel health (Fase 6)
     'apply' => 'Aplicar',
     'outreach_channel_paused' => 'A prospecção está pausada neste número para proteger a qualidade dele. Veja o motivo em Minha Empresa → Conectar WhatsApp, ou use "Abrir no meu WhatsApp".',
+    'outreach_channel_disconnected' => 'WhatsApp desconectado: reconecte em Minha Empresa ou envie pelo seu próprio WhatsApp.',
     'funnel_title' => 'Funil de prospecção',
     'funnel_subtitle' => 'Leads encontrados pelas suas buscas e até onde cada um chegou.',
     'funnel_period' => 'Período',

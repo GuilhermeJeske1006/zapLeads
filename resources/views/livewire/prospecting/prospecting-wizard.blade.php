@@ -149,6 +149,7 @@
                     <div x-show="$wire.onde === 'outro'" x-cloak class="pl-7 space-y-2">
                         <label for="local-busca" class="sr-only">{{ __('messages.where_other_place') }}</label>
                         <input id="local-busca" type="text" wire:model.blur="localBusca" maxlength="150"
+                               @keydown.enter.prevent="$wire.localBusca = $el.value; $wire.localizarNoMapa()"
                                placeholder="{{ __('messages.where_other_place_placeholder') }}"
                                class="w-full px-3.5 py-2.5 bg-gray-800 border rounded-xl text-sm text-gray-100 placeholder-gray-500
                                       focus:outline-none focus:border-emerald-500 {{ $errors->has('localBusca') ? 'border-red-500' : 'border-gray-700' }}">
@@ -159,7 +160,8 @@
                                 'radiusKm' => $raioBuscaKm,
                                 'center' => $customLat !== null ? ['lat' => $customLat, 'lng' => $customLng] : $mapConfig['company'],
                                 'picked' => $customLat !== null ? ['lat' => $customLat, 'lng' => $customLng] : null,
-                             ]))" class="relative z-0" style="isolation: isolate">
+                             ]))" x-on:prospecting-map:picked.window="show($event.detail)"
+                             class="relative z-0" style="isolation: isolate">
                             <div x-ref="canvas" class="h-56 rounded-xl overflow-hidden bg-gray-800" role="application" aria-label="{{ __('messages.where_map_label') }}"></div>
                         </div>
                     </div>

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Endereco;
 use App\Support\Phone;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -100,6 +101,12 @@ class Lead extends Model
     public function isOptedOut(): bool
     {
         return $this->opted_out_at !== null;
+    }
+
+    /** The lead's own city, from its address. `cidade` is the city of the search that found it. */
+    public function municipio(): ?string
+    {
+        return Endereco::forLead($this->endereco, $this->cidade)->municipio ?: ($this->cidade ?: null);
     }
 
     public function empresa(): BelongsTo

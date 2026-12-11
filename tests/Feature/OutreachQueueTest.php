@@ -89,6 +89,32 @@ class OutreachQueueTest extends TestCase
         $this->assertSame('draft', $draft->fresh()->status);
     }
 
+    public function test_an_unlinked_number_does_not_take_api_sends(): void
+    {
+        $this->channel()->update(['status' => 'disconnected']);
+        $draft = $this->draft($this->lead('Studio Bella', '(47) 99280-1006'));
+
+        Livewire::test(OutreachQueue::class, ['empresa' => $this->empresa])
+            ->assertSee(__('messages.outreach_channel_disconnected'))
+            ->assertDontSee(__('messages.delivery_free'))
+            ->call('enviarPelaApi', $draft->id, 'Oi!')
+            ->assertDispatched('toast', type: 'error', message: __('messages.outreach_channel_disconnected'));
+
+        $this->assertSame('draft', $draft->fresh()->status);
+        Queue::assertNotPushed(SendOutreachDraftJob::class);
+    }
+
+    public function test_the_card_shows_the_lead_city_not_the_search_city(): void
+    {
+        $lead = $this->lead('Studio Bella', '(47) 99280-1006');
+        $lead->update(['cidade' => 'Guabiruba', 'endereco' => 'Av. São Paulo, 123, Maringá - PR, 87030-025']);
+        $this->draft($lead);
+
+        Livewire::test(OutreachQueue::class, ['empresa' => $this->empresa])
+            ->assertSee('Maringá')
+            ->assertDontSee('Guabiruba');
+    }
+
     public function test_batch_approval_schedules_what_can_go_through_the_api(): void
     {
         $this->channel();

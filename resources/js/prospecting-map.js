@@ -97,6 +97,14 @@ export function prospectingMap(config) {
             }
         },
 
+        // Livewire: prospecting-map:picked (a typed place was located)
+        show({ lat, lng }) {
+            if (!this.map || config.mode !== 'picker') return;
+
+            this.pick(lat, lng, false);
+            this.map.setView([lat, lng], 13);
+        },
+
         pick(lat, lng, notify) {
             if (this.picked) {
                 this.picked.setLatLng([lat, lng]);

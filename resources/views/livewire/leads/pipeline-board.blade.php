@@ -46,8 +46,8 @@
                                 </button>
                                 <x-lead-score :score="$lead->lead_score" class="shrink-0" />
                             </div>
-                            @if ($lead->cidade)
-                                <p class="text-xs text-gray-400 mt-0.5 truncate">{{ $lead->cidade }}</p>
+                            @if ($lead->municipio())
+                                <p class="text-xs text-gray-400 mt-0.5 truncate">{{ $lead->municipio() }}</p>
                             @endif
                             <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" :confirmed="$lead->dono_confirmado_em !== null" />
                             @if ($lead->reuniao_quando)

@@ -75,7 +75,7 @@ class SimulatorPanel extends Component
 
         $this->lead = [
             'nome'       => $lead->nome,
-            'cidade'     => (string) $lead->cidade,
+            'cidade'     => (string) $lead->municipio(),
             'segmento'   => (string) ($lead->dossie['segmento'] ?? ''),
             'resumo'     => (string) ($lead->dossie['resumo'] ?? ''),
             'decisor'    => (string) $lead->decisor_nome,

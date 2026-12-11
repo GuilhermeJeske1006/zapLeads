@@ -155,7 +155,7 @@
                         <x-lead-score :score="$lead->lead_score" class="shrink-0" />
                     </div>
                     <p class="text-xs text-gray-400">
-                        {{ collect([$lead->cidade, $lead->distancia_km ? number_format($lead->distancia_km, 1, ',', '') . ' km' : null])->filter()->join(' · ') }}
+                        {{ collect([$lead->municipio(), $lead->distancia_km ? number_format($lead->distancia_km, 1, ',', '') . ' km' : null])->filter()->join(' · ') }}
                     </p>
                     <x-lead-company :lead="$lead" />
                     <div class="flex flex-wrap items-center gap-2">
@@ -238,7 +238,7 @@
                         </td>
 
                         <td class="px-3 py-3">
-                            <p class="text-gray-300 text-xs truncate">{{ $lead->cidade ?? '—' }}</p>
+                            <p class="text-gray-300 text-xs truncate">{{ $lead->municipio() ?? '—' }}</p>
                             @if ($lead->distancia_km)
                                 <p class="text-xs {{ $lead->is_nearby ? 'text-green-300' : 'text-gray-400' }}">{{ number_format($lead->distancia_km, 1, ',', '') }} km</p>
                             @endif

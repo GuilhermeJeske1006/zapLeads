@@ -110,7 +110,9 @@ class ProspectingWizardTest extends TestCase
     public function test_place_typed_by_hand_is_geocoded_near_the_empresa_city(): void
     {
         $geo = Mockery::mock(GeocodingService::class);
-        $geo->shouldReceive('geocode')->once()->with('Rua das Palmeiras Blumenau')->andReturn([
+        // No city by that name, so the street closest to the empresa.
+        $geo->shouldReceive('geocode')->once()->with('Rua das Palmeiras', null, true)->andReturnNull();
+        $geo->shouldReceive('geocode')->once()->with('Rua das Palmeiras', ['lat' => -26.9194, 'lng' => -49.0661])->andReturn([
             'lat' => -26.93, 'lng' => -49.05, 'display_name' => 'Rua das Palmeiras, Blumenau - SC, Brasil',
         ]);
         $this->app->instance(GeocodingService::class, $geo);
@@ -125,6 +127,46 @@ class ProspectingWizardTest extends TestCase
         Queue::assertPushed(FindInternetLeadsJob::class, fn (FindInternetLeadsJob $job) => $job->customLat === -26.93
             && $job->customLng === -49.05
             && $job->customLocationLabel === 'Rua das Palmeiras, Blumenau - SC, Brasil');
+    }
+
+    public function test_without_company_coordinates_the_city_name_narrows_the_typed_place(): void
+    {
+        $this->empresa->update(['latitude' => null, 'longitude' => null]);
+        $geo = Mockery::mock(GeocodingService::class);
+        $geo->shouldReceive('geocode')->once()->with('Garcia', null, true)->andReturn([
+            'lat' => -3.0, 'lng' => -40.0, 'display_name' => 'Garças, Ceará, Brasil', 'name' => 'Garças',
+        ]);
+        $geo->shouldReceive('geocode')->once()->with('Garcia Blumenau')->andReturn([
+            'lat' => -26.95, 'lng' => -49.07, 'display_name' => 'Garcia, Blumenau - SC, Brasil',
+        ]);
+        $this->app->instance(GeocodingService::class, $geo);
+
+        Livewire::test(ProspectingWizard::class, ['empresa' => $this->empresa])
+            ->set('onde', 'outro')
+            ->set('localBusca', 'Garcia')
+            ->call('localizarNoMapa')
+            ->assertHasNoErrors()
+            ->assertDispatched('prospecting-map:picked', lat: -26.95, lng: -49.07);
+    }
+
+    public function test_enter_on_the_place_field_shows_it_on_the_map_without_searching(): void
+    {
+        $geo = Mockery::mock(GeocodingService::class);
+        $geo->shouldReceive('geocode')->once()->with('Maringá, PR', null, true)->andReturn([
+            'lat' => -23.42, 'lng' => -51.93, 'display_name' => 'Maringá, Paraná, Brasil', 'name' => 'Maringá',
+        ]);
+        $this->app->instance(GeocodingService::class, $geo);
+
+        Livewire::test(ProspectingWizard::class, ['empresa' => $this->empresa])
+            ->set('onde', 'outro')
+            ->set('localBusca', 'Maringá, PR')
+            ->call('localizarNoMapa')
+            ->assertHasNoErrors()
+            ->assertSet('localBusca', 'Maringá, Paraná, Brasil')
+            ->assertDispatched('prospecting-map:picked', lat: -23.42, lng: -51.93);
+
+        $this->assertDatabaseCount('prospecting_searches', 0);
+        Queue::assertNothingPushed();
     }
 
     public function test_point_picked_on_the_map_is_used_without_geocoding(): void

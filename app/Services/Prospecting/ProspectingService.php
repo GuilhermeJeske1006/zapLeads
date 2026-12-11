@@ -18,6 +18,7 @@ use App\Services\Prospecting\Providers\OvertureProvider;
 use App\Services\Prospecting\Providers\PlacesProviderException;
 use App\Services\Prospecting\Providers\PlacesProviderInterface;
 use App\Services\Scoring\LeadScoringService;
+use App\Support\Endereco;
 use App\Support\Phone;
 use Illuminate\Support\Facades\Log;
 
@@ -77,7 +78,7 @@ class ProspectingService
 
         if ($customLat !== null && $customLng !== null) {
             $coords = ['lat' => $customLat, 'lng' => $customLng];
-            $searchCity = $this->locationLabelToCity($customLocationLabel) ?: $empresa->cidade;
+            $searchCity = $this->locationLabelToCity($customLocationLabel);
         } else {
             $coords = $this->ensureStoreCoords($empresa);
             if (!$coords) {
@@ -292,7 +293,7 @@ class ProspectingService
             'external_id' => $externalId,
             'latitude' => $lat,
             'longitude' => $lng,
-            'cidade' => $searchCity ?: $empresa->cidade,
+            'cidade' => $searchCity,
             'endereco' => $place['address'] ?? null,
             'website' => $place['website'] ?? null,
             'distancia_km' => round($distKm, 2),
@@ -395,31 +396,25 @@ class ProspectingService
         return array_values(array_filter(array_map('trim', preg_split('/[,;\n]/', $tipoCliente) ?: [])));
     }
 
+    /** "Maringá, Paraná, Brasil", "Rua X, Cidade - UF, 52190, Brasil" or "Cidade/UF" → the city; null when the label names none. */
     private function locationLabelToCity(string $label): ?string
     {
-        $label = trim($label);
-        if ($label === '') {
-            return null;
-        }
+        $label = preg_replace('~\s*/\s*([A-Za-z]{2})\b~', ' - $1', $label);
 
-        $parts = array_values(array_filter(array_map('trim', explode(',', $label))));
-        if (empty($parts)) {
-            return null;
-        }
+        $parts = array_values(array_filter(
+            // Mapbox puts the postal code beside the state ("Paraná 87013") or on its own.
+            array_map(fn (string $part) => trim(preg_replace('/\b\d{5}(-?\d{3})?\b/', '', $part)), explode(',', $label)),
+            fn (string $part) => !in_array(mb_strtolower($part), ['', 'brasil', 'brazil'], true),
+        ));
 
-        // Mapbox often returns: "Rua X, Bairro, Cidade - UF, Brasil"
-        foreach (array_reverse($parts) as $part) {
-            if (preg_match('/^(.+?)\\s*-\\s*[A-Z]{2}\\b/u', $part, $m)) {
-                $candidate = trim($m[1]);
-                return $candidate !== '' ? mb_substr($candidate, 0, 100) : null;
+        for ($i = count($parts) - 1; $i >= 0; $i--) {
+            $city = Endereco::parse($parts[$i])->municipio;
+            if ($city === null && $i > 0 && Endereco::uf($parts[$i]) !== null) {
+                $city = $parts[$i - 1];
             }
-        }
-
-        // Fallback: if label looks like "Cidade/UF" or "Cidade - UF"
-        $labelNorm = preg_replace('/\\s+/', ' ', $label);
-        if (preg_match('/^(.+?)(?:\\s*\\/\\s*|\\s*-\\s*)([A-Z]{2})\\b/u', $labelNorm, $m)) {
-            $candidate = trim($m[1]);
-            return $candidate !== '' ? mb_substr($candidate, 0, 100) : null;
+            if ($city !== null) {
+                return mb_substr($city, 0, 100);
+            }
         }
 
         return null;

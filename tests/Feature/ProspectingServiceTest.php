@@ -16,6 +16,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ProspectingServiceTest extends TestCase
@@ -189,7 +190,29 @@ class ProspectingServiceTest extends TestCase
         $this->assertSame(['C1'], Lead::pluck('external_id')->all());
     }
 
-    private function runSearch(float $radiusKm = 5, int $maxResults = 60): ProspectingSearch
+    #[DataProvider('placeLabels')]
+    public function test_leads_of_another_place_take_its_city_never_the_empresa_city(string $label, ?string $city): void
+    {
+        $this->keywords(['padaria']);
+        $this->fakePlaces(['padaria' => [$this->places('P', 1)]]);
+
+        $this->runSearch(label: $label);
+
+        $this->assertSame($city, Lead::sole()->cidade);
+    }
+
+    public static function placeLabels(): array
+    {
+        return [
+            'city and state name' => ['Maringá, Paraná, Brasil', 'Maringá'],
+            'postal code with state' => ['Av. Brasil, Maringá - Paraná 87013, Brasil', 'Maringá'],
+            'postal code on its own' => ['Rua X, Centro, Recife - Pernambuco, 52190, Brasil', 'Recife'],
+            'slash' => ['Joinville/SC', 'Joinville'],
+            'coordinates' => ['-23.42000, -51.93000', null],
+        ];
+    }
+
+    private function runSearch(float $radiusKm = 5, int $maxResults = 60, string $label = 'Blumenau - SC, Brasil'): ProspectingSearch
     {
         $search = ProspectingSearch::create([
             'empresa_id'        => $this->empresa->id,
@@ -202,7 +225,7 @@ class ProspectingServiceTest extends TestCase
             'status'            => 'queued',
         ]);
 
-        return app(ProspectingService::class)->run($search, $maxResults, self::LAT, self::LNG, 'Blumenau - SC, Brasil');
+        return app(ProspectingService::class)->run($search, $maxResults, self::LAT, self::LNG, $label);
     }
 
     private function keywords(array $keywords): void

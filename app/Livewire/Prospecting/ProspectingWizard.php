@@ -9,6 +9,8 @@ use App\Models\ProspectingSearch;
 use App\Services\Geo\GeocodingService;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
+use App\Support\Endereco;
+use App\Support\NomeNormalizer;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
@@ -148,6 +150,21 @@ class ProspectingWizard extends Component
             $this->customLat = $this->customLng = null;
             $this->customLocationLabel = '';
         }
+    }
+
+    /** Enter on the place field: shows the point on the map, so it is checked before searching. */
+    public function localizarNoMapa(): void
+    {
+        $this->resetErrorBag('localBusca');
+        if (mb_strlen(trim($this->localBusca)) < 2) {
+            return;
+        }
+        if (!$this->resolveCustomLocation()) {
+            $this->addError('localBusca', __('messages.prospecting_place_not_found'));
+            return;
+        }
+
+        $this->dispatch('prospecting-map:picked', lat: $this->customLat, lng: $this->customLng);
     }
 
     public function buscar(): void
@@ -406,7 +423,7 @@ class ProspectingWizard extends Component
         return $this->empresa->latitude && $this->empresa->longitude;
     }
 
-    /** A place typed by hand is geocoded near the empresa's city; a point picked on the map is used as is. */
+    /** A place typed by hand: a city by that name, else the street or district near the empresa. A point picked on the map is used as is. */
     private function resolveCustomLocation(): bool
     {
         $typed = trim($this->localBusca);
@@ -414,13 +431,7 @@ class ProspectingWizard extends Component
             return true;
         }
 
-        $query = $typed;
-        $city = trim((string) $this->empresa->cidade);
-        if ($city !== '' && !str_contains(mb_strtolower($query), mb_strtolower($city))) {
-            $query .= ' ' . $city;
-        }
-
-        $hit = app(GeocodingService::class)->geocode($query);
+        $hit = $this->geocodeCity($typed) ?? $this->geocodeNearCompany($typed);
         if (!$hit) {
             return false;
         }
@@ -431,6 +442,37 @@ class ProspectingWizard extends Component
         $this->localBusca = $this->customLocationLabel;
 
         return true;
+    }
+
+    /** "Maringá" or "Maringá, PR": the city itself, never a street of that name next door. */
+    private function geocodeCity(string $typed): ?array
+    {
+        $parts = preg_split('~\s*(?:,|/|\s-\s)\s*~', $typed);
+        if (count($parts) > 2 || (count($parts) === 2 && Endereco::uf($parts[1]) === null)) {
+            return null;
+        }
+
+        $hit = app(GeocodingService::class)->geocode($typed, onlyCities: true);
+
+        return $hit && NomeNormalizer::lugar((string) ($hit['name'] ?? '')) === NomeNormalizer::lugar($parts[0]) ? $hit : null;
+    }
+
+    private function geocodeNearCompany(string $typed): ?array
+    {
+        if ($this->hasCompanyLocation()) {
+            return app(GeocodingService::class)->geocode($typed, near: [
+                'lat' => (float) $this->empresa->latitude,
+                'lng' => (float) $this->empresa->longitude,
+            ]);
+        }
+
+        // No coordinates to lean on: the city's name narrows it.
+        $city = trim((string) $this->empresa->cidade);
+        if ($city !== '' && !str_contains(mb_strtolower($typed), mb_strtolower($city))) {
+            $typed .= ' ' . $city;
+        }
+
+        return app(GeocodingService::class)->geocode($typed);
     }
 
     /** The search's leads in list order, after the filters. */

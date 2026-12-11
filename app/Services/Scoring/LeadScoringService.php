@@ -148,7 +148,7 @@ class LeadScoringService
         return array_filter([
             'id'              => $lead->id,
             'nome'            => $lead->nome,
-            'cidade'          => $lead->cidade,
+            'cidade'          => $lead->municipio(),
             'segmento'        => $dossie['segmento'] ?? null,
             'categorias'      => $insights['types'] ?? null,
             'resumo_google'   => $dossie['resumo'] ?? null,

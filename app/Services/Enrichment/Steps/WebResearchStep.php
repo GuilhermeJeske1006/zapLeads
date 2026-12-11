@@ -30,7 +30,7 @@ class WebResearchStep implements EnrichmentStep
             return;
         }
 
-        $research = $this->ai->pesquisarContatosNaWeb($lead->nome, $lead->cidade, $lead->website);
+        $research = $this->ai->pesquisarContatosNaWeb($lead->nome, $lead->municipio(), $lead->website);
         if ($research === null) {
             return;
         }

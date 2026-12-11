@@ -68,7 +68,7 @@ class WhatsAppTemplate extends Model
         $parts = MessageParts::split($mensagem);
         $values = [
             'lead_nome'             => $lead->nome,
-            'lead_cidade'           => $lead->cidade,
+            'lead_cidade'           => $lead->municipio(),
             'empresa_nome'          => $this->empresa?->nome,
             'contato_nome'          => $lead->primeiroNomeDecisor(),
             'mensagem'              => $mensagem,

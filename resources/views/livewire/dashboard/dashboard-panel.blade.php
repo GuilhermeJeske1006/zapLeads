@@ -81,7 +81,7 @@
                         </div>
                         <div class="flex-1 min-w-0">
                             <p class="text-sm font-medium text-white truncate">{{ $lead->nome }}</p>
-                            <p class="text-xs text-gray-400">{{ $lead->cidade }} · {{ $lead->distancia_km }} km</p>
+                            <p class="text-xs text-gray-400">{{ $lead->municipio() }} · {{ $lead->distancia_km }} km</p>
                         </div>
                         <span class="flex-shrink-0 text-xs px-2 py-0.5 rounded-full font-medium
                             {{ $lead->score_label === 'hot' ? 'bg-red-500/20 text-red-400' : ($lead->score_label === 'warm' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-gray-700 text-gray-400') }}">

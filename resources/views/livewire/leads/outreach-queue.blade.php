@@ -96,8 +96,8 @@
                         <div class="flex flex-wrap items-baseline gap-x-2">
                             <p class="text-sm font-medium text-white">{{ $lead->nome }}</p>
                             <p class="text-xs text-gray-400 font-mono">{{ $lead->telefone }}</p>
-                            @if ($lead->cidade)
-                                <p class="text-xs text-gray-400">{{ $lead->cidade }}</p>
+                            @if ($lead->municipio())
+                                <p class="text-xs text-gray-400">{{ $lead->municipio() }}</p>
                             @endif
                             @if ($draft->isFollowUp())
                                 <span class="text-xs px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">

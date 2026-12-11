@@ -54,6 +54,12 @@ class WhatsAppChannel extends Model
             && $this->provider_token !== null;
     }
 
+    /** WuzAPI last said the phone isn't linked. A null status was never read: not held against it. */
+    public function isUnlinked(): bool
+    {
+        return in_array($this->status, ['disconnected', 'qr_ready', 'initializing'], true);
+    }
+
     /**
      * Only the official API (Twilio) limits free text to 24h after the contact's last message
      * and needs an approved template outside it. A linked device sends free text anytime.

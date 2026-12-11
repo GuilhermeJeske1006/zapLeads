@@ -35,12 +35,14 @@
                         if (digits.startsWith(this.cfg.code)) digits = digits.substring(this.cfg.code.length);
                         digits = digits.substring(0, this.cfg.dddLen + this.cfg.numLen);
                         if (!digits) return '';
+                        // 8-digit numbers (landline, old format) split 4-4.
+                        const split = digits.length - this.cfg.dddLen <= 8 ? 4 : this.cfg.split;
                         let r = '+' + this.cfg.code;
                         r += ' (' + digits.substring(0, Math.min(this.cfg.dddLen, digits.length));
                         if (digits.length > this.cfg.dddLen) {
-                            r += ') ' + digits.substring(this.cfg.dddLen, this.cfg.dddLen + this.cfg.split);
-                            if (digits.length > this.cfg.dddLen + this.cfg.split)
-                                r += '-' + digits.substring(this.cfg.dddLen + this.cfg.split);
+                            r += ') ' + digits.substring(this.cfg.dddLen, this.cfg.dddLen + split);
+                            if (digits.length > this.cfg.dddLen + split)
+                                r += '-' + digits.substring(this.cfg.dddLen + split);
                         }
                         return r;
                     },
@@ -51,9 +53,10 @@
                         this.$nextTick(() => { this.$refs.wpp.value = this.format(this.$refs.wpp.value); });
                     },
                     init() {
-                        let digits = ($wire.whatsapp || '').replace(/\D/g, '');
+                        const saved = $wire.whatsapp || '';
+                const digits = saved.replace(/\D/g, '');
                         if (digits.startsWith('54')) { this.country = 'AR'; $wire.set('country', 'AR'); }
-                        this.$nextTick(() => { this.$refs.wpp.value = this.format(this.$refs.wpp.value); });
+                        this.$nextTick(() => { this.$refs.wpp.value = this.format(saved || this.$refs.wpp.value); });
                     }
                 }"
                 @click.outside="open = false"

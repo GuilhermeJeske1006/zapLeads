@@ -69,6 +69,14 @@ class OutreachService
      *
      * @throws OutreachException
      */
+    /** Scheduling on a number that isn't linked would only fail at send time. */
+    private function assertLinked(WhatsAppChannel $channel): void
+    {
+        if ($channel->isUnlinked()) {
+            throw new OutreachException('channel_disconnected');
+        }
+    }
+
     private function assertReachableByApi(Lead $lead): void
     {
         $this->assertReachable($lead);
@@ -191,6 +199,7 @@ class OutreachService
 
         $this->assertReachableByApi($draft->lead);
         $channel = $this->channelFor($draft);
+        $this->assertLinked($channel);
         $this->templateFor($draft, $channel);
 
         $slot = $this->scheduler->nextSlot($channel, $draft->lead->horario_funcionamento);
@@ -429,6 +438,7 @@ class OutreachService
         try {
             $this->assertReachableByApi($draft->lead);
             $channel = $this->channelFor($draft);
+            $this->assertLinked($channel);
             $template = $this->templateFor($draft, $channel);
         } catch (OutreachException $e) {
             return ['mode' => 'blocked', 'reason' => $e->messageKey()];
