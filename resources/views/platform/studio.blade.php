@@ -7,6 +7,7 @@
             'integracoes' => 'Integrações & Ferramentas',
             'workflows' => 'Workflows',
             'conhecimento' => 'Conhecimento',
+            'membros' => 'Membros & RBAC',
         ];
     @endphp
 
@@ -26,6 +27,8 @@
             <livewire:platform.workflows-manager :empresa="$empresa" />
         @elseif ($tab === 'conhecimento')
             <livewire:platform.knowledge-manager :empresa="$empresa" />
+        @elseif ($tab === 'membros')
+            <livewire:platform.members-manager :empresa="$empresa" />
         @else
             <livewire:platform.agents-manager :empresa="$empresa" />
         @endif

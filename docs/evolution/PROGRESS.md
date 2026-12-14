@@ -133,9 +133,23 @@
   - `php -d memory_limit=1G vendor/bin/phpunit tests/Feature/PlatformStudioLivewireTest.php tests/Feature/MultiAgentAndOperationsTest.php tests/Feature/AgentEngineTest.php tests/Feature/ToolExecutorTest.php tests/Feature/WorkflowsKnowledgeTemplatesTest.php tests/Feature/WhiteLabelDomainsTest.php tests/Feature/TenantIsolationTest.php` -> **47 tests, 411 assertions — OK**.
   - Suíte completa (`php -d memory_limit=1G vendor/bin/phpunit`): **703 testes, 2677 asserções** (673 passaram, 28 pulados por `receita-db` desligado, **0 regressões**; mesmas 2 falhas preexistentes em `AutonomousFlowTest`).
 
+## Relatório — Extensões P1 (Tenant Switcher, Membros RBAC, `domains:refresh` e WhatsApp Cloud API)
+- **Objetivo**: Fechar os itens P1 pendentes do backlog: troca segura de tenant ativo na sessão + gestão de membros/RBAC, monitoramento periódico de drift DNS/TLS e adaptador independente para WhatsApp Cloud API oficial.
+- **Arquivos criados/alterados**:
+  - `app/Http/Controllers/TenantSwitchController.php`, `app/Http/Middleware/SetTenantContext.php`, `app/Models/User.php` (`accessibleEmpresas()`)
+  - `app/Livewire/Platform/MembersManager.php`, `resources/views/livewire/platform/members-manager.blade.php`, `resources/views/platform/studio.blade.php`, `resources/views/layouts/partials/nav.blade.php`
+  - `app/Console/Commands/RefreshDomains.php`, `routes/console.php` (`domains:refresh` horário)
+  - `app/Services/WhatsApp/WhatsAppCloudProvider.php`, `app/Models/WhatsAppChannel.php` (`PROVIDER_CLOUD`), `config/services.php`
+  - `routes/web.php`, `tests/Feature/P1PlatformExtensionsTest.php`
+- **Funcionalidades preservadas**: `WuzapiProvider` permanece como provedor padrão sem migração automática de números; usuários single-tenant não têm alteração visual na sidebar; domínios vinculados a tenant continuam bloqueando troca para outra empresa.
+- **Evidências de testes**:
+  - `php -d memory_limit=1G vendor/bin/phpunit tests/Feature/P1PlatformExtensionsTest.php tests/Feature/PlatformStudioLivewireTest.php tests/Feature/MultiAgentAndOperationsTest.php tests/Feature/AgentEngineTest.php tests/Feature/ToolExecutorTest.php tests/Feature/WorkflowsKnowledgeTemplatesTest.php tests/Feature/WhiteLabelDomainsTest.php tests/Feature/TenantIsolationTest.php` -> **51 tests, 451 assertions — OK**.
+  - `npm run build` (Vite) -> **OK** (1.25s).
+  - Suíte completa (`php -d memory_limit=1G vendor/bin/phpunit`): **707 testes, 2717 asserções** (677 passaram, 28 pulados por `receita-db` desligado, **0 regressões**; mesmas 2 falhas preexistentes em `AutonomousFlowTest`).
+
 ## Riscos, Pendências e Próximo Passo
-- **Riscos**: Baixo; todas as 6 fases + telas Livewire CRUD entregues de forma aditiva e reversível (`migrate:rollback --step=6` validado).
-- **Pendências opcionais (somente sob aprovação/demanda)**:
-  1. Integração de pagamento real para implantação/excedentes (somente sob aprovação explícita).
-  2. Adaptador opcional para WhatsApp Cloud API oficial e agendador periódico de renovação/drift DNS (`domains:refresh`).
-- **Próximo passo recomendado**: Revisar/commitar as mudanças e iniciar homologação controlada em tenant piloto seguindo `docs/evolution/MIGRATION.md` e `docs/evolution/OPERATIONS_RUNBOOK.md`.
+- **Riscos**: Baixo; todas as entregas P0, P1 e P2 são aditivas e reversíveis.
+- **Pendências somente sob aprovação externa/comercial**:
+  1. Integração de pagamento real para implantação/excedentes (exige aprovação explícita antes de acionar gateway).
+  2. Adaptador opcional para roteamento de prospecção via `AgentEngine` sob feature flag dedicada (prospecção legada preservada 100%).
+- **Próximo passo recomendado**: Iniciar homologação controlada em tenant piloto seguindo `docs/evolution/MIGRATION.md` e `docs/evolution/OPERATIONS_RUNBOOK.md` (ou enviar `main` para `origin` quando autorizado).

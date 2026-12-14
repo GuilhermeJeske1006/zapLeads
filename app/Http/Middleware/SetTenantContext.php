@@ -17,7 +17,21 @@ class SetTenantContext
 
     public function handle(Request $request, Closure $next): Response
     {
-        $empresa = $request->user()?->resolvedEmpresa();
+        $user = $request->user();
+        $empresa = null;
+
+        if ($user) {
+            $sessionTenantId = $request->hasSession() ? (int) $request->session()->get('active_tenant_id', 0) : 0;
+            if ($sessionTenantId > 0 && $user->belongsToEmpresa($sessionTenantId)) {
+                $empresa = \App\Models\Empresa::find($sessionTenantId);
+            } else {
+                if ($sessionTenantId > 0 && $request->hasSession()) {
+                    $request->session()->forget('active_tenant_id');
+                }
+                $empresa = $user->resolvedEmpresa();
+            }
+        }
+
         $this->tenants->set($empresa);
 
         try {

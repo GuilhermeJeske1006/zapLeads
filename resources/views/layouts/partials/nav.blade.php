@@ -1,6 +1,8 @@
 @php
 $brand = app(\App\Services\WhiteLabel\BrandContext::class);
 $activeEmpresa = app(\App\Services\Tenancy\TenantContext::class)->empresa() ?? auth()->user()?->resolvedEmpresa();
+$accessibleEmpresas = auth()->user() ? auth()->user()->accessibleEmpresas() : collect();
+$canSwitchTenant = $accessibleEmpresas->count() > 1 && $brand->domain()?->empresa_id === null;
 
 $navGroups = [
     [
@@ -60,6 +62,21 @@ if (auth()->user()?->isMasterAdmin()) {
     ];
 }
 @endphp
+
+@if ($canSwitchTenant && \Illuminate\Support\Facades\Route::has('tenant.switch'))
+    <form method="POST" action="{{ route('tenant.switch') }}" class="px-2 pb-3 mb-2 border-b border-gray-800/80">
+        @csrf
+        <label for="tenant-switcher" class="block px-1 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-500">Empresa ativa</label>
+        <select id="tenant-switcher" name="empresa_id" onchange="this.form.submit()"
+                class="w-full px-2.5 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-200 focus:outline-none focus:border-green-500">
+            @foreach ($accessibleEmpresas as $empOption)
+                <option value="{{ $empOption->id }}" @selected($activeEmpresa && (int) $activeEmpresa->id === (int) $empOption->id)>
+                    {{ $empOption->nome }}
+                </option>
+            @endforeach
+        </select>
+    </form>
+@endif
 
 @foreach ($navGroups as $groupIndex => $group)
     @if ($groupIndex > 0)

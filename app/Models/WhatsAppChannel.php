@@ -13,6 +13,7 @@ class WhatsAppChannel extends Model
 
     public const PROVIDER_WUZAPI = 'wuzapi';
     public const PROVIDER_TWILIO = 'twilio'; // legacy rows from before WuzAPI; they no longer send
+    public const PROVIDER_CLOUD = 'whatsapp_cloud'; // official Meta WhatsApp Cloud API (opt-in adapter)
 
     protected $fillable = [
         'empresa_id', 'provider', 'provider_account_id', 'provider_token', 'webhook_hmac_key',
@@ -67,7 +68,7 @@ class WhatsAppChannel extends Model
      */
     public function hasSessionWindow(): bool
     {
-        return $this->provider === self::PROVIDER_TWILIO;
+        return in_array($this->provider, [self::PROVIDER_TWILIO, self::PROVIDER_CLOUD], true);
     }
 
     public function empresa(): BelongsTo

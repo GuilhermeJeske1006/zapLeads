@@ -73,6 +73,17 @@ class User extends Authenticatable
         return $this->empresa ?? $this->empresas()->orderBy('empresa_users.id')->first();
     }
 
+    /** @return \Illuminate\Support\Collection<int, Empresa> All authorized empresas (legacy owner + memberships). */
+    public function accessibleEmpresas(): \Illuminate\Support\Collection
+    {
+        $list = $this->empresas()->orderBy('empresas.nome')->get();
+        if ($this->empresa && !$list->contains('id', $this->empresa->id)) {
+            $list->prepend($this->empresa);
+        }
+
+        return $list->values();
+    }
+
     public function belongsToEmpresa(Empresa|int $empresa): bool
     {
         $empresaId = $empresa instanceof Empresa ? (int) $empresa->id : $empresa;

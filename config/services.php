@@ -106,4 +106,15 @@ return [
         'timeout'     => (int) env('WUZAPI_TIMEOUT', 20),
     ],
 
+    // Official WhatsApp Cloud API (Meta Graph API) adapter. Independent from WuzAPI: no existing
+    // number is migrated automatically. Channels store phone_number_id in provider_account_id and
+    // access token in provider_token.
+    'whatsapp_cloud' => [
+        'base_url'     => env('WHATSAPP_CLOUD_BASE_URL', 'https://graph.facebook.com'),
+        'api_version'  => env('WHATSAPP_CLOUD_API_VERSION', 'v21.0'),
+        'app_secret'   => env('WHATSAPP_CLOUD_APP_SECRET'),
+        'verify_token' => env('WHATSAPP_CLOUD_VERIFY_TOKEN'),
+        'timeout'      => (int) env('WHATSAPP_CLOUD_TIMEOUT', 20),
+    ],
+
 ];

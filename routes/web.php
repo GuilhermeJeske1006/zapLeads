@@ -19,6 +19,7 @@ use App\Http\Controllers\Admin\OperationsController as AdminOperationsController
 use App\Http\Controllers\Admin\SubscriptionsController as AdminSubscriptionsController;
 use App\Http\Controllers\BrandPanelController;
 use App\Http\Controllers\TenantOperationsController;
+use App\Http\Controllers\TenantSwitchController;
 use App\Livewire\Onboarding\EmpresaStep;
 use App\Livewire\Onboarding\PlanoStep;
 use Illuminate\Support\Facades\Route;
@@ -101,6 +102,8 @@ Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(
     Route::get('/piloto', [AutopilotController::class, 'index'])->name('piloto.index');
     Route::get('/calendario', fn () => view('agenda.index'))->name('agenda.index');
 
+    Route::post('/tenant/switch', TenantSwitchController::class)->name('tenant.switch');
+
     Route::get('/operacoes', [TenantOperationsController::class, 'index'])->name('tenant.operations.index');
     Route::post('/operacoes/kill-switch', [TenantOperationsController::class, 'toggleKillSwitch'])->name('tenant.operations.kill-switch');
 
@@ -108,7 +111,7 @@ Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(
         $user = $request->user();
         $empresa = $tenants->empresa() ?? $user?->resolvedEmpresa();
         abort_unless($empresa && $access->canOperateTenant($user, $empresa), 403);
-        $tab = in_array($request->query('tab'), ['agentes', 'integracoes', 'workflows', 'conhecimento'], true)
+        $tab = in_array($request->query('tab'), ['agentes', 'integracoes', 'workflows', 'conhecimento', 'membros'], true)
             ? (string) $request->query('tab')
             : 'agentes';
 

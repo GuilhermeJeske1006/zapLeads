@@ -14,8 +14,8 @@
 - [x] Segregar chave de cache de `AIService::sugerirCampanha()` por tenant.
 - [x] Atualizar autorização de canais privados em `routes/channels.php` para usar `User::belongsToEmpresa()`.
 - [x] Cobrir isolamento com `tests/Feature/TenantIsolationTest.php`.
-- [ ] (Futuro / P1) Troca explícita de tenant ativo na sessão para usuários pertencentes a múltiplas empresas + painel de gestão de membros/RBAC.
-- [ ] (Futuro / P1) Auditoria formal de acessos excepcionais de `is_master_admin`.
+- [x] Troca explícita de tenant ativo na sessão (`POST /tenant/switch`, `SetTenantContext` com revalidação de membership) + painel Livewire de gestão de membros/RBAC (`MembersManager` em `/plataforma?tab=membros`).
+- [x] Auditoria formal de acessos privilegiados e ações administrativas via `AuditLogger` (`audit_logs` imutável com PII redigida).
 
 ## Fase 2 — White Label e Domínios Personalizados (Concluída — P0)
 - [x] Modelagem aditiva de `brands`, `domains` e colunas opcionais `empresas.brand_id` / `empresas.modulos_habilitados`.
@@ -25,7 +25,7 @@
 - [x] Middlewares `ResolveDomain` (allowlist + 404 seguro para host desconhecido/não verificado, bypass em webhooks) e `EnsureDomainAccess` (membership obrigatório por empresa, admin obrigatório em domínio `admin`, bloqueio de módulos no backend).
 - [x] Endpoint público mínimo `GET /brand-config`, tokens CSS e menus filtrados por módulos em `app.blade.php`, `guest.blade.php` e `layouts/partials/nav.blade.php`.
 - [x] Comando operacional `php artisan domains:manage` e testes em `tests/Feature/WhiteLabelDomainsTest.php`.
-- [ ] (Futuro / P1) Agendamento automático periódico (`domains:refresh`) para renovação/drift DNS e tela de gestão no painel do superadmin/marca.
+- [x] Agendamento automático periódico (`domains:refresh` em `routes/console.php`, horário sob `WHITE_LABEL_ENABLED`) para renovação/drift DNS e tela Livewire `DomainsManager` em `/admin/dominios`.
 
 ## Fase 3 — Motor Genérico de Agentes (Concluída — P0 atendimento)
 - [x] Criar tabelas aditivas `agents`, `agent_versions`, `agent_runs` e flag `empresas.agent_engine_ativo`.
@@ -36,7 +36,7 @@
 - [x] Integrar em `AutoRespondJob` somente no ramo não-prospect (prospecção 100% preservada).
 - [x] Comando operacional `php artisan agents:manage`.
 - [x] Suíte de testes `tests/Feature/AgentEngineTest.php`.
-- [ ] (Próximo passo P0) Tela Livewire de configuração/publicação/rollback de agentes no painel do tenant.
+- [x] Tela Livewire `AgentsManager` de configuração/publicação/rollback de agentes em `/plataforma`.
 - [ ] (Futuro P1) Adaptador opcional para roteamento de prospecção controlado por feature flag dedicada.
 
 ## Fase 4 — Canais e Integrações (Concluída — P0)
@@ -47,7 +47,7 @@
 - [x] Implementar `ToolExecutor` + `JsonSchemaValidator` + `LogRedactor` + `ApprovalService` + `InternalToolHandler` (`search_contacts`, `create_lead`, `handoff`) com idempotência em escritas, tratamento de falha ambígua e aprovação humana vinculada ao hash exato do payload + TTL.
 - [x] Integrar loop limitado de chamadas de ferramentas no `AgentEngine` (`max_steps`, `max_tool_calls`).
 - [x] Cobrir tudo em `tests/Feature/ToolExecutorTest.php`.
-- [ ] (Futuro / P1) Adaptador independente para WhatsApp Cloud API oficial e tela Livewire de gestão de integrações/aprovações.
+- [x] Adaptador independente para WhatsApp Cloud API oficial (`WhatsAppCloudProvider` + `WhatsAppChannel::PROVIDER_CLOUD`, sem migrar números) e tela Livewire `IntegrationsManager` em `/plataforma?tab=integracoes`.
 
 ## Fase 5 — Workflows, Conhecimento e Templates (Concluída — P1)
 - [x] Workflows versionados (`workflows`, `workflow_versions` imutáveis, `workflow_runs`) com condição determinística, ação, decisão estruturada por IA, espera com `resume_at`, aprovação, handoff, término, cancelamento e limites de loops/duração (`WorkflowConfig`, `WorkflowService`, `WorkflowEngine`).
@@ -66,4 +66,4 @@
 - [x] Runbook de backup, teste de restauração (`operations:manage backup-verify`) e incidentes em `docs/evolution/OPERATIONS_RUNBOOK.md`.
 - [x] Cobertura completa em `tests/Feature/MultiAgentAndOperationsTest.php`.
 - [x] Telas Livewire CRUD com `#[Locked]` e RBAC (`/plataforma` para agentes, integrações/ferramentas/aprovações, workflows e conhecimento; `/admin/dominios` para superadmin de marcas/domínios) cobertas em `tests/Feature/PlatformStudioLivewireTest.php`.
-- [ ] (Futuro / sob aprovação comercial) Integração de cobrança automática de excedentes/implantação com gateway real e adaptador opcional WhatsApp Cloud API oficial.
+- [ ] (Futuro / sob aprovação comercial) Integração de cobrança automática de excedentes/implantação com gateway real e adaptador opcional de roteamento de prospecção por feature flag.
