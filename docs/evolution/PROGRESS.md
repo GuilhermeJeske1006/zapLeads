@@ -164,8 +164,17 @@
   - `npm run build` (Vite) -> **OK** (1.16s).
   - Suíte completa (`php -d memory_limit=1G vendor/bin/phpunit`): **712 testes, 2774 asserções** (682 passaram, 28 pulados por `receita-db` desligado, **0 regressões**; mesmas 2 falhas preexistentes em `AutonomousFlowTest` por falta de rede no sandbox).
 
+## Relatório — Ativação do Piloto Local e Higiene Operacional (14/12/2026)
+- **Objetivo**: Executar a sequência segura de migração local (`docs/evolution/MIGRATION.md`), classificar falhas históricas de fila, ativar o piloto local do `AgentEngine` e sincronizar a documentação de arquitetura.
+- **Ações executadas**:
+  - Backup SQLite local verificado em `/tmp/backup-evolution-20261214.sqlite` (`PRAGMA integrity_check = ok`, 70 tabelas).
+  - Backfill de memberships executado em `database/database.sqlite` (`php artisan tenancy:backfill-memberships --chunk=200` → `Empresas: 1 | Criados: 1 | Já existentes: 0 | Bloqueados: 0`; validado `empresas=1`, `owners=1`).
+  - Piloto local do `AgentEngine` ativado na `empresa_id=2`: `Agente #1 (atendimento)` criado a partir da persona legada, versão `1` publicada, `empresas.agent_engine_ativo=true` e `AGENT_ENGINE_ENABLED=true` no `.env` local (`AGENT_PROSPECTING_ENABLED=false` e `WHITE_LABEL_ENABLED=false` mantidos no padrão para preservar a prospecção e evitar bloqueio de túneis ngrok locais).
+  - Triagem dos `15` registros em `failed_jobs` (`#5` a `#19`): todos são `App\Jobs\SendWhatsAppMessageJob` históricos de 29/04 a 05/05/2026 (`WhatsApp API returned failure`); **não foram reenfileirados** para evitar disparos indevidos de mensagens antigas.
+  - Diagrama e tabela de módulos atualizados em `docs/evolution/ARCHITECTURE.md`.
+
 ## Riscos, Pendências e Próximo Passo
-- **Riscos**: Baixo; todas as entregas P0, P1 e P2 são aditivas, isoladas por feature flag e reversíveis.
+- **Riscos**: Baixo; todas as entregas P0, P1 e P2 são aditivas, isoladas por feature flag e reversíveis (`agents:manage desativar 2` ou `AGENT_ENGINE_ENABLED=false`).
 - **Pendência única sob aprovação comercial**:
   1. Integração de cobrança automática real (excedentes/implantação) com gateway de pagamento (proibida sem aprovação explícita).
-- **Próximo passo recomendado**: Iniciar homologação controlada em tenant piloto seguindo `docs/evolution/MIGRATION.md` e `docs/evolution/OPERATIONS_RUNBOOK.md` (ou commitar/enviar `main` para `origin` quando autorizado).
+- **Próximo passo recomendado**: Monitorar as primeiras execuções do piloto local (`operations:manage status --empresa=2` e `/operacoes`) antes de habilitar novas flags ou ativar em produção.
