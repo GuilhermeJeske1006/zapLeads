@@ -36,7 +36,7 @@
     }
 @endphp
 
-<section aria-labelledby="search-progress-title" class="bg-gray-900 border border-gray-800 rounded-2xl p-4 sm:p-5 space-y-3">
+<section aria-labelledby="search-progress-title" class="ui-card sm:p-5 space-y-3">
     <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
             <h2 id="search-progress-title" class="text-sm font-semibold text-white break-words">{{ $search->tipo_cliente }}</h2>
@@ -48,13 +48,12 @@
         </div>
         <div class="flex flex-wrap gap-2">
             <button type="button" wire:click="irPara('perfil')"
-                    class="px-3 py-1.5 text-xs text-gray-200 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                    class="ui-btn ui-btn-sm ui-btn-secondary">
                 {{ __('messages.new_search') }}
             </button>
             @if (!$search->isActive())
                 <button type="button" wire:click="buscarDeNovo({{ $search->id }})" wire:confirm="{{ __('messages.search_again_confirm') }}"
-                        class="px-3 py-1.5 text-xs text-emerald-200 bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-600/40 rounded-lg
-                               focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                        class="ui-btn ui-btn-sm ui-btn-soft">
                     {{ __('messages.search_again') }}
                 </button>
             @endif

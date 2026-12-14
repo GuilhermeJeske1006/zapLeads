@@ -12,8 +12,8 @@
 
     @if (config('simulator.enabled'))
         <div>
-            <label for="calendar-source" class="mb-1 block text-sm text-gray-300">{{ __('calendar.source') }}</label>
-            <select id="calendar-source" wire:model.live="source" class="min-h-11 w-full rounded-lg border-gray-700 bg-gray-900 text-sm text-white sm:w-auto">
+            <label for="calendar-source" class="ui-label">{{ __('calendar.source') }}</label>
+            <select id="calendar-source" wire:model.live="source" class="ui-control min-h-11 sm:w-auto">
                 <option value="real">{{ __('calendar.real') }}</option>
                 <option value="simulation">{{ __('calendar.simulation') }}</option>
             </select>
@@ -26,7 +26,7 @@
         <p role="status" class="rounded-xl border border-amber-700/50 bg-amber-950/30 p-4 text-sm text-amber-200">{{ __('calendar.disabled') }}</p>
     @endif
 
-    <section aria-label="{{ __('calendar.title') }}" class="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
+    <section aria-label="{{ __('calendar.title') }}" class="ui-card overflow-hidden p-0">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 p-4">
             <div aria-live="polite">
                 <h2 class="text-lg font-semibold capitalize">{{ $start->locale(app()->getLocale())->translatedFormat('F Y') }}</h2>

@@ -3,7 +3,7 @@
     <div class="flex items-center justify-between mb-6">
         <h2 class="text-lg font-semibold text-white">{{ __('messages.products') }}</h2>
         <button wire:click="openCreate"
-                class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white text-sm font-medium rounded-xl transition-colors flex items-center gap-2">
+                class="ui-btn ui-btn-primary flex gap-2">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
             </svg>
@@ -14,7 +14,7 @@
     {{-- Grid --}}
     <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
         @forelse ($produtos as $produto)
-            <div class="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden group">
+            <div class="ui-card overflow-hidden group p-0">
                 <div class="aspect-square bg-gray-800 relative overflow-hidden">
                     <img src="{{ $produto->imagem_url }}"
                          alt="{{ $produto->nome }}"
@@ -23,7 +23,7 @@
                     <div class="absolute top-2 right-2 flex gap-1">
                         <button wire:click="openEdit({{ $produto->id }})"
                                 aria-label="{{ __('messages.edit') }}: {{ $produto->nome }}"
-                                class="w-7 h-7 bg-gray-900/80 hover:bg-gray-800 rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus:opacity-100">
+                                class="w-7 h-7 bg-gray-900/80 hover:bg-gray-800 rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity focus:opacity-100">
                             <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                             </svg>
@@ -31,7 +31,7 @@
                         <button wire:click="delete({{ $produto->id }})"
                                 wire:confirm="{{ __('messages.confirm_delete') }}"
                                 aria-label="{{ __('messages.delete') }}: {{ $produto->nome }}"
-                                class="w-7 h-7 bg-red-900/80 hover:bg-red-800 rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus:opacity-100">
+                                class="w-7 h-7 bg-red-900/80 hover:bg-red-800 rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity focus:opacity-100">
                             <svg class="w-3.5 h-3.5 text-red-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
                             </svg>
@@ -44,7 +44,7 @@
                         <button wire:click="toggleAtivo({{ $produto->id }})"
                                 aria-label="{{ $produto->ativo ? __('messages.deactivate') : __('messages.activate') }}: {{ $produto->nome }}"
                                 aria-pressed="{{ $produto->ativo ? 'true' : 'false' }}"
-                                class="flex-shrink-0 w-4 h-4 rounded-full mt-0.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-900 focus-visible:ring-green-400
+                                class="flex-shrink-0 w-4 h-4 rounded-full mt-0.5 transition-colors
                                        {{ $produto->ativo ? 'bg-green-500' : 'bg-gray-600' }}">
                         </button>
                     </div>
@@ -63,15 +63,16 @@
     {{-- Modal --}}
     @if ($showModal)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-             x-data x-init x-on:keydown.escape.window="$wire.set('showModal', false)">
-            <div class="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-md mx-4 shadow-2xl">
+             role="dialog" aria-modal="true" aria-labelledby="produto-modal-title"
+             x-data x-trap.noscroll="true" x-on:keydown.escape.window="$wire.set('showModal', false)">
+            <div class="ui-card w-full max-w-md mx-4 shadow-2xl p-0">
                 <div class="flex items-center justify-between px-6 py-4 border-b border-gray-800">
-                    <h3 class="text-base font-semibold text-white">
+                    <h3 id="produto-modal-title" class="text-base font-semibold text-white">
                         {{ $editingId ? __('messages.edit_product') : __('messages.add_product') }}
                     </h3>
                     <button wire:click="$set('showModal', false)"
                             aria-label="{{ __('messages.close') }}"
-                            class="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-300">
+                            class="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                         </svg>
@@ -79,24 +80,24 @@
                 </div>
                 <div class="px-6 py-5 space-y-4">
                     <div>
-                        <label for="produto-nome" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.name') }}</label>
+                        <label for="produto-nome" class="ui-label">{{ __('messages.name') }}</label>
                         <input id="produto-nome" wire:model="nome" type="text"
-                               class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors">
-                        @error('nome') <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
+                               class="ui-control" @error('nome') aria-invalid="true" aria-describedby="produto-nome-error" @enderror>
+                        @error('nome') <p id="produto-nome-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                     <div>
-                        <label for="produto-preco" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.price') }}</label>
+                        <label for="produto-preco" class="ui-label">{{ __('messages.price') }}</label>
                         <input id="produto-preco" wire:model="preco" type="number" step="0.01" min="0"
-                               class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors">
-                        @error('preco') <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
+                               class="ui-control" @error('preco') aria-invalid="true" aria-describedby="produto-preco-error" @enderror>
+                        @error('preco') <p id="produto-preco-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                     <div>
-                        <label for="produto-descricao" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.description') }}</label>
+                        <label for="produto-descricao" class="ui-label">{{ __('messages.description') }}</label>
                         <textarea id="produto-descricao" wire:model="descricao" rows="3"
-                                  class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors resize-none"></textarea>
+                                  class="ui-control resize-none"></textarea>
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.image') }}</label>
+                        <label class="ui-label">{{ __('messages.image') }}</label>
                         <div x-data="{ preview: null, currentUrl: '{{ $currentImageUrl }}' }" class="flex items-center gap-3">
                             <div class="shrink-0 w-20 h-20 rounded-xl overflow-hidden bg-gray-800 border border-gray-700 flex items-center justify-center">
                                 <img x-show="preview || currentUrl"
@@ -105,7 +106,7 @@
                                      class="w-full h-full object-cover"
                                      @if(!$currentImageUrl) style="display:none" @endif>
                                 <svg x-show="!preview && !currentUrl"
-                                     class="w-7 h-7 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                                     class="w-7 h-7 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"
                                      @if($currentImageUrl) style="display:none" @endif>
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
                                           d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
@@ -119,12 +120,12 @@
                                     <span x-show="!preview && !currentUrl" class="text-sm" @if($currentImageUrl) style="display:none" @endif>{{ __('messages.upload_image') }}</span>
                                     <span x-show="preview || currentUrl" class="text-sm" @if(!$currentImageUrl) style="display:none" @endif>{{ __('messages.change_image') }}</span>
                                 </div>
-                                <p class="text-xs text-gray-600 mt-1">PNG, JPG, WebP — max 2MB</p>
+                                <p class="text-xs text-gray-500 mt-1">{{ __('PNG, JPG, WebP — max 2MB') }}</p>
                                 <input wire:model="imagem" type="file" accept="image/*" class="hidden"
-                                       @change="preview = $event.target.files[0] ? URL.createObjectURL($event.target.files[0]) : null; currentUrl = currentUrl || ''">
+                                       @change="preview = $event.target.files[0] ? URL.createObjectURL($event.target.files[0]) : null; currentUrl = currentUrl || ''" id="f-produto-manager-imagem" @error('imagem') aria-invalid="true" aria-describedby="f-produto-manager-imagem-error" @enderror>
                             </label>
                         </div>
-                        @error('imagem') <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
+                        @error('imagem') <p id="f-produto-manager-imagem-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                     <div class="flex items-center gap-3">
                         <input wire:model="ativo" type="checkbox" id="ativo" class="w-4 h-4 accent-green-500">
@@ -138,7 +139,7 @@
                     </button>
                     <button wire:click="save"
                             wire:loading.attr="disabled"
-                            class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white text-sm font-medium rounded-xl transition-colors">
+                            class="ui-btn ui-btn-primary">
                         <span wire:loading.remove wire:target="save">{{ __('messages.save') }}</span>
                         <span wire:loading wire:target="save">{{ __('messages.saving') }}...</span>
                     </button>

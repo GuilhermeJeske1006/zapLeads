@@ -36,8 +36,7 @@
                     </p>
                 </div>
                 <button type="button" wire:click="fechar" aria-label="{{ __('messages.close') }}"
-                        class="w-9 h-9 flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors
-                               focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                        class="w-9 h-9 flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                     </svg>
@@ -50,13 +49,13 @@
                 <div class="flex flex-wrap items-center gap-3">
                     <label for="dossier-status" class="text-xs text-gray-400">{{ __('messages.funnel_stage') }}</label>
                     <select id="dossier-status" wire:change="alterarStatus($event.target.value)"
-                            class="text-sm px-2.5 py-1.5 rounded-lg border bg-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 {{ \App\Models\Lead::statusClasses($lead->status) }}">
+                            class="text-sm px-2.5 py-1.5 rounded-lg border bg-gray-900    {{ \App\Models\Lead::statusClasses($lead->status) }}">
                         @foreach (\App\Models\Lead::STATUSES as $value => $meta)
                             <option value="{{ $value }}" @selected($lead->status === $value) class="bg-gray-900 text-gray-200">{{ \App\Models\Lead::statusLabel($value) }}</option>
                         @endforeach
                     </select>
                     @if ($lead->isOptedOut())
-                        <span class="text-xs px-2 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30">{{ __('messages.opted_out_badge') }}</span>
+                        <span class="ui-badge ui-badge-red">{{ __('messages.opted_out_badge') }}</span>
                     @endif
                 </div>
                 @if ($lead->reuniao_quando)
@@ -83,9 +82,9 @@
                     @endif
                     @if ($quality['interest'] !== 'confirmed')
                         <form wire:submit="registrarInteresse" class="space-y-2">
-                            <label for="interest-evidence" class="block text-xs text-gray-400">{{ __('prospecting.interest_evidence') }}</label>
-                            <textarea id="interest-evidence" wire:model="interestEvidence" maxlength="2000" required class="w-full rounded-lg bg-gray-900 border-gray-700 text-sm text-white"></textarea>
-                            @error('interestEvidence') <p class="text-xs text-red-300">{{ $message }}</p> @enderror
+                            <label for="interest-evidence" class="ui-label">{{ __('prospecting.interest_evidence') }}</label>
+                            <textarea id="interest-evidence" wire:model="interestEvidence" maxlength="2000" required class="ui-control" @error('interestEvidence') aria-invalid="true" aria-describedby="interest-evidence-error" @enderror></textarea>
+                            @error('interestEvidence') <p id="interest-evidence-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                             <button type="submit" class="text-sm text-emerald-300 underline" wire:loading.attr="disabled">{{ __('prospecting.register_interest') }}</button>
                         </form>
                     @endif
@@ -99,15 +98,15 @@
                         <button type="button" wire:click="revogarPermissao" wire:confirm="{{ __('prospecting.permission_revoke') }}?" class="text-sm text-red-300 underline">{{ __('prospecting.permission_revoke') }}</button>
                     @else
                         <form wire:submit="registrarPermissao" class="space-y-2">
-                            <label for="permission-source" class="block text-xs text-gray-400">{{ __('prospecting.permission_source') }}</label>
-                            <select id="permission-source" wire:model="permissionSource" class="w-full rounded-lg bg-gray-900 border-gray-700 text-sm text-white">
+                            <label for="permission-source" class="ui-label">{{ __('prospecting.permission_source') }}</label>
+                            <select id="permission-source" wire:model="permissionSource" class="ui-control">
                                 @foreach (['form', 'written_request', 'recorded_permission'] as $source)
                                     <option value="{{ $source }}">{{ __('prospecting.source_'.$source) }}</option>
                                 @endforeach
                             </select>
-                            <label for="permission-evidence" class="block text-xs text-gray-400">{{ __('prospecting.permission_evidence') }}</label>
-                            <textarea id="permission-evidence" wire:model="permissionEvidence" maxlength="2000" required class="w-full rounded-lg bg-gray-900 border-gray-700 text-sm text-white"></textarea>
-                            @error('permissionEvidence') <p class="text-xs text-red-300">{{ $message }}</p> @enderror
+                            <label for="permission-evidence" class="ui-label">{{ __('prospecting.permission_evidence') }}</label>
+                            <textarea id="permission-evidence" wire:model="permissionEvidence" maxlength="2000" required class="ui-control" @error('permissionEvidence') aria-invalid="true" aria-describedby="permission-evidence-error" @enderror></textarea>
+                            @error('permissionEvidence') <p id="permission-evidence-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                             <button type="submit" class="text-sm text-emerald-300 underline" wire:loading.attr="disabled">{{ __('prospecting.permission_save') }}</button>
                         </form>
                     @endif
@@ -174,15 +173,14 @@
                                         </p>
                                     </div>
                                     <button type="button" wire:click="escolherEmpresa(@js($candidato['cnpj']))" wire:loading.attr="disabled"
-                                            class="shrink-0 px-2.5 py-1 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50
-                                                   focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                                            class="ui-btn ui-btn-sm ui-btn-primary shrink-0">
                                         {{ __('messages.choose_this_company') }}
                                     </button>
                                 </li>
                             @endforeach
                         </ul>
                         <button type="button" wire:click="nenhumaEmpresa" wire:loading.attr="disabled"
-                                class="text-xs text-gray-400 hover:text-gray-200 underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                                class="text-xs text-gray-400 hover:text-gray-200 underline rounded">
                             {{ __('messages.none_of_these_companies') }}
                         </button>
                     @else
@@ -266,8 +264,7 @@
                         <h3 id="dossier-contatos" class="text-xs font-semibold text-gray-300">{{ __('messages.contacts_found') }}</h3>
                         <button type="button" wire:click="buscarContatos"
                                 @disabled(in_array($lead->enrichment_status, ['pending', 'running'], true))
-                                class="text-xs text-emerald-300 hover:text-emerald-200 disabled:opacity-50 disabled:cursor-not-allowed rounded
-                                       focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                                class="text-xs text-emerald-300 hover:text-emerald-200 disabled:opacity-50 disabled:cursor-not-allowed rounded">
                             {{ $lead->enriched_at ? __('messages.find_contacts_again') : __('messages.find_contacts') }}
                         </button>
                     </div>
@@ -315,13 +312,12 @@
                                     @if ($waContact)
                                         <a href="{{ $waContact }}" target="_blank" rel="noopener noreferrer"
                                            aria-label="{{ __('messages.open_whatsapp_with', ['numero' => $shown]) }}"
-                                           class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366] border border-[#25D366]/30
-                                                  focus:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366]">
+                                           class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366] border border-[#25D366]/30">
                                             <x-icons.whatsapp class="w-4 h-4" />
                                         </a>
                                     @elseif ($isPhone)
                                         <a href="tel:{{ $contato->valor_e164 ?? $contato->valor }}"
-                                           class="px-2.5 py-1 text-xs rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-300">
+                                           class="ui-btn ui-btn-sm ui-btn-secondary">
                                             {{ __('messages.call') }}
                                         </a>
                                     @elseif ($contato->tipo === 'email')
@@ -359,7 +355,7 @@
                     @endif
                     @if ($reviews)
                         <details class="text-sm">
-                            <summary class="cursor-pointer select-none text-xs text-gray-300 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                            <summary class="cursor-pointer select-none text-xs text-gray-300 rounded">
                                 {{ trans_choice('messages.signal_reviews', count($reviews), ['count' => count($reviews)]) }}
                             </summary>
                             <ul class="mt-2 space-y-2">
@@ -399,7 +395,7 @@
                                 @foreach ($draft->variantes as $variante)
                                     @php $chosen = $draft->variante_escolhida === $variante['angulo']; @endphp
                                     <button type="button" wire:click="escolherVariante(@js($variante['angulo']))" aria-pressed="{{ $chosen ? 'true' : 'false' }}"
-                                            class="px-2.5 py-1 text-xs rounded-lg border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400
+                                            class="px-2.5 py-1 text-xs rounded-lg border transition-colors
                                                    {{ $chosen ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200' : 'bg-gray-900 border-gray-700 text-gray-300 hover:bg-gray-700' }}">
                                         {{ __('messages.outreach_angle_' . $variante['angulo']) }}
                                     </button>
@@ -411,14 +407,13 @@
                             <p class="text-xs text-gray-400"><span class="text-gray-300">{{ __('messages.outreach_pain_hypothesis') }}:</span> {{ $draft->dor_hipotese }}</p>
                         @endif
                         <a href="{{ route('prospeccao.index', ['passo' => 'abordagens']) }}"
-                           class="inline-flex text-xs text-emerald-300 hover:text-emerald-200 underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                           class="inline-flex text-xs text-emerald-300 hover:text-emerald-200 underline rounded">
                             {{ __('messages.edit_and_send_in_queue') }}
                         </a>
                     @else
                         <p class="text-sm text-gray-400">{{ __('messages.suggested_messages_empty') }}</p>
                         <button type="button" wire:click="gerarAbordagem" wire:loading.attr="disabled" wire:target="gerarAbordagem"
-                                class="px-3 py-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors disabled:opacity-50
-                                       focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                                class="ui-btn ui-btn-sm ui-btn-primary">
                             {{ __('messages.generate_outreach') }}
                         </button>
                     @endif
@@ -427,7 +422,7 @@
                 {{-- Campos personalizados do tenant --}}
                 @if ($customFieldDefs->isNotEmpty())
                     <section aria-labelledby="dossier-custom-fields" class="bg-gray-800/60 rounded-xl p-4 space-y-3">
-                        <h3 id="dossier-custom-fields" class="text-xs font-semibold text-gray-300">Campos Personalizados</h3>
+                        <h3 id="dossier-custom-fields" class="text-xs font-semibold text-gray-300">{{ __('Campos Personalizados') }}</h3>
                         <form wire:submit="saveCustomFields" class="space-y-2.5">
                             @foreach ($customFieldDefs as $cf)
                                 <div wire:key="dossier-cf-{{ $cf->id }}">
@@ -438,8 +433,8 @@
                                         </label>
                                     @elseif ($cf->field_type === 'enum')
                                         <label for="dossier-cf-{{ $cf->key }}" class="block text-xs text-gray-400 mb-1">{{ $cf->label }}</label>
-                                        <select id="dossier-cf-{{ $cf->key }}" wire:model="customFieldValues.{{ $cf->key }}" class="w-full px-3 py-1.5 bg-gray-900 border border-gray-700 rounded-lg text-xs text-gray-200">
-                                            <option value="">Selecione...</option>
+                                        <select id="dossier-cf-{{ $cf->key }}" wire:model="customFieldValues.{{ $cf->key }}" class="ui-control ui-control-sm">
+                                            <option value="">{{ __('Selecione...') }}</option>
                                             @foreach ((array) $cf->options as $opt)
                                                 <option value="{{ $opt }}">{{ $opt }}</option>
                                             @endforeach
@@ -454,9 +449,9 @@
                                     @endif
                                 </div>
                             @endforeach
-                            @error('customFieldValues') <p class="text-xs text-red-400">{{ $message }}</p> @enderror
-                            <button type="submit" wire:loading.attr="disabled" class="px-3 py-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg">
-                                Salvar campos
+                            @error('customFieldValues') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                            <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-primary">
+                                {{ __('Salvar campos') }}
                             </button>
                         </form>
                     </section>
@@ -483,28 +478,26 @@
             <footer class="flex flex-wrap items-center gap-2 px-5 py-3 border-t border-gray-800 bg-gray-900">
                 @if ($waLink)
                     <a href="{{ $waLink }}" target="_blank" rel="noopener noreferrer"
-                       class="inline-flex items-center gap-2 px-3 py-2 text-sm rounded-xl bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366] border border-[#25D366]/30
-                              focus:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366]">
+                       class="inline-flex items-center gap-2 px-3 py-2 text-sm rounded-xl bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366] border border-[#25D366]/30">
                         <x-icons.whatsapp class="w-4 h-4" />
                         {{ __('messages.open_in_my_whatsapp') }}
                     </a>
                 @endif
                 @if ($waitingReply)
                     <button type="button" wire:click="registrarResposta" title="{{ __('messages.outreach_he_replied_hint') }}"
-                            class="px-3 py-2 text-sm rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30
-                                   focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                            class="ui-btn ui-btn-soft">
                         {{ __('messages.lead_replied') }}
                     </button>
                 @endif
                 @if ($website)
                     <a href="{{ $website }}" target="_blank" rel="noopener noreferrer nofollow"
-                       class="px-3 py-2 text-sm rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-300">
+                       class="ui-btn ui-btn-secondary">
                         {{ __('messages.view_site') }}
                     </a>
                 @endif
                 @if ($mapsLink)
                     <a href="{{ $mapsLink }}" target="_blank" rel="noopener noreferrer"
-                       class="px-3 py-2 text-sm rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-300">
+                       class="ui-btn ui-btn-secondary">
                         {{ __('messages.view_on_maps') }}
                     </a>
                 @endif

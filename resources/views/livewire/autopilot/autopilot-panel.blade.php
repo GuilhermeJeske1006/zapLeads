@@ -1,9 +1,9 @@
 @php
-    $card = 'bg-gray-900 border border-gray-800 rounded-2xl p-5';
-    $input = 'w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 focus-visible:ring-2 focus-visible:ring-green-400';
-    $label = 'block text-xs font-medium text-gray-400 mb-1.5';
-    $primary = 'px-5 py-2.5 bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white text-sm font-medium rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-green-300';
-    $ghost = 'px-3 py-1.5 border border-gray-700 hover:bg-gray-800 text-gray-300 text-xs rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400';
+    $card = 'ui-card';
+    $input = 'ui-control';
+    $label = 'ui-label';
+    $primary = 'ui-btn ui-btn-primary';
+    $ghost = 'ui-btn ui-btn-sm ui-btn-secondary';
     $toggles = [
         ['action' => 'alternarEnvioAutomatico', 'on' => $empresa->prospeccao_envio_automatico, 'title' => 'autopilot_auto_send', 'hint' => 'autopilot_auto_send_hint', 'confirm' => 'autopilot_auto_send_confirm'],
         ['action' => 'alternarBot', 'on' => (bool) $empresa->bot_ativo, 'title' => 'autopilot_bot', 'hint' => 'autopilot_bot_hint', 'confirm' => null],
@@ -24,7 +24,7 @@
                 @endif
             </div>
             <button type="button" wire:click="alternarPiloto" wire:loading.attr="disabled" aria-pressed="{{ $empresa->piloto_ativo ? 'true' : 'false' }}"
-                    class="{{ $empresa->piloto_ativo ? 'px-5 py-2.5 bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 text-sm font-medium rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400' : $primary }}">
+                    class="{{ $empresa->piloto_ativo ? 'px-5 py-2.5 bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 text-sm font-medium rounded-xl' : $primary }}">
                 {{ $empresa->piloto_ativo ? __('messages.autopilot_turn_off') : __('messages.autopilot_turn_on') }}
             </button>
         </div>
@@ -51,7 +51,7 @@
                 <label class="flex items-start gap-3 cursor-pointer" wire:key="{{ $toggle['action'] }}-{{ $toggle['on'] ? 1 : 0 }}">
                     <input type="checkbox" wire:click="{{ $toggle['action'] }}" @checked($toggle['on'])
                            @if ($toggle['confirm'] && !$toggle['on']) wire:confirm="{{ __('messages.' . $toggle['confirm']) }}" @endif
-                           class="mt-0.5 rounded bg-gray-800 border-gray-600 text-green-600 focus:ring-green-500">
+                           class="mt-0.5 rounded bg-gray-800 border-gray-600 text-green-600">
                     <span>
                         <span class="block text-sm text-gray-200">{{ __('messages.' . $toggle['title']) }}</span>
                         <span class="block text-xs text-gray-500">{{ __('messages.' . $toggle['hint']) }}</span>
@@ -68,8 +68,8 @@
             @foreach ([['silencioCutucar', 'nudge_after', 720], ['silencioAvisar', 'alert_after', 1440]] as [$model, $text, $max])
                 <div>
                     <label for="piloto-{{ $model }}" class="{{ $label }}">{{ __("silence.{$text}") }}</label>
-                    <input id="piloto-{{ $model }}" type="number" min="0" max="{{ $max }}" wire:model="{{ $model }}" class="{{ $input }}">
-                    @error($model) <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
+                    <input id="piloto-{{ $model }}" type="number" min="0" max="{{ $max }}" wire:model="{{ $model }}" class="{{ $input }}" @error($model) aria-invalid="true" aria-describedby="piloto-{{ $model }}-error" @enderror>
+                    @error($model) <p id="piloto-{{ $model }}-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                 </div>
             @endforeach
         </div>
@@ -112,11 +112,11 @@
                     <summary class="text-sm text-emerald-300 cursor-pointer">{{ __('prospecting.complete') }}</summary>
                 <form wire:submit="concluirPendencia({{ $task->id }})" class="space-y-2">
                     <label for="task-resolution-{{ $task->id }}" class="{{ $label }}">{{ __('prospecting.resolution') }}</label>
-                    <textarea id="task-resolution-{{ $task->id }}" wire:model="taskResolutions.{{ $task->id }}" maxlength="2000" required class="{{ $input }}"></textarea>
-                    @error('taskResolutions.'.$task->id) <p class="text-xs text-red-300">{{ $message }}</p> @enderror
+                    <textarea id="task-resolution-{{ $task->id }}" wire:model="taskResolutions.{{ $task->id }}" maxlength="2000" required class="{{ $input }}" @error('taskResolutions.'.$task->id) aria-invalid="true" aria-describedby="task-resolution-{{ $task->id }}-error" @enderror></textarea>
+                    @error('taskResolutions.'.$task->id) <p id="task-resolution-{{ $task->id }}-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     <label for="task-next-{{ $task->id }}" class="{{ $label }}">{{ __('prospecting.next_date') }}</label>
-                    <input id="task-next-{{ $task->id }}" type="datetime-local" wire:model="taskNextDates.{{ $task->id }}" required class="{{ $input }}">
-                    @error('taskNextDates.'.$task->id) <p class="text-xs text-red-300">{{ $message }}</p> @enderror
+                    <input id="task-next-{{ $task->id }}" type="datetime-local" wire:model="taskNextDates.{{ $task->id }}" required class="{{ $input }}" @error('taskNextDates.'.$task->id) aria-invalid="true" aria-describedby="task-next-{{ $task->id }}-error" @enderror>
+                    @error('taskNextDates.'.$task->id) <p id="task-next-{{ $task->id }}-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     <button type="submit" class="{{ $ghost }}" wire:loading.attr="disabled">{{ __('prospecting.complete') }}</button>
                 </form>
                 </details>
@@ -134,11 +134,11 @@
             <button type="button" wire:click="ativarOperacao" wire:confirm="{{ __($empresa->prospeccao_envio_automatico ? 'operations.activate_confirm_auto' : 'operations.activate_confirm') }}" class="{{ $primary }}">{{ __('operations.activate') }}</button>
             <button type="button" wire:click="pausarOperacao" class="{{ $ghost }}">{{ __('operations.pause') }}</button>
         </div>
-        @error('operation') <p role="alert" class="text-sm text-red-400">{{ $message }}</p> @enderror
+        @error('operation') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
         <form wire:submit="salvarSupervisao" class="space-y-3">
             <label class="{{ $label }}" for="service-budget">{{ __('operations.service_budget') }}</label>
-            <input id="service-budget" type="number" step="0.1" min="0.1" max="100" wire:model="atendimentoDia" class="{{ $input }}">
-            @error('atendimentoDia') <p class="text-red-400">{{ $message }}</p> @enderror
+            <input id="service-budget" type="number" step="0.1" min="0.1" max="100" wire:model="atendimentoDia" class="{{ $input }}" @error('atendimentoDia') aria-invalid="true" aria-describedby="service-budget-error" @enderror>
+            @error('atendimentoDia') <p id="service-budget-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
             <label class="{{ $label }}" for="digest-frequency">{{ __('operations.digest_frequency') }}</label>
             <select id="digest-frequency" wire:model="resumoFrequencia" class="{{ $input }}">
                 <option value="daily">{{ __('operations.daily') }}</option>
@@ -160,7 +160,7 @@
     {{-- Today --}}
     <section class="grid grid-cols-2 lg:grid-cols-4 gap-3" aria-label="{{ __('messages.autopilot_today') }}">
         @foreach ($stats as $key => $value)
-            <div class="bg-gray-900 border border-gray-800 rounded-2xl p-4">
+            <div class="ui-card">
                 <p class="text-xs text-gray-500">{{ __("messages.{$key}") }}</p>
                 <p class="text-xl font-semibold text-white mt-1 tabular-nums">{{ $value }}</p>
             </div>
@@ -191,7 +191,7 @@
             <div class="flex flex-wrap items-center gap-3 py-3 border-b border-gray-800 last:border-0" wire:key="meeting-{{ $meeting->id }}">
                 <div class="flex-1 min-w-[12rem]">
                     <button type="button" wire:click="$dispatch('open-lead-dossier', { leadId: {{ $meeting->lead_id }} })"
-                            class="text-sm font-medium text-white hover:underline text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400 rounded">
+                            class="text-sm font-medium text-white hover:underline text-left rounded">
                         {{ $meeting->lead?->nome }}
                     </button>
                     <p class="text-xs text-gray-400">{{ $when($meeting->starts_at) }}@if ($meeting->seller) · {{ $meeting->seller->nome }}@endif</p>
@@ -215,8 +215,8 @@
             @foreach ([['abordagensDia', 'autopilot_per_day', '1'], ['buscasDia', 'autopilot_searches_per_day', '1'], ['gastoDia', 'autopilot_budget', '0.1']] as [$model, $text, $step])
                 <div>
                     <label for="piloto-{{ $model }}" class="{{ $label }}">{{ __("messages.{$text}") }}</label>
-                    <input id="piloto-{{ $model }}" type="number" step="{{ $step }}" min="0" wire:model="{{ $model }}" class="{{ $input }}">
-                    @error($model) <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
+                    <input id="piloto-{{ $model }}" type="number" step="{{ $step }}" min="0" wire:model="{{ $model }}" class="{{ $input }}" @error($model) aria-invalid="true" aria-describedby="piloto-{{ $model }}-error" @enderror>
+                    @error($model) <p id="piloto-{{ $model }}-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                 </div>
             @endforeach
             <button type="submit" class="{{ $primary }}" wire:loading.attr="disabled">{{ __('messages.save') }}</button>
@@ -226,27 +226,27 @@
         <form wire:submit="salvarAgenda" class="{{ $card }} space-y-4">
             <h2 class="text-base font-semibold text-white">{{ __('messages.agenda_title') }}</h2>
             <label class="flex items-start gap-3 cursor-pointer">
-                <input type="checkbox" wire:model="agendaAtiva" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-green-600 focus:ring-green-500">
+                <input type="checkbox" wire:model="agendaAtiva" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-green-600">
                 <span class="text-sm text-gray-200">{{ __('messages.agenda_enable') }}</span>
             </label>
             <fieldset>
                 <legend class="{{ $label }}">{{ __('messages.agenda_days') }}</legend>
                 <div class="flex flex-wrap gap-x-4 gap-y-2">
                     @foreach (range(1, 7) as $day)
-                        <label class="flex items-center gap-1.5 text-sm text-gray-300">
-                            <input type="checkbox" value="{{ $day }}" wire:model="agendaDias" class="rounded bg-gray-800 border-gray-600 text-green-600 focus:ring-green-500">
+                        <label class="flex items-center gap-1.5 text-sm text-gray-300" for="f-autopilot-panel-agendaDias">
+                            <input type="checkbox" value="{{ $day }}" wire:model="agendaDias" class="rounded bg-gray-800 border-gray-600 text-green-600">
                             {{ __("messages.weekday_{$day}") }}
                         </label>
                     @endforeach
                 </div>
-                @error('agendaDias') <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
+                @error('agendaDias') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
             </fieldset>
             <div class="grid grid-cols-2 gap-3">
                 @foreach ([['agendaInicio', 'agenda_from', 'time'], ['agendaFim', 'agenda_to', 'time'], ['agendaDuracao', 'agenda_length', 'number'], ['agendaAntecedencia', 'agenda_notice', 'number'], ['agendaHorizonte', 'agenda_horizon', 'number']] as [$model, $text, $type])
                     <div>
                         <label for="piloto-{{ $model }}" class="{{ $label }}">{{ __("messages.{$text}") }}</label>
-                        <input id="piloto-{{ $model }}" type="{{ $type }}" wire:model="{{ $model }}" class="{{ $input }}">
-                        @error($model) <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
+                        <input id="piloto-{{ $model }}" type="{{ $type }}" wire:model="{{ $model }}" class="{{ $input }}" @error($model) aria-invalid="true" aria-describedby="piloto-{{ $model }}-error" @enderror>
+                        @error($model) <p id="piloto-{{ $model }}-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                 @endforeach
             </div>

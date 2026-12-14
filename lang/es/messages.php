@@ -948,4 +948,6 @@ return [
     'prospect_scheduled_mail_line' => ':nome programó una reunión por WhatsApp: :quando. La invitación para tu calendario va adjunta.',
     'prospect_cancelled_mail_subject' => 'Reunión cancelada: :nome',
     'prospect_cancelled_mail_line' => 'La reunión con :nome (:quando) fue cancelada.',
+    'required' => 'obligatorio',
+    'no_results' => 'Sin resultados.',
 ];

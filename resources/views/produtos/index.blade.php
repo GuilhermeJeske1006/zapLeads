@@ -2,7 +2,7 @@
     <x-slot name="title">{{ __('messages.products') }}</x-slot>
 
     <div class="space-y-6">
-        <div class="bg-gray-900/40 border border-gray-800 rounded-2xl p-6">
+        <div class="ui-card">
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <h1 class="text-lg font-semibold text-white">{{ __('messages.products') }}</h1>
@@ -10,7 +10,7 @@
                 </div>
 
                 <a href="{{ route('empresa.edit') }}"
-                   class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 text-sm font-medium rounded-xl transition-colors">
+                   class="ui-btn ui-btn-secondary">
                     {{ __('messages.back_to_company') }}
                 </a>
             </div>
@@ -55,7 +55,7 @@
             </div>
         </div>
 
-        <div class="bg-gray-900/40 border border-gray-800 rounded-2xl p-6">
+        <div class="ui-card">
             <livewire:store.produto-manager :empresa="$empresa" />
         </div>
     </div>

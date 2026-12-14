@@ -1,16 +1,16 @@
 @php
-    $input = 'w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400';
-    $label = 'block text-xs font-medium text-gray-400 mb-1';
-    $card = 'bg-gray-900 border border-gray-800 rounded-2xl p-4';
-    $secondary = 'px-3 py-1.5 text-xs text-gray-200 bg-gray-800 hover:bg-gray-700 rounded-lg transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400';
-    $primary = 'px-3 py-1.5 text-sm font-medium bg-green-600 hover:bg-green-500 text-white rounded-lg transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400';
+    $input = 'ui-control';
+    $label = 'ui-label';
+    $card = 'ui-card';
+    $secondary = 'ui-btn ui-btn-sm ui-btn-secondary';
+    $primary = 'ui-btn ui-btn-sm ui-btn-primary';
 @endphp
 
 <div class="space-y-4">
     <p class="text-sm text-gray-400">{{ __('simulator.subtitle') }}</p>
 
     @if ($erro)
-        <div role="alert" class="px-4 py-3 bg-red-500/10 border border-red-500/30 rounded-xl text-sm text-red-300">{{ $erro }}</div>
+        <div role="alert" class="ui-alert ui-alert-error">{{ $erro }}</div>
     @endif
 
     <div class="grid grid-cols-1 gap-4 xl:grid-cols-[20rem_minmax(0,1fr)_18rem] items-start">
@@ -32,8 +32,8 @@
             @foreach (['nome' => 'lead_name', 'segmento' => 'segment', 'cidade' => 'city', 'decisor' => 'decision_maker', 'resumo' => 'summary', 'gancho' => 'hook', 'dor' => 'pain'] as $campo => $chave)
                 <div>
                     <label for="sim-{{ $campo }}" class="{{ $label }}">{{ __("simulator.{$chave}") }}</label>
-                    <input id="sim-{{ $campo }}" type="text" wire:model="lead.{{ $campo }}" class="{{ $input }}">
-                    @error("lead.{$campo}") <p class="text-xs text-red-400 mt-1">{{ $message }}</p> @enderror
+                    <input id="sim-{{ $campo }}" type="text" wire:model="lead.{{ $campo }}" class="{{ $input }}" @error("lead.{$campo}") aria-invalid="true" aria-describedby="sim-{{ $campo }}-error" @enderror>
+                    @error("lead.{$campo}") <p id="sim-{{ $campo }}-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                 </div>
             @endforeach
 
@@ -58,7 +58,7 @@
             </details>
 
             <label class="flex items-center gap-2 text-sm text-gray-300">
-                <input type="checkbox" wire:model="agenda" class="rounded border-gray-700 bg-gray-800 text-green-600 focus:ring-green-400">
+                <input type="checkbox" wire:model="agenda" class="rounded border-gray-700 bg-gray-800 text-green-600">
                 {{ __('simulator.agenda') }}
             </label>
 
@@ -106,7 +106,7 @@
                                         <button type="button"
                                                 wire:click="escolherAngulo({{ $draft['id'] }}, @js($variante['angulo']), @js($variante['mensagem']))"
                                                 aria-pressed="{{ ($angulos[$draft['id']] ?? null) === $variante['angulo'] ? 'true' : 'false' }}"
-                                                class="px-3 py-1.5 text-xs rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400
+                                                class="px-3 py-1.5 text-xs rounded-full border transition-colors
                                                        {{ ($angulos[$draft['id']] ?? null) === $variante['angulo'] ? 'bg-green-600/20 border-green-600/40 text-green-300' : 'border-gray-700 text-gray-300 hover:bg-gray-800' }}">
                                             {{ __('messages.outreach_angle_' . $variante['angulo']) }}
                                         </button>
@@ -127,12 +127,12 @@
                 @endforeach
 
                 @if ($ativa)
-                    <div class="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
+                    <div class="ui-card overflow-hidden p-0">
                         @if (count($estado['conversations']) > 1)
                             <div class="flex flex-wrap gap-2 px-4 pt-3">
                                 @foreach ($estado['conversations'] as $item)
                                     <button type="button" wire:click="$set('conversa', '{{ $item['telefone'] }}')"
-                                            class="px-3 py-1 text-xs rounded-full border focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400
+                                            class="px-3 py-1 text-xs rounded-full border
                                                    {{ $conversa === $item['telefone'] ? 'bg-green-600/20 border-green-600/40 text-green-300' : 'border-gray-700 text-gray-400' }}">
                                         {{ $item['label'] }}
                                     </button>

@@ -1,12 +1,12 @@
 @php
     $percent = fn (?float $rate) => $rate === null ? '—' : round($rate * 100) . '%';
-    $selectClass = 'px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-200 focus:outline-none focus:border-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-500/40';
+    $selectClass = 'ui-control ui-control-sm w-auto';
     $topo = max(1, $funil['buscados']);
 @endphp
 
 <div class="space-y-6">
     {{-- Funnel --}}
-    <section aria-labelledby="funnel-title" class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+    <section aria-labelledby="funnel-title" class="ui-card">
         <div class="flex flex-wrap items-end justify-between gap-3 mb-5">
             <div>
                 <h2 id="funnel-title" class="text-sm font-semibold text-white">{{ __('messages.funnel_title') }}</h2>
@@ -14,7 +14,7 @@
             </div>
             <div class="flex flex-wrap gap-3">
                 <div>
-                    <label for="funnel-periodo" class="block text-xs text-gray-400 mb-1">{{ __('messages.funnel_period') }}</label>
+                    <label for="funnel-periodo" class="ui-label">{{ __('messages.funnel_period') }}</label>
                     <select id="funnel-periodo" wire:model.live="periodo" @disabled($buscaId !== '') class="{{ $selectClass }} disabled:opacity-50">
                         @foreach (\App\Livewire\Dashboard\ProspectingMetrics::PERIODS as $p)
                             <option value="{{ $p }}">{{ __('messages.funnel_period_' . $p) }}</option>
@@ -22,7 +22,7 @@
                     </select>
                 </div>
                 <div>
-                    <label for="funnel-busca" class="block text-xs text-gray-400 mb-1">{{ __('messages.funnel_search') }}</label>
+                    <label for="funnel-busca" class="ui-label">{{ __('messages.funnel_search') }}</label>
                     <select id="funnel-busca" wire:model.live="buscaId" class="{{ $selectClass }} max-w-64">
                         <option value="">{{ __('messages.funnel_all_searches') }}</option>
                         @foreach ($searches as $s)
@@ -36,7 +36,7 @@
         @if ($funil['buscados'] === 0)
             <p class="text-sm text-gray-400 text-center py-6">
                 {{ __('messages.funnel_empty') }}
-                <a href="{{ route('prospeccao.index') }}" class="text-emerald-400 hover:text-emerald-300 underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded">{{ __('messages.funnel_empty_cta') }}</a>
+                <a href="{{ route('prospeccao.index') }}" class="text-emerald-400 hover:text-emerald-300 underline rounded">{{ __('messages.funnel_empty_cta') }}</a>
             </p>
         @else
             <ol class="space-y-2.5">
@@ -64,36 +64,36 @@
     </section>
 
     {{-- A/B --}}
-    <section aria-labelledby="ab-title" class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+    <section aria-labelledby="ab-title" class="ui-card">
         <h3 id="ab-title" class="text-sm font-semibold text-white">{{ __('messages.ab_title') }}</h3>
         <p class="text-xs text-gray-400 mt-0.5 mb-4">{{ __('messages.ab_subtitle', ['min' => \App\Services\Prospecting\AngleExperiment::MIN_SENDS, 'explore' => \App\Services\Prospecting\AngleExperiment::EXPLORATION]) }}</p>
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div class="lg:col-span-2 overflow-x-auto">
-                <table class="w-full text-sm">
+                <table class="ui-table">
                     <caption class="sr-only">{{ __('messages.ab_by_angle') }}</caption>
                     <thead>
-                        <tr class="text-xs text-gray-400 text-left border-b border-gray-800">
-                            <th scope="col" class="py-2 pr-3 font-medium">{{ __('messages.outreach_angles') }}</th>
-                            <th scope="col" class="py-2 pr-3 font-medium text-right">{{ __('messages.ab_sent') }}</th>
-                            <th scope="col" class="py-2 pr-3 font-medium text-right">{{ __('messages.ab_replies') }}</th>
-                            <th scope="col" class="py-2 font-medium text-right">{{ __('messages.ab_rate') }}</th>
+                        <tr>
+                            <th scope="col">{{ __('messages.outreach_angles') }}</th>
+                            <th scope="col" class="text-right">{{ __('messages.ab_sent') }}</th>
+                            <th scope="col" class="text-right">{{ __('messages.ab_replies') }}</th>
+                            <th scope="col" class="text-right">{{ __('messages.ab_rate') }}</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-gray-800/60">
+                    <tbody>
                         @foreach ($angles as $angle => $row)
                             <tr>
-                                <th scope="row" class="py-2 pr-3 font-normal text-gray-200 text-left">
+                                <th scope="row">
                                     {{ __('messages.outreach_angle_' . $angle) }}
                                     @if ($winner === $angle)
-                                        <span class="ml-1 inline-flex px-2 py-0.5 rounded-full text-xs bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">{{ __('messages.ab_winner') }}</span>
+                                        <span class="ui-badge ui-badge-green ml-1 inline-flex">{{ __('messages.ab_winner') }}</span>
                                     @elseif ($winner === null && $row['envios'] < \App\Services\Prospecting\AngleExperiment::MIN_SENDS)
                                         <span class="block text-xs text-gray-400">{{ __('messages.ab_collecting', ['sent' => $row['envios'], 'min' => \App\Services\Prospecting\AngleExperiment::MIN_SENDS]) }}</span>
                                     @endif
                                 </th>
-                                <td class="py-2 pr-3 text-right tabular-nums text-gray-300">{{ $row['envios'] }}</td>
-                                <td class="py-2 pr-3 text-right tabular-nums text-gray-300">{{ $row['respostas'] }}</td>
-                                <td class="py-2 text-right tabular-nums text-white">{{ $percent($row['taxa']) }}</td>
+                                <td class="text-right tabular-nums">{{ $row['envios'] }}</td>
+                                <td class="text-right tabular-nums">{{ $row['respostas'] }}</td>
+                                <td class="text-right tabular-nums text-white">{{ $percent($row['taxa']) }}</td>
                             </tr>
                         @endforeach
                     </tbody>

@@ -84,9 +84,9 @@ if (auth()->user()?->isMasterAdmin()) {
 @if ($canSwitchTenant && \Illuminate\Support\Facades\Route::has('tenant.switch'))
     <form method="POST" action="{{ route('tenant.switch') }}" class="px-2 pb-2.5 mb-2 border-b border-gray-800/80">
         @csrf
-        <label for="tenant-switcher" class="block px-1 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400">Empresa ativa</label>
+        <label for="tenant-switcher" class="block px-1 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400">{{ __('Empresa ativa') }}</label>
         <select id="tenant-switcher" name="empresa_id" onchange="this.form.submit()"
-                class="w-full px-2.5 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-200 focus:outline-none focus:border-green-500">
+                class="ui-control ui-control-sm">
             @foreach ($accessibleEmpresas as $empOption)
                 <option value="{{ $empOption->id }}" @selected($activeEmpresa && (int) $activeEmpresa->id === (int) $empOption->id)>
                     {{ $empOption->nome }}
@@ -115,7 +115,7 @@ if (auth()->user()?->isMasterAdmin()) {
             @endphp
             <a href="{{ $href }}"
                @if ($isActive) aria-current="page" @endif
-               class="relative flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors group focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400
+               class="relative flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors group
                       {{ $isActive ? 'bg-green-600/15 text-green-300' : 'text-gray-400 hover:text-white hover:bg-gray-800/70' }}">
                 @if ($isActive)
                     <span class="absolute left-0 inset-y-2 w-0.5 rounded-r bg-green-400" aria-hidden="true"></span>

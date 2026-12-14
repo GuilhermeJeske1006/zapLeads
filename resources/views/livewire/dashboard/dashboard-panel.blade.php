@@ -12,7 +12,7 @@
         @endphp
 
         @foreach ($cards as $card)
-            <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+            <div class="ui-card">
                 <div class="flex items-center justify-between mb-3">
                     <span class="text-xs text-gray-400 font-medium uppercase tracking-wide">{{ $card['label'] }}</span>
                     <div class="w-8 h-8 bg-{{ $card['color'] }}-500/10 rounded-lg flex items-center justify-center">
@@ -32,7 +32,7 @@
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {{-- Map --}}
-        <div class="lg:col-span-2 bg-gray-900 border border-gray-800 rounded-2xl p-5">
+        <div class="ui-card lg:col-span-2">
             <div class="flex items-center justify-between mb-4">
                 <h3 class="text-sm font-semibold text-white">{{ __('messages.lead_map') }}</h3>
             </div>
@@ -40,12 +40,12 @@
         </div>
 
         {{-- AI Insights --}}
-        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+        <div class="ui-card">
             <div class="flex items-center justify-between mb-4">
                 <h3 class="text-sm font-semibold text-white">✨ {{ __('messages.ai_insights') }}</h3>
                 <button wire:click="loadAIInsights"
                         wire:loading.attr="disabled"
-                        class="text-xs px-3 py-1 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg transition-colors">
+                        class="ui-btn ui-btn-sm ui-btn-secondary">
                     <span wire:loading.remove wire:target="loadAIInsights">{{ __('messages.generate') }}</span>
                     <span wire:loading wire:target="loadAIInsights">{{ __('messages.loading') }}...</span>
                 </button>
@@ -73,7 +73,7 @@
 
     {{-- Recent Leads & Conversations --}}
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+        <div class="ui-card">
             <h3 class="text-sm font-semibold text-white mb-4">{{ __('messages.recent_leads') }}</h3>
             <div class="space-y-2">
                 @forelse ($recentLeads as $lead)
@@ -96,7 +96,7 @@
             </div>
         </div>
 
-        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+        <div class="ui-card">
             <h3 class="text-sm font-semibold text-white mb-4">{{ __('messages.recent_conversations') }}</h3>
             <div class="space-y-2">
                 @forelse ($recentConversations as $conv)

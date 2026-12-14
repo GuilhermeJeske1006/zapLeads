@@ -27,12 +27,12 @@
                     @endphp
                     <li class="flex items-center gap-1">
                         @if (!$loop->first)
-                            <span class="text-gray-600 px-0.5" aria-hidden="true">›</span>
+                            <span class="text-gray-500 px-0.5" aria-hidden="true">›</span>
                         @endif
                         <button type="button" wire:click="irPara('{{ $key }}')" @disabled($disabled)
                                 @if ($current) aria-current="step" @endif
                                 class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed
-                                       focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400
+
                                        {{ $current ? 'bg-emerald-600/20 text-emerald-200' : 'text-gray-300 hover:text-white hover:bg-gray-800' }}">
                             <span class="w-5 h-5 rounded-full text-xs flex items-center justify-center {{ $current ? 'bg-emerald-500 text-gray-950 font-semibold' : 'bg-gray-800 text-gray-300' }}" aria-hidden="true">{{ $loop->iteration }}</span>
                             {{ $label }}
@@ -49,26 +49,25 @@
 
         <div class="relative" x-data="{ open: false }" @keydown.escape="open = false" @click.outside="open = false">
             <button type="button" @click="open = !open" :aria-expanded="open.toString()" aria-controls="saved-searches"
-                    class="inline-flex items-center gap-1.5 px-3 py-2 text-sm text-gray-200 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg
-                           focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                    class="ui-btn ui-btn-secondary gap-1.5">
                 {{ __('messages.saved_searches') }}
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
             </button>
             <div id="saved-searches" x-show="open" x-cloak x-transition.opacity
-                 class="absolute right-0 z-30 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto bg-gray-900 border border-gray-700 rounded-xl shadow-2xl">
+                 class="ui-card absolute right-0 z-30 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto shadow-2xl p-0">
                 @include('livewire.prospecting.partials.search-history', ['history' => $history, 'timezone' => $timezone, 'compact' => true])
             </div>
         </div>
     </div>
 
     @if ($placesLimited)
-        <p class="px-4 py-3 text-sm rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200">{{ __('messages.prospecting_limited_mode') }}</p>
+        <p class="ui-alert ui-alert-warning" role="status">{{ __('messages.prospecting_limited_mode') }}</p>
     @endif
 
     {{-- ── Passo 1: perfil ── --}}
     @if ($passo === 'perfil')
         <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
-            <form wire:submit="buscar" class="xl:col-span-2 bg-gray-900 border border-gray-800 rounded-2xl p-5 sm:p-6 space-y-6" novalidate>
+            <form wire:submit="buscar" class="ui-card xl:col-span-2 sm:p-6 space-y-6" novalidate>
                 <header>
                     <h2 class="text-base font-semibold text-white">{{ __('messages.prospecting_profile_title') }}</h2>
                     <p class="text-sm text-gray-400 mt-1">{{ __('messages.prospecting_profile_desc') }}</p>
@@ -87,13 +86,12 @@
                      }">
                     <label for="tipo-cliente-input" class="block text-sm font-medium text-gray-200">{{ __('messages.ideal_customer') }}</label>
                     <p id="tipo-cliente-hint" class="text-xs text-gray-400 mt-0.5">{{ __('messages.ideal_customer_hint') }}</p>
-                    <div class="mt-2 flex flex-wrap items-center gap-1.5 px-2.5 py-2 bg-gray-800 border rounded-xl focus-within:border-emerald-500
-                                {{ $errors->has('tiposCliente') ? 'border-red-500' : 'border-gray-700' }}">
+                    <div class="ui-control" @error('tiposCliente') aria-invalid="true" @enderror>
                         <template x-for="(tipo, i) in tipos" :key="tipo">
                             <span class="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-sm text-emerald-100">
                                 <span x-text="tipo"></span>
                                 <button type="button" @click="remove(i)" :aria-label="@js(__('messages.remove')) + ' ' + tipo"
-                                        class="w-5 h-5 flex items-center justify-center rounded-full hover:bg-emerald-500/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                                        class="w-5 h-5 flex items-center justify-center rounded-full hover:bg-emerald-500/30">
                                     <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                                 </button>
                             </span>
@@ -102,9 +100,9 @@
                                @keydown.enter.prevent="add()" @keydown.comma.prevent="add()" @blur="add()"
                                @keydown.backspace="if (novo === '' && tipos.length) remove(tipos.length - 1)"
                                placeholder="{{ __('messages.ideal_customer_placeholder') }}"
-                               class="flex-1 min-w-40 bg-transparent border-0 p-1 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-0">
+                               class="flex-1 min-w-40 bg-transparent border-0 p-1 text-sm text-gray-100 placeholder-gray-500">
                     </div>
-                    @error('tiposCliente') <p class="mt-1 text-xs text-red-400">{{ $message }}</p> @enderror
+                    @error('tiposCliente') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
                 </div>
 
                 {{-- O que você vende --}}
@@ -116,9 +114,8 @@
                     </p>
                     <textarea id="descricao-empresa" wire:model="descricaoEmpresa" rows="2" maxlength="2000" aria-describedby="descricao-hint"
                               placeholder="{{ __('messages.sales_descricao_placeholder') }}"
-                              class="mt-2 w-full px-3.5 py-2.5 bg-gray-800 border rounded-xl text-sm text-gray-100 placeholder-gray-500 resize-y
-                                     focus:outline-none focus:border-emerald-500 {{ $errors->has('descricaoEmpresa') ? 'border-red-500' : 'border-gray-700' }}"></textarea>
-                    @error('descricaoEmpresa') <p class="mt-1 text-xs text-red-400">{{ $message }}</p> @enderror
+                              class="ui-control resize-y" @error('descricaoEmpresa') aria-invalid="true" @enderror></textarea>
+                    @error('descricaoEmpresa') <p id="descricao-empresa-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                 </div>
 
                 {{-- Onde --}}
@@ -139,21 +136,20 @@
                         </span>
                     </label>
 
-                    <label class="flex items-start gap-3 cursor-pointer">
+                    <label class="flex items-start gap-3 cursor-pointer" for="f-prospecting-wizard-onde">
                         <input type="radio" wire:model.live="onde" value="outro" class="mt-1 w-4 h-4 accent-emerald-500">
                         <span class="block text-sm text-gray-100">{{ __('messages.where_other_place') }}</span>
                     </label>
 
-                    @error('onde') <p class="text-xs text-red-400">{{ $message }}</p> @enderror
+                    @error('onde') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
 
                     <div x-show="$wire.onde === 'outro'" x-cloak class="pl-7 space-y-2">
                         <label for="local-busca" class="sr-only">{{ __('messages.where_other_place') }}</label>
                         <input id="local-busca" type="text" wire:model.blur="localBusca" maxlength="150"
                                @keydown.enter.prevent="$wire.localBusca = $el.value; $wire.localizarNoMapa()"
                                placeholder="{{ __('messages.where_other_place_placeholder') }}"
-                               class="w-full px-3.5 py-2.5 bg-gray-800 border rounded-xl text-sm text-gray-100 placeholder-gray-500
-                                      focus:outline-none focus:border-emerald-500 {{ $errors->has('localBusca') ? 'border-red-500' : 'border-gray-700' }}">
-                        @error('localBusca') <p class="text-xs text-red-400">{{ $message }}</p> @enderror
+                               class="ui-control" @error('localBusca') aria-invalid="true" @enderror>
+                        @error('localBusca') <p id="local-busca-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                         <p class="text-xs text-gray-400">{{ __('messages.where_map_hint') }}</p>
                         <div wire:ignore x-data="prospectingMap(@js($mapConfig + [
                                 'mode' => 'picker',
@@ -169,10 +165,10 @@
                     <div class="flex items-center gap-2">
                         <label for="raio" class="text-sm text-gray-200">{{ __('messages.search_radius') }}</label>
                         <input id="raio" type="number" wire:model="raioBuscaKm" min="1" step="any"
-                               class="w-36 px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 focus:outline-none focus:border-emerald-500">
+                               class="ui-control w-36" @error('raioBuscaKm') aria-invalid="true" aria-describedby="raio-error" @enderror>
                         <span class="text-sm text-gray-400">km</span>
                     </div>
-                    @error('raioBuscaKm') <p class="text-xs text-red-400">{{ $message }}</p> @enderror
+                    @error('raioBuscaKm') <p id="raio-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                 </fieldset>
 
                 {{-- Filtros --}}
@@ -185,8 +181,7 @@
 
                 <div class="flex flex-wrap items-center gap-3 pt-1">
                     <button type="submit" wire:loading.attr="disabled" wire:target="buscar"
-                            class="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-medium rounded-xl transition-colors
-                                   focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300">
+                            class="ui-btn ui-btn-primary gap-2">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                         {{ __('messages.find_customers') }}
                     </button>
@@ -194,7 +189,7 @@
                 </div>
             </form>
 
-            <section aria-labelledby="recent-searches" class="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden self-start">
+            <section aria-labelledby="recent-searches" class="ui-card overflow-hidden self-start p-0">
                 <h2 id="recent-searches" class="px-5 py-4 text-sm font-semibold text-white border-b border-gray-800">{{ __('messages.recent_searches') }}</h2>
                 @include('livewire.prospecting.partials.search-history', ['history' => $history->take(5), 'timezone' => $timezone, 'compact' => false])
             </section>
@@ -209,11 +204,10 @@
             {{-- Mapa (recolhível no celular) --}}
             <div class="lg:col-span-2" x-data="{ open: window.matchMedia('(min-width: 1024px)').matches }">
                 <button type="button" @click="open = !open" :aria-expanded="open.toString()" aria-controls="results-map"
-                        class="lg:hidden w-full mb-2 inline-flex items-center justify-center gap-2 px-3 py-2 text-sm text-gray-200 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg
-                               focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                        class="ui-btn ui-btn-secondary lg:hidden w-full mb-2 gap-2">
                     <span x-text="open ? @js(__('messages.hide_map')) : @js(__('messages.show_map'))"></span>
                 </button>
-                <div id="results-map" x-show="open" class="lg:sticky lg:top-0 bg-gray-900 border border-gray-800 rounded-2xl p-3">
+                <div id="results-map" x-show="open" class="ui-card lg:sticky lg:top-0 p-3">
                     <div wire:ignore
                          x-data="prospectingMap(@js($mapConfig + [
                             'mode' => 'results',
@@ -230,7 +224,7 @@
             </div>
 
             {{-- Lista --}}
-            <section aria-labelledby="results-title" class="lg:col-span-3 bg-gray-900 border border-gray-800 rounded-2xl">
+            <section aria-labelledby="results-title" class="ui-card lg:col-span-3 p-0">
                 <div class="px-4 sm:px-5 py-4 border-b border-gray-800 space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <h2 id="results-title" class="text-sm font-semibold text-white">
@@ -238,7 +232,7 @@
                             <span class="ml-1 text-xs font-normal text-gray-400">{{ __('messages.results_count', ['shown' => $leads->count(), 'total' => $totalLeads]) }}</span>
                         </h2>
                         <button type="button" wire:click="ordenarPorScore"
-                                class="text-xs text-gray-300 hover:text-white underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                                class="text-xs text-gray-300 hover:text-white underline rounded">
                             {{ __('messages.sort_by_score') }}
                         </button>
                     </div>
@@ -247,19 +241,17 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                         <button type="button" wire:click="selecionarTop" @disabled($leads->isEmpty())
-                                class="px-3 py-1.5 text-xs text-gray-200 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg disabled:opacity-40
-                                       focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                                class="px-3 py-1.5 text-xs text-gray-200 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg disabled:opacity-40">
                             {{ __('messages.select_top', ['count' => \App\Livewire\Prospecting\ProspectingWizard::TOP]) }}
                         </button>
                         @if (count($selecionados) > 0)
                             <button type="button" wire:click="limparSelecao"
-                                    class="px-3 py-1.5 text-xs text-gray-300 hover:text-white rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                                    class="px-3 py-1.5 text-xs text-gray-300 hover:text-white rounded-lg">
                                 {{ __('messages.clear_selection') }}
                             </button>
                         @endif
                         <button type="button" wire:click="gerarAbordagens" wire:loading.attr="disabled" wire:target="gerarAbordagens" @disabled(count($selecionados) === 0)
-                                class="ml-auto px-3 py-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg disabled:opacity-40 disabled:cursor-not-allowed
-                                       focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300">
+                                class="ui-btn ui-btn-sm ui-btn-primary ml-auto">
                             {{ trans_choice('messages.generate_outreach_selected', count($selecionados), ['count' => count($selecionados)]) }}
                         </button>
                     </div>
@@ -276,14 +268,14 @@
                         <li wire:key="result-{{ $lead->id }}" class="flex items-start gap-3 px-4 sm:px-5 py-3 hover:bg-gray-800/30">
                             <input type="checkbox" wire:model.live="selecionados" value="{{ $lead->id }}" @disabled(!$selectable)
                                    aria-label="{{ __('messages.select_lead', ['nome' => $lead->nome]) }}"
-                                   class="mt-1 w-4 h-4 rounded border-gray-600 bg-gray-800 text-emerald-500 focus:ring-emerald-500 disabled:opacity-30">
+                                   class="mt-1 w-4 h-4 rounded border-gray-600 bg-gray-800 text-emerald-500 disabled:opacity-30">
 
                             <x-lead-score :score="$lead->lead_score" class="mt-0.5 shrink-0" />
 
                             <div class="min-w-0 flex-1">
                                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                                     <button type="button" wire:click="$dispatch('open-lead-dossier', { id: {{ $lead->id }} })"
-                                            class="text-left text-sm font-medium text-white hover:text-emerald-200 break-words rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                                            class="text-left text-sm font-medium text-white hover:text-emerald-200 break-words rounded">
                                         {{ $lead->nome }}
                                     </button>
                                     @if ($lead->status !== 'novo')
@@ -311,8 +303,7 @@
                             @if ($waLink)
                                 <a href="{{ $waLink }}" target="_blank" rel="noopener noreferrer"
                                    aria-label="{{ __('messages.open_whatsapp_with', ['numero' => $lead->nome]) }}"
-                                   class="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366] border border-[#25D366]/30
-                                          focus:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366]">
+                                   class="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366] border border-[#25D366]/30">
                                     <x-icons.whatsapp class="w-4 h-4" />
                                 </a>
                             @endif

@@ -31,17 +31,9 @@
     @stack('styles')
     <style>
         [x-cloak] { display: none !important; }
-        :root { --brand-primary: {{ $brand->primaryColor() }}; --brand-bg: {{ $brand->backgroundColor() }}; }
+        :root { --brand-primary: {{ $brand->primaryColor() }}; --brand-solid: {{ $brand->solidPrimaryColor() }}; --brand-bg: {{ $brand->backgroundColor() }}; }
         .brand-accent { color: var(--brand-primary, #16a34a); }
-        html[data-theme="light"] body { background-color: #f8fafc !important; color: #0f172a !important; }
-        html[data-theme="light"] #app-sidebar, html[data-theme="light"] header { background-color: #ffffff !important; border-color: #e2e8f0 !important; }
-        html[data-theme="light"] #main-content { background-color: #f8fafc !important; color: #0f172a !important; }
-        html[data-theme="light"] #main-content .bg-gray-900, html[data-theme="light"] #main-content .bg-gray-900\/40 { background-color: #ffffff !important; border-color: #e2e8f0 !important; }
-        html[data-theme="light"] #main-content .bg-gray-950, html[data-theme="light"] #main-content .bg-gray-950\/40 { background-color: #f1f5f9 !important; border-color: #e2e8f0 !important; }
-        html[data-theme="light"] #main-content .bg-gray-800 { background-color: #f8fafc !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
-        html[data-theme="light"] #app-sidebar .text-white, html[data-theme="light"] header .text-white, html[data-theme="light"] #main-content .text-white { color: #0f172a !important; }
-        html[data-theme="light"] #main-content .text-gray-200, html[data-theme="light"] #main-content .text-gray-300 { color: #1e293b !important; }
-        html[data-theme="light"] #app-sidebar .text-gray-400, html[data-theme="light"] #main-content .text-gray-400 { color: #475569 !important; }
+        html[data-theme="light"] body, html[data-theme="light"] #main-content { background-color: #f8fafc !important; }
     </style>
 </head>
 <body class="bg-gray-950 text-gray-100 font-inter antialiased" style="background-color: var(--brand-bg, #030712);" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false">
@@ -54,13 +46,13 @@
 
     <aside id="app-sidebar"
            class="hidden md:flex flex-col w-64 bg-gray-900 border-r border-gray-800 flex-shrink-0"
-           :class="sidebarOpen && 'max-md:flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-2xl'">
+           :class="sidebarOpen &&'max-md:flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-2xl'">
         {{-- Logo --}}
         <div class="flex items-center gap-3 px-6 py-5 border-b border-gray-800">
             <img src="{{ $brand->logoUrl() }}" alt="" class="h-8">
             <span class="text-lg font-bold text-white">{{ $brandName }}</span>
             <button type="button" @click="sidebarOpen = false" aria-label="{{ __('messages.close_menu') }}"
-                    class="md:hidden ml-auto w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400">
+                    class="md:hidden ml-auto w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white rounded-lg">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
         </div>
@@ -72,7 +64,7 @@
 
         {{-- User --}}
         <div class="px-3 py-3 border-t border-gray-800" x-data="{ open: false }" @keydown.escape.window="open = false">
-            <button @click="open = !open" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors group {{ request()->routeIs('profile*') ? 'bg-green-600/10 ring-1 ring-green-600/20' : 'hover:bg-gray-800' }}" type="button">
+            <button @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="true" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors group {{ request()->routeIs('profile*') ? 'bg-green-600/10 ring-1 ring-green-600/20' : 'hover:bg-gray-800' }}" type="button">
                 <div class="w-8 h-8 bg-green-600/20 border border-green-600/30 rounded-full flex items-center justify-center text-sm font-semibold text-green-400 shrink-0">
                     {{ strtoupper(substr(auth()->user()->name, 0, 1)) }}
                 </div>
@@ -80,7 +72,7 @@
                     <p class="text-sm font-medium text-white truncate">{{ auth()->user()->name }}</p>
                     <p class="text-xs text-gray-500 truncate">{{ auth()->user()->email }}</p>
                 </div>
-                <svg class="w-4 h-4 text-gray-500 shrink-0 transition-transform" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg class="w-4 h-4 text-gray-500 shrink-0 transition-transform" :class="open ?'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
                 </svg>
             </button>
@@ -95,6 +87,7 @@
                 x-transition:leave-start="opacity-100 translate-y-0"
                 x-transition:leave-end="opacity-0 translate-y-1"
                 @click.outside="open = false"
+                role="menu"
                 class="mt-1 bg-gray-800 border border-gray-700 rounded-lg overflow-hidden shadow-lg"
                 style="display: none"
             >
@@ -105,7 +98,7 @@
                     </svg>
                     {{ __('Profile') }}
                 </a>
-            
+
                 @if (config('services.billing.ui_enabled'))
                     <a href="{{ route('billing.index') }}"
                        class="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-300 hover:bg-gray-700 hover:text-white transition-colors">
@@ -136,15 +129,15 @@
         {{-- Topbar --}}
         <header class="bg-gray-900 border-b border-gray-800 px-4 sm:px-6 py-4 flex items-center gap-3 sm:gap-4">
             <button type="button" @click="sidebarOpen = true" aria-controls="app-sidebar" :aria-expanded="sidebarOpen.toString()" aria-label="{{ __('messages.open_menu') }}"
-                    class="md:hidden w-9 h-9 -ml-1 flex items-center justify-center text-gray-300 hover:text-white hover:bg-gray-800 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400">
+                    class="md:hidden w-9 h-9 -ml-1 flex items-center justify-center text-gray-300 hover:text-white hover:bg-gray-800 rounded-lg">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
             <h1 class="text-lg font-semibold text-white truncate">{{ $title ?? '' }}</h1>
             <div class="ml-auto flex items-center gap-2">
                 <a href="{{ route('lang.switch', 'pt_BR') }}" lang="pt-BR" title="Português" @if (app()->getLocale() === 'pt_BR') aria-current="true" @endif
-                   class="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center px-2.5 py-1.5 sm:px-2 sm:py-1 text-xs rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400 {{ app()->getLocale() === 'pt_BR' ? 'bg-green-600 text-white' : 'text-gray-300 hover:text-white' }}">PT</a>
+                   class="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center px-2.5 py-1.5 sm:px-2 sm:py-1 text-xs rounded    {{ app()->getLocale() === 'pt_BR' ? 'bg-green-600 text-white' : 'text-gray-300 hover:text-white' }}">PT</a>
                 <a href="{{ route('lang.switch', 'es') }}" lang="es" title="Español" @if (app()->getLocale() === 'es') aria-current="true" @endif
-                   class="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center px-2.5 py-1.5 sm:px-2 sm:py-1 text-xs rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400 {{ app()->getLocale() === 'es' ? 'bg-green-600 text-white' : 'text-gray-300 hover:text-white' }}">ES</a>
+                   class="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center px-2.5 py-1.5 sm:px-2 sm:py-1 text-xs rounded    {{ app()->getLocale() === 'es' ? 'bg-green-600 text-white' : 'text-gray-300 hover:text-white' }}">ES</a>
             </div>
         </header>
 
@@ -152,7 +145,7 @@
         <main id="main-content" class="flex-1 min-h-0 overflow-y-auto bg-gray-950">
             <div class="p-4 sm:p-6">
                 @if (session('success'))
-                    <div class="mb-4 px-4 py-3 bg-green-600/20 border border-green-600/30 rounded-xl text-green-400 text-sm">
+                    <div class="ui-alert ui-alert-success mb-4" role="status">
                         {{ session('success') }}
                     </div>
                 @endif
@@ -168,10 +161,10 @@
     x-on:toast.window="message = $event.detail[0]?.message ?? $event.detail.message; type = $event.detail[0]?.type ?? $event.detail.type ?? 'success'; show = true; setTimeout(() => show = false, 3000)"
     x-show="show"
     x-transition
-    aria-live="polite"
-    role="status"
+    :role="type === 'error' ? 'alert' : 'status'"
+    :aria-live="type === 'error' ? 'assertive' : 'polite'"
     class="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl text-sm font-medium shadow-lg"
-    :class="{ success: 'bg-green-600 text-white', info: 'bg-gray-700 text-white' }[type] ?? 'bg-red-600 text-white'"
+    :class="{ success:'bg-green-600 text-white', info: 'bg-gray-700 text-white' }[type] ?? 'bg-red-600 text-white'"
     style="display:none"
 >
     <span x-text="message"></span>

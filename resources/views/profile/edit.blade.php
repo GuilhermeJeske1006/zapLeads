@@ -3,15 +3,15 @@
 
     <div class="max-w-2xl space-y-6">
 
-        <div class="bg-gray-900 border border-gray-800 rounded-xl p-6">
+        <div class="ui-card">
             @include('profile.partials.update-profile-information-form')
         </div>
 
-        <div class="bg-gray-900 border border-gray-800 rounded-xl p-6">
+        <div class="ui-card">
             @include('profile.partials.update-password-form')
         </div>
 
-        <div class="bg-gray-900 border border-gray-800 rounded-xl p-6">
+        <div class="ui-card">
             @include('profile.partials.delete-user-form')
         </div>
 

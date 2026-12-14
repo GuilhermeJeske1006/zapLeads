@@ -1,5 +1,5 @@
 @php
-    $input = 'w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-green-500 transition-colors';
+    $input = 'ui-control';
 @endphp
 
 <div class="space-y-4">
@@ -27,23 +27,23 @@
 
     <form wire:submit="adicionar" class="space-y-3 border-t border-gray-700 pt-4">
         <div>
-            <label for="material-titulo" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.materials_name') }}</label>
-            <input id="material-titulo" type="text" maxlength="80" wire:model="titulo" placeholder="{{ __('messages.materials_name_placeholder') }}" class="{{ $input }}">
-            @error('titulo') <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
+            <label for="material-titulo" class="ui-label">{{ __('messages.materials_name') }}</label>
+            <input id="material-titulo" type="text" maxlength="80" wire:model="titulo" placeholder="{{ __('messages.materials_name_placeholder') }}" class="{{ $input }}" @error('titulo') aria-invalid="true" aria-describedby="material-titulo-error" @enderror>
+            @error('titulo') <p id="material-titulo-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
         </div>
         <div>
-            <label for="material-descricao" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.materials_what') }}</label>
-            <textarea id="material-descricao" rows="2" maxlength="300" wire:model="descricao" placeholder="{{ __('messages.materials_what_placeholder') }}" class="{{ $input }} resize-none"></textarea>
-            @error('descricao') <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
+            <label for="material-descricao" class="ui-label">{{ __('messages.materials_what') }}</label>
+            <textarea id="material-descricao" rows="2" maxlength="300" wire:model="descricao" placeholder="{{ __('messages.materials_what_placeholder') }}" class="{{ $input }} resize-none" @error('descricao') aria-invalid="true" aria-describedby="material-descricao-error" @enderror></textarea>
+            @error('descricao') <p id="material-descricao-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
         </div>
         <div>
-            <label for="material-arquivo" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.materials_file') }}</label>
-            <input id="material-arquivo" type="file" accept="image/png,image/jpeg" wire:model="arquivo" class="text-sm text-gray-400">
-            @error('arquivo') <p class="text-red-400 text-xs mt-1">{{ $message }}</p> @enderror
+            <label for="material-arquivo" class="ui-label">{{ __('messages.materials_file') }}</label>
+            <input id="material-arquivo" type="file" accept="image/png,image/jpeg" wire:model="arquivo" class="text-sm text-gray-400" @error('arquivo') aria-invalid="true" aria-describedby="material-arquivo-error" @enderror>
+            @error('arquivo') <p id="material-arquivo-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
         </div>
         <div class="flex justify-end">
             <button type="submit" wire:loading.attr="disabled" wire:target="arquivo,adicionar"
-                    class="px-6 py-2.5 bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white font-medium rounded-xl transition-colors">
+                    class="ui-btn ui-btn-primary">
                 {{ __('messages.materials_add') }}
             </button>
         </div>

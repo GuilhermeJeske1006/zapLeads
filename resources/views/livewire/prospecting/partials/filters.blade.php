@@ -14,7 +14,7 @@
 <label class="inline-flex items-center gap-2 text-sm text-gray-200">
     {{ __('messages.filter_min_rating') }}
     <select {{ $model }}="notaMin"
-            class="px-2 py-1 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 focus:outline-none focus:border-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-500/40">
+            class="ui-control ui-control-sm w-auto">
         <option value="">{{ __('messages.any') }}</option>
         @foreach (\App\Livewire\Prospecting\ProspectingWizard::RATINGS as $rating)
             <option value="{{ $rating }}">★ {{ str_replace('.', ',', $rating) }}+</option>

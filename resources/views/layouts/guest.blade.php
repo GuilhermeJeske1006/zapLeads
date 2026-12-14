@@ -26,13 +26,11 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
     <style>
-        :root { --brand-primary: {{ $brandConfig['primary_color'] }}; --brand-bg: {{ $brandConfig['background_color'] }}; }
+        :root { --brand-primary: {{ $brandConfig['primary_color'] }}; --brand-solid: {{ app(\App\Services\WhiteLabel\BrandContext::class)->solidPrimaryColor() }}; --brand-bg: {{ $brandConfig['background_color'] }}; }
         .brand-link { color: var(--brand-primary, #16a34a); }
-        .brand-pill-active { background-color: var(--brand-primary, #16a34a); color: #ffffff; }
-        html[data-theme="light"] body { background-color: #f8fafc !important; color: #0f172a !important; }
-        html[data-theme="light"] .wl-side-panel { background-color: #eef2f7 !important; border-color: #cbd5e1 !important; }
-        html[data-theme="light"] .wl-side-panel p.wl-brand-title, html[data-theme="light"] .wl-side-panel p.text-white, html[data-theme="light"] .wl-auth-wrap h1, html[data-theme="light"] .wl-auth-wrap h2 { color: #0f172a !important; }
-        html[data-theme="light"] .wl-side-panel p.text-gray-300, html[data-theme="light"] .wl-auth-wrap label, html[data-theme="light"] .wl-auth-wrap p { color: #334155 !important; }
+        .brand-pill-active { background-color: var(--brand-solid, #15803d); color: #ffffff; }
+        html[data-theme="light"] body { background-color: #f8fafc !important; }
+        html[data-theme="light"] .wl-side-panel { background-color: #eef2f7; }
     </style>
 </head>
 <body class="bg-gray-950 text-gray-100 font-inter antialiased" style="background-color: var(--brand-bg, #030712);">
@@ -46,7 +44,7 @@
 
         <div class="relative z-10 max-w-sm w-full">
             <div class="flex items-center gap-4 mb-10">
-                <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class="h-12  shrink-0">
+                <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class="h-12 shrink-0">
                 <div>
                     <p class="wl-brand-title text-2xl font-bold text-white">{{ $brandConfig['login_title'] }}</p>
                     <p class="text-gray-400 text-sm">{{ $brandConfig['login_subtitle'] ?: __('messages.whatsapp_automation_slogan') }}</p>
@@ -108,7 +106,7 @@
 
         {{-- Mobile logo --}}
         <div class="lg:hidden flex items-center gap-3 mb-8">
-            <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class=" h-10 ">
+            <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class="h-10">
             <span class="text-xl font-bold text-white">{{ $brandConfig['name'] }}</span>
         </div>
 
@@ -118,12 +116,12 @@
             @if (!empty($brandConfig['support_email']) || !empty($brandConfig['support_url']) || !empty($brandConfig['terms_url']))
                 <div class="mt-8 pt-4 border-t border-gray-800/60 flex flex-wrap items-center justify-center gap-4 text-xs text-gray-400">
                     @if (!empty($brandConfig['support_url']))
-                        <a href="{{ $brandConfig['support_url'] }}" target="_blank" rel="noopener noreferrer" class="brand-link hover:underline">Suporte</a>
+                        <a href="{{ $brandConfig['support_url'] }}" target="_blank" rel="noopener noreferrer" class="brand-link hover:underline">{{ __('Suporte') }}</a>
                     @elseif (!empty($brandConfig['support_email']))
                         <a href="mailto:{{ $brandConfig['support_email'] }}" class="brand-link hover:underline">{{ $brandConfig['support_email'] }}</a>
                     @endif
                     @if (!empty($brandConfig['terms_url']))
-                        <a href="{{ $brandConfig['terms_url'] }}" target="_blank" rel="noopener noreferrer" class="brand-link hover:underline">Termos de Uso</a>
+                        <a href="{{ $brandConfig['terms_url'] }}" target="_blank" rel="noopener noreferrer" class="brand-link hover:underline">{{ __('Termos de Uso') }}</a>
                     @endif
                 </div>
             @endif

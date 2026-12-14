@@ -1,5 +1,5 @@
 <x-app-layout>
-    <x-slot name="title">Assinatura</x-slot>
+    <x-slot name="title">{{ __('Assinatura') }}</x-slot>
 
     @php
         $subStatus = $subscription['stripe_status'] ?? null;
@@ -12,13 +12,13 @@
             : ($subActive ? 'bg-green-500/15 text-green-300 border-green-500/30' : ($trialActive ? 'bg-yellow-500/15 text-yellow-300 border-yellow-500/30' : 'bg-red-500/15 text-red-300 border-red-500/30'));
         $label = $user->is_master_admin
             ? 'MASTER'
-            : ($subActive ? strtoupper((string) $subStatus) : ($trialActive ? 'TRIAL' : 'SEM ASSINATURA'));
+            : ($subActive ? strtoupper((string) $subStatus) : ($trialActive ? __('TRIAL') : __('SEM ASSINATURA')));
     @endphp
 
     <div class="space-y-6">
 
         {{-- Plano atual --}}
-        <div class="bg-gray-900/40 border border-gray-800 rounded-2xl p-6">
+        <div class="ui-card">
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <h2 class="text-lg font-semibold text-white">{{ $plan['name'] ?? 'Plano ZapLeads' }}</h2>
@@ -47,12 +47,12 @@
                         @csrf
                         <button type="submit"
                                 onclick="return confirm('{{ __('messages.cancel_subscription_confirm') }}')"
-                                class="px-4 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-300 border border-red-500/30 rounded-xl text-sm font-semibold transition-colors">
+                                class="ui-btn ui-btn-danger-soft">
                             {{ __('messages.cancel_subscription') }}
                         </button>
                     </form>
                     <p class="text-xs text-gray-500 mt-2">
-                        Ao cancelar, sua assinatura permanece ativa até o fim do período pago.
+                        {{ __('Ao cancelar, sua assinatura permanece ativa até o fim do período pago.') }}
                     </p>
                 </div>
             @endif
@@ -60,44 +60,44 @@
             @if (!$subActive && !$trialActive && !$user->is_master_admin)
                 <div class="mt-4 pt-4 border-t border-gray-800">
                     <p class="text-sm text-gray-400">
-                        Nenhuma assinatura ativa. Para reativar, acesse <a href="{{ route('onboarding.plano') }}" class="text-blue-400 hover:underline">Plano → Pagamento</a>.
+                        {{ __('Nenhuma assinatura ativa. Para reativar, acesse') }} <a href="{{ route('onboarding.plano') }}" class="text-blue-400 hover:underline">{{ __('Plano → Pagamento') }}</a>.
                     </p>
                 </div>
             @endif
         </div>
 
         {{-- Pagamentos --}}
-        <div class="bg-gray-900/40 border border-gray-800 rounded-2xl p-6">
-            <h3 class="text-base font-semibold text-white mb-4">Pagamentos</h3>
+        <div class="ui-card">
+            <h3 class="text-base font-semibold text-white mb-4">{{ __('Pagamentos') }}</h3>
 
             @if (!empty($invoices))
                 <div class="overflow-x-auto">
-                    <table class="w-full text-sm">
-                        <thead class="text-xs text-gray-400 uppercase tracking-wide border-b border-gray-800">
+                    <table class="ui-table">
+                        <thead>
                             <tr>
-                                <th class="py-2 pr-3 text-left">Data</th>
-                                <th class="py-2 pr-3 text-left">Total</th>
-                                <th class="py-2 pr-3 text-left">Status</th>
-                                <th class="py-2 pr-3 text-left">Links</th>
+                                <th scope="col">{{ __('Data') }}</th>
+                                <th scope="col">{{ __('Total') }}</th>
+                                <th scope="col">{{ __('Status') }}</th>
+                                <th scope="col">Links</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-gray-800/50">
+                        <tbody>
                             @foreach ($invoices as $inv)
                                 <tr class="hover:bg-gray-800/20 transition-colors">
-                                    <td class="py-2 pr-3 text-gray-200">
+                                    <td>
                                         {{ method_exists($inv, 'date') ? $inv->date()->format('d/m/Y') : '—' }}
                                     </td>
-                                    <td class="py-2 pr-3 text-gray-200">
+                                    <td>
                                         {{ $inv->amountDue() }}
                                     </td>
-                                    <td class="py-2 pr-3 text-gray-400">
+                                    <td class="text-gray-400">
                                         {{ $inv->status ?? '—' }}
                                     </td>
-                                    <td class="py-2 pr-3">
+                                    <td>
                                         @php $stripeInv = $inv->asStripeInvoice(); @endphp
                                         <div class="flex items-center gap-3">
                                             @if (!empty($stripeInv->hosted_invoice_url))
-                                                <a class="text-blue-400 hover:text-blue-300 text-xs" target="_blank" rel="noopener noreferrer" href="{{ $stripeInv->hosted_invoice_url }}">Ver</a>
+                                                <a class="text-blue-400 hover:text-blue-300 text-xs" target="_blank" rel="noopener noreferrer" href="{{ $stripeInv->hosted_invoice_url }}">{{ __('Ver') }}</a>
                                             @endif
                                             @if (!empty($stripeInv->invoice_pdf))
                                                 <a class="text-blue-400 hover:text-blue-300 text-xs" target="_blank" rel="noopener noreferrer" href="{{ $stripeInv->invoice_pdf }}">PDF</a>
@@ -124,7 +124,7 @@
                 @method('DELETE')
                 <button type="submit"
                         onclick="return confirm('{{ __('messages.delete_account_confirm') }}')"
-                        class="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-xl text-sm font-semibold transition-colors">
+                        class="ui-btn ui-btn-danger">
                     {{ __('messages.delete_my_account') }}
                 </button>
             </form>

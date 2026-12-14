@@ -3,28 +3,28 @@
 
     <div class="space-y-6">
         @if (session('status'))
-            <div class="px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm">
+            <div class="ui-alert ui-alert-success" role="status">
                 {{ session('status') }}
             </div>
         @endif
 
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+            <div class="ui-card">
                 <p class="text-xs text-gray-400">Execuções de Agentes ({{ $days }}d)</p>
                 <p class="text-2xl font-bold text-white mt-1">{{ $metrics['agents']['total_runs'] }}</p>
                 <p class="text-xs text-gray-400 mt-1">Sucesso: {{ $metrics['agents']['success_rate_pct'] }}% | Latência média: {{ $metrics['agents']['avg_latency_ms'] }}ms</p>
             </div>
-            <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+            <div class="ui-card">
                 <p class="text-xs text-gray-400">Delegações Multiagente</p>
                 <p class="text-2xl font-bold text-white mt-1">{{ $metrics['delegations']['total'] }}</p>
                 <p class="text-xs text-gray-400 mt-1">Bloqueadas: {{ $metrics['delegations']['blocked'] }}</p>
             </div>
-            <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+            <div class="ui-card">
                 <p class="text-xs text-gray-400">Fila &amp; Recuperação</p>
                 <p class="text-2xl font-bold text-white mt-1">{{ $metrics['queue']['pending_jobs'] }} pendentes</p>
                 <p class="text-xs text-gray-400 mt-1">Falhos: {{ $metrics['queue']['failed_jobs'] }}</p>
             </div>
-            <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+            <div class="ui-card">
                 <div class="flex items-center justify-between gap-2">
                     <p class="text-xs text-gray-400">Custo API ({{ $days }}d)</p>
                     <a href="{{ route('admin.costs.index') }}" class="text-xs text-emerald-400 hover:underline">Detalhar →</a>
@@ -35,7 +35,7 @@
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section class="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
+            <section class="ui-card space-y-3">
                 <div class="flex items-center justify-between gap-2">
                     <h2 class="text-sm font-semibold text-white">Marcas ({{ $brands->count() }})</h2>
                     <a href="{{ route('admin.domains.index') }}" class="text-xs text-emerald-400 hover:underline">Gerenciar →</a>
@@ -47,7 +47,7 @@
                                 <span class="text-gray-200">{{ $b->nome }} ({{ $b->slug }})</span>
                                 <span class="block text-xs text-gray-400">{{ $b->empresas_count }} empresas · {{ $b->domains_count }} domínios</span>
                             </div>
-                            <a href="{{ route('brand.panel.index', $b) }}" class="px-2.5 py-1.5 rounded-lg text-xs bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700 shrink-0">
+                            <a href="{{ route('brand.panel.index', $b) }}" class="ui-btn ui-btn-sm ui-btn-secondary shrink-0">
                                 Painel da Marca
                             </a>
                         </li>
@@ -55,7 +55,7 @@
                 </ul>
             </section>
 
-            <section class="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
+            <section class="ui-card space-y-3">
                 <h2 class="text-sm font-semibold text-white">Tenants ({{ $empresas->count() }})</h2>
                 <ul class="divide-y divide-gray-800 text-sm">
                     @foreach ($empresas as $emp)
@@ -106,7 +106,7 @@
         @endphp
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section class="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-4">
+            <section class="ui-card space-y-4">
                 <h2 class="text-sm font-semibold text-white">Controles Globais — Kill Switch &amp; Fila</h2>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     @foreach (\App\Services\Operations\KillSwitchService::SCOPES as $scope)
@@ -132,19 +132,19 @@
                     @csrf
                     <label for="queue-limit" class="text-gray-400">
                         Limite:
-                        <input id="queue-limit" type="number" name="limit" value="20" min="1" max="100" class="w-20 ml-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-gray-200">
+                        <input id="queue-limit" type="number" name="limit" value="20" min="1" max="100" class="ui-control ui-control-sm w-20 ml-1">
                     </label>
                     <label class="inline-flex items-center gap-1.5 text-gray-300">
                         <input type="checkbox" name="dry_run" value="1" checked>
                         Simular (dry-run)
                     </label>
-                    <button type="submit" class="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 font-medium border border-gray-700">
+                    <button type="submit" class="ui-btn ui-btn-sm ui-btn-secondary">
                         Verificar / Recuperar Fila
                     </button>
                 </form>
             </section>
 
-            <section class="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-4">
+            <section class="ui-card space-y-4">
                 <div>
                     <h2 class="text-sm font-semibold text-white">Franquias Mensais &amp; Implantação (Controle Interno)</h2>
                     <p class="text-xs text-gray-400 mt-1">Configura limites operacionais de uso e controle de implantação sem cobrança automática.</p>
@@ -153,7 +153,7 @@
                     @csrf
                     <div>
                         <label for="quota-empresa" class="block text-gray-400 mb-1">Empresa (Tenant)</label>
-                        <select id="quota-empresa" name="empresa_id" required class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200">
+                        <select id="quota-empresa" name="empresa_id" required class="ui-control">
                             @foreach ($empresas as $emp)
                                 <option value="{{ $emp->id }}">{{ $emp->nome }}</option>
                             @endforeach
@@ -162,25 +162,25 @@
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
                             <label for="quota-runs" class="block text-gray-400 mb-1">Execuções/mês</label>
-                            <input id="quota-runs" type="number" name="monthly_agent_runs_limit" min="1" placeholder="Ilimitado" class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-gray-200">
+                            <input id="quota-runs" type="number" name="monthly_agent_runs_limit" min="1" placeholder="Ilimitado" class="ui-control">
                         </div>
                         <div>
                             <label for="quota-delegations" class="block text-gray-400 mb-1">Delegações/mês</label>
-                            <input id="quota-delegations" type="number" name="monthly_delegations_limit" min="1" placeholder="Ilimitado" class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-gray-200">
+                            <input id="quota-delegations" type="number" name="monthly_delegations_limit" min="1" placeholder="Ilimitado" class="ui-control">
                         </div>
                         <div>
                             <label for="quota-cost" class="block text-gray-400 mb-1">Teto IA (US$)</label>
-                            <input id="quota-cost" type="number" name="monthly_cost_usd_limit" min="0" step="0.01" placeholder="Ilimitado" class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-gray-200">
+                            <input id="quota-cost" type="number" name="monthly_cost_usd_limit" min="0" step="0.01" placeholder="Ilimitado" class="ui-control">
                         </div>
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                             <label for="quota-impl-fee" class="block text-gray-400 mb-1">Implantação (centavos)</label>
-                            <input id="quota-impl-fee" type="number" name="implantation_fee_cents" min="0" value="0" class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-gray-200">
+                            <input id="quota-impl-fee" type="number" name="implantation_fee_cents" min="0" value="0" class="ui-control">
                         </div>
                         <div>
                             <label for="quota-impl-status" class="block text-gray-400 mb-1">Status Implantação</label>
-                            <select id="quota-impl-status" name="implantation_status" class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-gray-200">
+                            <select id="quota-impl-status" name="implantation_status" class="ui-control">
                                 @foreach (\App\Models\TenantQuota::IMPLANTATION_STATUSES as $st)
                                     <option value="{{ $st }}">{{ $implantationLabels[$st] ?? $st }}</option>
                                 @endforeach
@@ -189,16 +189,16 @@
                     </div>
                     <div>
                         <label for="quota-impl-notes" class="block text-gray-400 mb-1">Observações comerciais (opcional)</label>
-                        <input id="quota-impl-notes" type="text" name="implantation_notes" maxlength="255" placeholder="Ex.: Pacote onboarding + 2 agentes" class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-gray-200">
+                        <input id="quota-impl-notes" type="text" name="implantation_notes" maxlength="255" placeholder="Ex.: Pacote onboarding + 2 agentes" class="ui-control">
                     </div>
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-medium">
+                    <button type="submit" class="ui-btn ui-btn-sm ui-btn-primary">
                         Salvar Franquias e Implantação
                     </button>
                 </form>
             </section>
         </div>
 
-        <section class="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
+        <section class="ui-card space-y-3">
             <h2 class="text-sm font-semibold text-white">Auditoria Recente (PII redigida)</h2>
             <ul class="divide-y divide-gray-800 text-xs text-gray-300">
                 @foreach ($auditLogs as $log)

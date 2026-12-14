@@ -34,19 +34,19 @@
             <div class="mt-10 pt-6 border-t border-gray-700/50">
                 <div class="flex items-center gap-6 text-xs text-gray-500">
                     <div class="flex items-center gap-1.5">
-                        <svg class="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
                         </svg>
                         {{ __('messages.secure_payment') }}
                     </div>
                     <div class="flex items-center gap-1.5">
-                        <svg class="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
                         </svg>
-                        Powered by Stripe
+                        {{ __('Powered by Stripe') }}
                     </div>
                 </div>
-                <p class="text-xs text-gray-600 mt-3">{{ __('messages.cancel_anytime') }}</p>
+                <p class="text-xs text-gray-500 mt-3">{{ __('messages.cancel_anytime') }}</p>
             </div>
         </div>
 
@@ -70,7 +70,7 @@
                 <input type="hidden" name="payment_method" id="payment-method-input">
 
                 <div>
-                    <label class="block text-sm font-medium text-gray-300 mb-2">{{ __('messages.card_data') }}</label>
+                    <label class="ui-label">{{ __('messages.card_data') }}</label>
                     <div
                         id="card-element"
                         class="bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 min-h-11"
@@ -81,10 +81,10 @@
                 <button
                     id="submit-btn"
                     type="submit"
-                    class="w-full bg-green-600 hover:bg-green-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold py-3 rounded-lg transition-colors"
+                    class="ui-btn ui-btn-primary w-full"
                 >
                     <span id="btn-text">{{ __('messages.start_free_period') }}</span>
-                    <span id="btn-loading" class="hidden">Processando...</span>
+                    <span id="btn-loading" class="hidden">{{ __('Processando...') }}</span>
                 </button>
 
                 <p class="text-center text-xs text-gray-500">
@@ -154,14 +154,14 @@
             });
         } catch (error) {
             submitBtn.disabled = true;
-            showPaymentError('Não foi possível carregar os campos do cartão. Verifique a chave pública do Stripe e tente novamente.');
+            showPaymentError(__('Não foi possível carregar os campos do cartão. Verifique a chave pública do Stripe e tente novamente.'));
         }
 
         form.addEventListener('submit', async (e) => {
             e.preventDefault();
 
             if (!stripe || !cardElement) {
-                showPaymentError('Os campos do cartão ainda não foram carregados.');
+                showPaymentError(__('Os campos do cartão ainda não foram carregados.'));
                 return;
             }
 

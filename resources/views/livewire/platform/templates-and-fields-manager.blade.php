@@ -1,20 +1,20 @@
 @php
-    $input = 'w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500';
+    $input = 'ui-control';
 @endphp
 
 <div class="space-y-6">
     @if ($feedback !== '')
-        <div class="px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm">
+        <div class="ui-alert ui-alert-success" role="status">
             {{ $feedback }}
         </div>
     @endif
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section class="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-4">
+        <section class="ui-card space-y-4">
             <div>
-                <h2 class="text-sm font-semibold text-white">Templates Comerciais Clonáveis</h2>
+                <h2 class="text-sm font-semibold text-white">{{ __('Templates Comerciais Clonáveis') }}</h2>
                 <p class="text-xs text-gray-400 mt-1">
-                    Clona agentes, workflows e campos personalizados sem sobrescrever customizações existentes.
+                    {{ __('Clona agentes, workflows e campos personalizados sem sobrescrever customizações existentes.') }}
                 </p>
             </div>
 
@@ -27,8 +27,8 @@
                         </div>
                         @if ($canAdmin)
                             <button type="button" wire:click="applyTemplate('{{ $tpl->slug }}')"
-                                    class="shrink-0 px-3 py-1.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-xs font-medium text-gray-200 border border-gray-700">
-                                Aplicar aqui
+                                    class="ui-btn ui-btn-sm ui-btn-secondary shrink-0">
+                                {{ __('Aplicar aqui') }}
                             </button>
                         @endif
                     </div>
@@ -37,44 +37,44 @@
 
             @if ($canAdmin)
                 <form wire:submit="provisionTenant" class="pt-4 border-t border-gray-800 space-y-3">
-                    <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">Provisionar Nova Empresa via Template</h3>
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Provisionar Nova Empresa via Template') }}</h3>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
-                            <label for="prov-tpl" class="block text-xs text-gray-400 mb-1">Template</label>
-                            <select id="prov-tpl" wire:model="templateSlug" class="{{ $input }}">
+                            <label for="prov-tpl" class="ui-label">{{ __('Template') }}</label>
+                            <select id="prov-tpl" wire:model="templateSlug" class="{{ $input }}" @error('templateSlug') aria-invalid="true" aria-describedby="prov-tpl-error" @enderror>
                                 @foreach ($templates as $tpl)
                                     <option value="{{ $tpl->slug }}">{{ $tpl->nome }}</option>
                                 @endforeach
                             </select>
-                            @error('templateSlug') <p class="text-xs text-red-400 mt-1">{{ $message }}</p> @enderror
+                            @error('templateSlug') <p id="prov-tpl-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                         </div>
                         <div>
-                            <label for="prov-empresa" class="block text-xs text-gray-400 mb-1">Nome da nova empresa</label>
-                            <input id="prov-empresa" type="text" wire:model="novaEmpresaNome" placeholder="Ex.: Imobiliária Alfa" class="{{ $input }}">
-                            @error('novaEmpresaNome') <p class="text-xs text-red-400 mt-1">{{ $message }}</p> @enderror
+                            <label for="prov-empresa" class="ui-label">{{ __('Nome da nova empresa') }}</label>
+                            <input id="prov-empresa" type="text" wire:model="novaEmpresaNome" placeholder="{{ __('Ex.: Imobiliária Alfa') }}" class="{{ $input }}" @error('novaEmpresaNome') aria-invalid="true" aria-describedby="prov-empresa-error" @enderror>
+                            @error('novaEmpresaNome') <p id="prov-empresa-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                         </div>
                         <div class="md:col-span-2">
-                            <label for="prov-email" class="block text-xs text-gray-400 mb-1">E-mail do proprietário (usuário existente)</label>
-                            <input id="prov-email" type="email" wire:model="ownerEmail" placeholder="cliente@empresa.com" class="{{ $input }}">
-                            @error('ownerEmail') <p class="text-xs text-red-400 mt-1">{{ $message }}</p> @enderror
+                            <label for="prov-email" class="ui-label">{{ __('E-mail do proprietário (usuário existente)') }}</label>
+                            <input id="prov-email" type="email" wire:model="ownerEmail" placeholder="cliente@empresa.com" class="{{ $input }}" @error('ownerEmail') aria-invalid="true" aria-describedby="prov-email-error" @enderror>
+                            @error('ownerEmail') <p id="prov-email-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                         </div>
                     </div>
                     <label class="flex items-center gap-2 text-xs text-gray-300">
                         <input type="checkbox" wire:model="criarBaseConhecimento">
-                        Criar base de conhecimento inicial vinculada ao agente
+                        {{ __('Criar base de conhecimento inicial vinculada ao agente') }}
                     </label>
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-medium">
-                        Provisionar Empresa
+                    <button type="submit" class="ui-btn ui-btn-sm ui-btn-primary">
+                        {{ __('Provisionar Empresa') }}
                     </button>
                 </form>
             @endif
         </section>
 
-        <section class="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-4">
+        <section class="ui-card space-y-4">
             <div>
                 <h2 class="text-sm font-semibold text-white">Campos Personalizados Tipados ({{ $fields->count() }})</h2>
                 <p class="text-xs text-gray-400 mt-1">
-                    Atributos específicos deste tenant em leads e conversas sem migrations por cliente.
+                    {{ __('Atributos específicos deste tenant em leads e conversas sem migrations por cliente.') }}
                 </p>
             </div>
 
@@ -97,30 +97,30 @@
                         </div>
                         @if ($canAdmin)
                             <button type="button" wire:click="toggleField({{ $field->id }})"
-                                    class="text-xs px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300">
+                                    class="ui-btn ui-btn-sm ui-btn-secondary">
                                 {{ $field->ativo ? 'Desativar' : 'Ativar' }}
                             </button>
                         @endif
                     </div>
                 @empty
-                    <p class="text-xs text-gray-500">Nenhum campo personalizado definido ainda.</p>
+                    <p class="text-xs text-gray-500">{{ __('Nenhum campo personalizado definido ainda.') }}</p>
                 @endforelse
             </div>
 
             @if ($canAdmin)
                 <form wire:submit="saveCustomField" class="pt-4 border-t border-gray-800 space-y-3">
-                    <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">Definir Campo Personalizado</h3>
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Definir Campo Personalizado') }}</h3>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
-                            <label for="cf-entity" class="block text-xs text-gray-400 mb-1">Entidade</label>
+                            <label for="cf-entity" class="ui-label">{{ __('Entidade') }}</label>
                             <select id="cf-entity" wire:model="entityType" class="{{ $input }}">
                                 @foreach ($entityTypes as $et)
-                                    <option value="{{ $et }}">{{ $et === 'lead' ? 'Lead / Contato' : 'Conversa' }}</option>
+                                    <option value="{{ $et }}">{{ $et === 'lead' ? __('Lead / Contato') : __('Conversa') }}</option>
                                 @endforeach
                             </select>
                         </div>
                         <div>
-                            <label for="cf-type" class="block text-xs text-gray-400 mb-1">Tipo</label>
+                            <label for="cf-type" class="ui-label">{{ __('Tipo') }}</label>
                             <select id="cf-type" wire:model.live="fieldType" class="{{ $input }}">
                                 @foreach ($fieldTypes as $ft)
                                     <option value="{{ $ft }}">{{ $ft }}</option>
@@ -128,28 +128,28 @@
                             </select>
                         </div>
                         <div>
-                            <label for="cf-key" class="block text-xs text-gray-400 mb-1">Chave (snake_case)</label>
-                            <input id="cf-key" type="text" wire:model="fieldKey" placeholder="ex.: tipo_imovel" class="{{ $input }}">
-                            @error('fieldKey') <p class="text-xs text-red-400 mt-1">{{ $message }}</p> @enderror
+                            <label for="cf-key" class="ui-label">Chave (snake_case)</label>
+                            <input id="cf-key" type="text" wire:model="fieldKey" placeholder="ex.: tipo_imovel" class="{{ $input }}" @error('fieldKey') aria-invalid="true" aria-describedby="cf-key-error" @enderror>
+                            @error('fieldKey') <p id="cf-key-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                         </div>
                         <div>
-                            <label for="cf-label" class="block text-xs text-gray-400 mb-1">Rótulo</label>
-                            <input id="cf-label" type="text" wire:model="fieldLabel" placeholder="Ex.: Tipo de imóvel" class="{{ $input }}">
-                            @error('fieldLabel') <p class="text-xs text-red-400 mt-1">{{ $message }}</p> @enderror
+                            <label for="cf-label" class="ui-label">{{ __('Rótulo') }}</label>
+                            <input id="cf-label" type="text" wire:model="fieldLabel" placeholder="{{ __('Ex.: Tipo de imóvel') }}" class="{{ $input }}" @error('fieldLabel') aria-invalid="true" aria-describedby="cf-label-error" @enderror>
+                            @error('fieldLabel') <p id="cf-label-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                         </div>
                     </div>
                     @if ($fieldType === 'enum')
                         <div>
-                            <label for="cf-options" class="block text-xs text-gray-400 mb-1">Opções (separadas por vírgula)</label>
+                            <label for="cf-options" class="ui-label">{{ __('Opções (separadas por vírgula)') }}</label>
                             <input id="cf-options" type="text" wire:model="optionsCsv" placeholder="compra, locacao, temporada" class="{{ $input }}">
                         </div>
                     @endif
                     <label class="flex items-center gap-2 text-xs text-gray-300">
                         <input type="checkbox" wire:model="fieldRequired">
-                        Campo obrigatório
+                        {{ __('Campo obrigatório') }}
                     </label>
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-medium">
-                        Salvar Campo
+                    <button type="submit" class="ui-btn ui-btn-sm ui-btn-primary">
+                        {{ __('Salvar Campo') }}
                     </button>
                 </form>
             @endif

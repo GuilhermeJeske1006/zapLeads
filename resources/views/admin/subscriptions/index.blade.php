@@ -2,23 +2,23 @@
     <x-slot name="title">Admin — Assinaturas</x-slot>
 
     <div class="space-y-6">
-        <div class="bg-gray-900/40 border border-gray-800 rounded-2xl p-6">
+        <div class="ui-card">
             <div class="flex flex-col md:flex-row md:items-end gap-3">
                 <div class="flex-1">
-                    <label for="sub-q" class="block text-xs font-medium text-gray-400 mb-1">Buscar</label>
+                    <label for="sub-q" class="ui-label">Buscar</label>
                     <form method="GET" action="{{ route('admin.subscriptions.index') }}">
                         <div class="flex flex-wrap sm:flex-nowrap gap-2">
                             <input id="sub-q" name="q" value="{{ $q }}" placeholder="nome ou email"
-                                   class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors" />
+                                   class="ui-control" />
                             <select id="sub-status" name="status" aria-label="Filtrar por status"
-                                    class="px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors">
+                                    class="ui-control w-auto">
                                 <option value="" {{ $status === '' ? 'selected' : '' }}>Todos</option>
                                 <option value="subscribed" {{ $status === 'subscribed' ? 'selected' : '' }}>Ativos/Trial</option>
                                 <option value="trial" {{ $status === 'trial' ? 'selected' : '' }}>Trial (user)</option>
                                 <option value="unpaid" {{ $status === 'unpaid' ? 'selected' : '' }}>Sem pagamento</option>
                                 <option value="master" {{ $status === 'master' ? 'selected' : '' }}>Master admin</option>
                             </select>
-                            <button class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white text-sm font-semibold rounded-xl transition-colors">
+                            <button class="ui-btn ui-btn-primary">
                                 Filtrar
                             </button>
                         </div>
@@ -27,18 +27,18 @@
             </div>
         </div>
 
-        <div class="bg-gray-900/40 border border-gray-800 rounded-2xl overflow-x-auto">
-            <table class="w-full text-sm">
-                <thead class="bg-gray-900 border-b border-gray-800">
-                    <tr class="text-xs text-gray-400 uppercase tracking-wide">
-                        <th class="px-4 py-3 text-left">{{ __('messages.name') }}</th>
-                        <th class="px-4 py-3 text-left">Acesso</th>
-                        <th class="px-4 py-3 text-left">Stripe</th>
-                        <th class="px-4 py-3 text-left">Assinatura (default)</th>
-                        <th class="px-4 py-3 text-left">Trial (user)</th>
+        <div class="ui-card overflow-x-auto p-0">
+            <table class="ui-table">
+                <thead>
+                    <tr>
+                        <th scope="col">{{ __('messages.name') }}</th>
+                        <th scope="col">Acesso</th>
+                        <th scope="col">Stripe</th>
+                        <th scope="col">Assinatura (default)</th>
+                        <th scope="col">Trial (user)</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-800/50">
+                <tbody>
                     @forelse ($users as $u)
                         @php
                             $sub = $u->subscriptions->firstWhere('type', 'default');
@@ -57,11 +57,11 @@
                         @endphp
 
                         <tr class="hover:bg-gray-800/20 transition-colors">
-                            <td class="px-4 py-3">
+                            <td>
                                 <div class="font-medium text-white">{{ $u->name }}</div>
                                 <div class="text-xs text-gray-400">{{ $u->email }}</div>
                             </td>
-                            <td class="px-4 py-3">
+                            <td>
                                 <span class="inline-flex items-center px-2 py-1 text-xs rounded-lg border {{ $badge }}">
                                     {{ strtoupper($access) }}
                                 </span>
@@ -69,11 +69,11 @@
                                     onboard: {{ $u->onboarding_completed_at ? \Carbon\Carbon::parse($u->onboarding_completed_at)->format('d/m/Y H:i') : '—' }}
                                 </div>
                             </td>
-                            <td class="px-4 py-3">
+                            <td>
                                 <div class="text-xs text-gray-300">customer: {{ $u->stripe_id ?: '—' }}</div>
                                 <div class="text-xs text-gray-500">pm: {{ $u->pm_type ? ($u->pm_type . ' •••• ' . $u->pm_last_four) : '—' }}</div>
                             </td>
-                            <td class="px-4 py-3">
+                            <td>
                                 @if ($sub)
                                     <div class="text-xs text-gray-300">status: {{ $sub->stripe_status }}</div>
                                     <div class="text-xs text-gray-500">price: {{ $sub->stripe_price ?: '—' }}</div>
@@ -83,7 +83,7 @@
                                     <div class="text-xs text-gray-500">—</div>
                                 @endif
                             </td>
-                            <td class="px-4 py-3">
+                            <td>
                                 <div class="text-xs text-gray-300">
                                     {{ $u->trial_ends_at ? \Carbon\Carbon::parse($u->trial_ends_at)->format('d/m/Y H:i') : '—' }}
                                 </div>
@@ -91,7 +91,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="5" class="px-4 py-10 text-center text-gray-500">{{ __('messages.no_users') }}</td>
+                            <td colspan="5" class="ui-table-empty">{{ __('messages.no_users') }}</td>
                         </tr>
                     @endforelse
                 </tbody>

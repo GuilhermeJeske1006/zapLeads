@@ -23,7 +23,7 @@
 
         <div class="flex items-center justify-between">
             <label for="remember_me" class="inline-flex items-center cursor-pointer">
-                <input id="remember_me" type="checkbox" class="rounded border-gray-700 bg-gray-800 text-green-600 shadow-sm focus:ring-green-500 focus:ring-offset-gray-950" name="remember">
+                <input id="remember_me" type="checkbox" class="rounded border-gray-700 bg-gray-800 text-green-600 shadow-sm" name="remember">
                 <span class="ms-2 text-sm text-gray-400">{{ __('Remember me') }}</span>
             </label>
 

@@ -2,7 +2,7 @@
     <div class="grid grid-cols-1 lg:grid-cols-2 shadow-2xl rounded-2xl overflow-hidden">
 
         {{-- Left: form --}}
-        <div class="bg-gray-900 border border-gray-800 lg:border-r-0 lg:rounded-r-none rounded-2xl p-10">
+        <div class="ui-card lg:border-r-0 lg:rounded-r-none p-10">
             <div class="mb-8">
                 <h1 class="text-2xl font-bold text-white mb-2">{{ __('messages.register_title') }}</h1>
                 <p class="text-gray-400 text-sm">{{ __('messages.register_subtitle') }}</p>
@@ -38,7 +38,7 @@
                 </div>
 
                 <x-primary-button class="w-full justify-center py-3 text-sm">
-                    Criar conta →
+                    {{ __('Criar conta →') }}
                 </x-primary-button>
 
                 <p class="text-center text-sm text-gray-400">
@@ -53,8 +53,8 @@
         {{-- Right: benefits panel --}}
         <div class="hidden lg:flex flex-col justify-center bg-gray-800/40 border border-gray-800 rounded-r-2xl p-10">
             <div class="mb-8">
-                <span class="inline-block bg-green-500/15 text-green-400 text-xs font-semibold px-3 py-1.5 rounded-full uppercase tracking-wider mb-4">14 dias grátis</span>
-                <h3 class="text-xl font-bold text-white mb-2">Tudo que você precisa para vender mais</h3>
+                <span class="inline-block bg-green-500/15 text-green-400 text-xs font-semibold px-3 py-1.5 rounded-full uppercase tracking-wider mb-4">{{ __('14 dias grátis') }}</span>
+                <h3 class="text-xl font-bold text-white mb-2">{{ __('Tudo que você precisa para vender mais') }}</h3>
                 <p class="text-gray-400 text-sm">Catálogo digital + WhatsApp + IA — tudo integrado.</p>
             </div>
 
@@ -62,35 +62,35 @@
                 <li class="flex items-start gap-3">
                     <span class="text-xl mt-0.5">📦</span>
                     <div>
-                        <p class="text-sm font-semibold text-white">Catálogo digital</p>
-                        <p class="text-xs text-gray-400 mt-0.5">Link único para seus produtos com fotos e preços</p>
+                        <p class="text-sm font-semibold text-white">{{ __('Catálogo digital') }}</p>
+                        <p class="text-xs text-gray-400 mt-0.5">{{ __('Link único para seus produtos com fotos e preços') }}</p>
                     </div>
                 </li>
                 <li class="flex items-start gap-3">
                     <span class="text-xl mt-0.5">💬</span>
                     <div>
-                        <p class="text-sm font-semibold text-white">WhatsApp integrado</p>
-                        <p class="text-xs text-gray-400 mt-0.5">Receba pedidos direto no WhatsApp, com histórico completo</p>
+                        <p class="text-sm font-semibold text-white">{{ __('WhatsApp integrado') }}</p>
+                        <p class="text-xs text-gray-400 mt-0.5">{{ __('Receba pedidos direto no WhatsApp, com histórico completo') }}</p>
                     </div>
                 </li>
                 <li class="flex items-start gap-3">
                     <span class="text-xl mt-0.5">🤖</span>
                     <div>
-                        <p class="text-sm font-semibold text-white">IA para leads</p>
-                        <p class="text-xs text-gray-400 mt-0.5">Score automático e respostas inteligentes para cada cliente</p>
+                        <p class="text-sm font-semibold text-white">{{ __('IA para leads') }}</p>
+                        <p class="text-xs text-gray-400 mt-0.5">{{ __('Score automático e respostas inteligentes para cada cliente') }}</p>
                     </div>
                 </li>
                 <li class="flex items-start gap-3">
                     <span class="text-xl mt-0.5">📍</span>
                     <div>
-                        <p class="text-sm font-semibold text-white">Prospecção geográfica</p>
-                        <p class="text-xs text-gray-400 mt-0.5">Encontre clientes na sua região diretamente no mapa</p>
+                        <p class="text-sm font-semibold text-white">{{ __('Prospecção geográfica') }}</p>
+                        <p class="text-xs text-gray-400 mt-0.5">{{ __('Encontre clientes na sua região diretamente no mapa') }}</p>
                     </div>
                 </li>
             </ul>
 
             <div class="mt-10 pt-6 border-t border-gray-700/60">
-                <p class="text-xs text-gray-500">Sem compromisso. Cancele quando quiser.</p>
+                <p class="text-xs text-gray-500">{{ __('Sem compromisso. Cancele quando quiser.') }}</p>
             </div>
         </div>
 

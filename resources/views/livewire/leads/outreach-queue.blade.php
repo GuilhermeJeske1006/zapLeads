@@ -1,4 +1,4 @@
-<div class="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden"
+<div class="ui-card overflow-hidden p-0"
      @if ($drafts->contains('status', 'generating')) wire:poll.2s @endif>
 
     <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-gray-800">
@@ -16,8 +16,7 @@
 
             @if (count($selecionados) > 0)
                 <button wire:click="aprovarSelecionados" wire:loading.attr="disabled"
-                        class="px-3 py-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors
-                               focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50">
+                        class="ui-btn ui-btn-sm ui-btn-primary">
                     {{ __('messages.send_selected_via_api', ['count' => count($selecionados)]) }}
                 </button>
             @endif
@@ -27,7 +26,7 @@
     @if ($channel?->isProspectingPaused())
         <div role="alert" class="px-5 py-3 border-b border-gray-800 bg-amber-500/10 text-sm text-amber-200">
             {{ __('messages.channel_paused_banner', ['canal' => $channel->nome, 'motivo' => __('messages.channel_pause_reason_' . $channel->pausa_motivo)]) }}
-            <a href="{{ route('empresa.edit') }}#whatsapp" class="underline hover:text-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded">{{ __('messages.channel_paused_manage') }}</a>
+            <a href="{{ route('empresa.edit') }}#whatsapp" class="underline hover:text-amber-100 rounded">{{ __('messages.channel_paused_manage') }}</a>
         </div>
     @endif
 
@@ -59,8 +58,7 @@
                         </p>
                     </div>
                     <button wire:click="pular({{ $draft->id }})"
-                            class="px-3 py-1.5 text-xs text-gray-300 bg-gray-800 hover:bg-gray-700 rounded-lg transition-colors
-                                   focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400">
+                            class="ui-btn ui-btn-sm ui-btn-secondary">
                         {{ __('messages.cancel_send') }}
                     </button>
                 </div>
@@ -73,13 +71,11 @@
                     </div>
                     <div class="flex gap-2">
                         <button wire:click="tentarDeNovo({{ $draft->id }})"
-                                class="px-3 py-1.5 text-xs text-white bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors
-                                       focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400">
+                                class="ui-btn ui-btn-sm ui-btn-secondary">
                             {{ __('messages.try_again') }}
                         </button>
                         <button wire:click="pular({{ $draft->id }})"
-                                class="px-3 py-1.5 text-xs text-gray-300 bg-gray-800 hover:bg-gray-700 rounded-lg transition-colors
-                                       focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400">
+                                class="ui-btn ui-btn-sm ui-btn-secondary">
                             {{ __('messages.discard') }}
                         </button>
                     </div>
@@ -90,7 +86,7 @@
                     <input type="checkbox" wire:model.live="selecionados" value="{{ $draft->id }}"
                            @disabled($plan['mode'] === 'blocked')
                            aria-label="{{ __('messages.select_lead', ['nome' => $lead->nome]) }}"
-                           class="mt-1 rounded border-gray-600 bg-gray-800 text-emerald-500 focus:ring-emerald-500 disabled:opacity-40">
+                           class="mt-1 rounded border-gray-600 bg-gray-800 text-emerald-500 disabled:opacity-40">
 
                     <div class="flex-1 min-w-0 space-y-2">
                         <div class="flex flex-wrap items-baseline gap-x-2">
@@ -118,7 +114,7 @@
                                     <button type="button"
                                             @click="texto = @js($variante['mensagem']); $wire.escolherVariante({{ $draft->id }}, @js($variante['angulo']))"
                                             aria-pressed="{{ $chosen ? 'true' : 'false' }}"
-                                            class="px-2.5 py-1 text-xs rounded-lg border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400
+                                            class="px-2.5 py-1 text-xs rounded-lg border transition-colors
                                                    {{ $chosen ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300' : 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700' }}">
                                         {{ __('messages.outreach_angle_' . $variante['angulo']) }}
                                     </button>
@@ -140,11 +136,10 @@
 
                         <textarea x-model="texto" @change="$wire.salvarTexto({{ $draft->id }}, texto)" rows="3" maxlength="1000"
                                   aria-label="{{ __('messages.outreach_message_for', ['nome' => $lead->nome]) }}"
-                                  class="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-100
-                                         focus:outline-none focus:border-emerald-500 resize-y"></textarea>
+                                  class="ui-control resize-y"></textarea>
 
                         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span :class="texto.length > 300 ? 'text-amber-400' : 'text-gray-400'">
+                            <span :class="texto.length > 300 ?'text-amber-400' : 'text-gray-400'">
                                 <span x-text="texto.length"></span>/300
                             </span>
 
@@ -169,8 +164,7 @@
                         <div class="flex flex-wrap gap-2 pt-1">
                             <button @click="$wire.enviarPelaApi({{ $draft->id }}, texto)"
                                     @disabled($plan['mode'] === 'blocked')
-                                    class="px-3 py-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors
-                                           focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed">
+                                    class="ui-btn ui-btn-sm ui-btn-primary">
                                 {{ __('messages.send_via_api') }}
                             </button>
 
@@ -179,8 +173,7 @@
                                    target="_blank" rel="noopener noreferrer"
                                    @click="$wire.enviadoPeloMeuWhatsApp({{ $draft->id }}, texto)"
                                    class="px-3 py-1.5 text-xs font-medium bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366]
-                                          border border-[#25D366]/30 rounded-lg transition-colors
-                                          focus:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366]">
+                                          border border-[#25D366]/30 rounded-lg transition-colors">
                                     {{ __('messages.open_in_my_whatsapp') }}
                                 </a>
                             @endif
@@ -188,15 +181,13 @@
                             @if ($draft->isFollowUp())
                                 <button wire:click="respondeu({{ $draft->id }})"
                                         title="{{ __('messages.outreach_he_replied_hint') }}"
-                                        class="px-3 py-1.5 text-xs text-gray-300 bg-gray-800 hover:bg-gray-700 rounded-lg transition-colors
-                                               focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400">
+                                        class="ui-btn ui-btn-sm ui-btn-secondary">
                                     {{ __('messages.lead_replied') }}
                                 </button>
                             @endif
 
                             <button wire:click="pular({{ $draft->id }})"
-                                    class="px-3 py-1.5 text-xs text-gray-300 bg-gray-800 hover:bg-gray-700 rounded-lg transition-colors
-                                           focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400">
+                                    class="ui-btn ui-btn-sm ui-btn-secondary">
                                 {{ __('messages.skip') }}
                             </button>
                         </div>
@@ -212,7 +203,7 @@
         <summary class="cursor-pointer select-none">{{ __('messages.advanced_settings') }}</summary>
         <label class="mt-3 flex items-start gap-2 cursor-pointer">
             <input type="checkbox" wire:click="alternarEnvioAutomatico" @checked($empresa->prospeccao_envio_automatico)
-                   class="mt-0.5 rounded border-gray-600 bg-gray-800 text-emerald-500 focus:ring-emerald-500">
+                   class="mt-0.5 rounded border-gray-600 bg-gray-800 text-emerald-500">
             <span>
                 <span class="text-gray-200">{{ __('messages.outreach_auto_send') }}</span>
                 <span class="block mt-0.5">{{ __('messages.outreach_auto_send_hint') }}</span>

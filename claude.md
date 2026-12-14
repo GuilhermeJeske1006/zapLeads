@@ -190,6 +190,13 @@ app/
 
 `/simulador` runs the real pipeline (review queue, send, inbound, bot, referrals, opt-out, cadence, meetings) for a fictitious lead. Each empresa gets a throwaway SQLite file in `storage/app/simulador` (connection `simulador`), rebuilt on every start; `SimulatorSandbox::run()` swaps database, queue, cache, broadcasting, mail and the WhatsApp provider for the call, and shows owner notifications as events. Nothing is sent and real data is untouched; Claude calls are real and billed.
 
+## UI conventions
+
+- Styles live in `resources/css/app.css` as `ui-*` classes: `ui-control`, `ui-label`, `ui-btn` + `-primary|secondary|ghost|soft|danger`, `ui-card`, `ui-alert-*`, `ui-badge-*`, `ui-table`. Prefer them (or `<x-field>`, `<x-input>`, `<x-select>`, `<x-textarea>`, `<x-button>`, `<x-card>`, `<x-badge>`, `<x-table>`) over ad-hoc Tailwind on controls.
+- Colors: use tokens (`--brand-solid` for filled brand buttons, `--focus`, `--on-accent`); never `!important` theme hacks. Light theme is a CSS-variable remap on `html[data-theme="light"]`.
+- Every control has a label and, on error, `aria-invalid` + `aria-describedby="{id}-error"`; overlays use `role="dialog" aria-modal` + `x-trap` (`<x-modal>`).
+- Strings: `__('Texto PT')` keyed by Portuguese in `lang/es.json` (master-admin `admin/` views stay PT).
+
 ## Multi-language
 
 Supported: `pt_BR`, `es`. Files in `lang/`. Switched via `/lang/{locale}` + session.

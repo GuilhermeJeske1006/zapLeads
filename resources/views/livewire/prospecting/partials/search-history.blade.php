@@ -21,14 +21,12 @@
             <div class="flex flex-wrap gap-2">
                 @if ($item->status !== 'failed')
                     <button type="button" wire:click="abrirBusca({{ $item->id }})" @if ($compact) @click="open = false" @endif
-                            class="px-2.5 py-1 text-xs text-gray-100 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg
-                                   focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                            class="ui-btn ui-btn-sm ui-btn-secondary">
                         {{ __('messages.view_results') }}
                     </button>
                 @endif
                 <button type="button" wire:click="buscarDeNovo({{ $item->id }})" wire:confirm="{{ __('messages.search_again_confirm') }}" @if ($compact) @click="open = false" @endif
-                        class="px-2.5 py-1 text-xs text-emerald-200 bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-600/40 rounded-lg
-                               focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                        class="ui-btn ui-btn-sm ui-btn-soft">
                     {{ __('messages.search_again') }}
                 </button>
             </div>

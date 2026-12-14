@@ -52,9 +52,9 @@
                 <div class="h-1 flex-1 rounded-full {{ $step >= 3 ? 'bg-green-500' : 'bg-gray-800' }}"></div>
             </div>
             <div class="flex justify-between mt-2">
-                <span class="text-xs {{ $step >= 1 ? 'text-green-400' : 'text-gray-600' }}">Conta</span>
-                <span class="text-xs {{ $step >= 2 ? 'text-green-400' : 'text-gray-600' }}">Empresa</span>
-                <span class="text-xs {{ $step >= 3 ? 'text-green-400' : 'text-gray-600' }}">Pagamento</span>
+                <span class="text-xs {{ $step >= 1 ? 'text-green-400' : 'text-gray-500' }}">{{ __('Conta') }}</span>
+                <span class="text-xs {{ $step >= 2 ? 'text-green-400' : 'text-gray-500' }}">{{ __('Empresa') }}</span>
+                <span class="text-xs {{ $step >= 3 ? 'text-green-400' : 'text-gray-500' }}">{{ __('Pagamento') }}</span>
             </div>
         </div>
     </div>
