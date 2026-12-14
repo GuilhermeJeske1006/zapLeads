@@ -437,4 +437,71 @@ class EvolutionCompletionTest extends TestCase
             ->call('toggleField', $otherField->id)
             ->assertNotFound();
     }
+
+    public function test_auto_respond_job_respects_per_conversation_concurrency_lock(): void
+    {
+        config([
+            'agents.engine_enabled' => false,
+            'agents.conversation_lock_wait_seconds' => 0,
+        ]);
+
+        $user = User::factory()->create();
+        $empresa = Empresa::create([
+            'user_id' => $user->id,
+            'nome' => 'Empresa Lock',
+            'slug' => 'empresa-lock-' . \Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(5)),
+            'bot_ativo' => true,
+        ]);
+        $conversation = Conversation::create([
+            'empresa_id' => $empresa->id,
+            'telefone' => '+5511977776666',
+            'telefone_e164' => '+5511977776666',
+            'status' => 'open',
+            'bot_ativo' => true,
+        ]);
+        $message = Message::create([
+            'conversation_id' => $conversation->id,
+            'sender' => 'lead',
+            'message' => 'Oi, tudo bem?',
+            'message_type' => 'text',
+        ]);
+
+        $aiMock = $this->createMock(AIService::class);
+        $aiMock->expects($this->once())->method('gerarMensagem')->willReturn('Olá! Como posso ajudar?');
+        $this->app->instance(AIService::class, $aiMock);
+
+        $waMock = $this->createMock(WhatsAppService::class);
+        $waMock->method('typing')->willReturn(false);
+        $waMock->expects($this->once())->method('sendTextMessage')->willReturn(['success' => true, 'data' => ['id' => 'msg_lock_1', 'status' => 'sent']]);
+        $this->app->instance(WhatsAppService::class, $waMock);
+
+        $tenants = app(\App\Services\Tenancy\TenantContext::class);
+        $lockKey = $tenants->runAs($empresa, fn () => $tenants->cacheKey("auto_respond:conv:{$conversation->id}"));
+        $heldLock = \Illuminate\Support\Facades\Cache::lock($lockKey, 60);
+        $this->assertTrue($heldLock->get());
+
+        try {
+            // While lock is held, concurrent job must skip cleanly without calling AI or sending WhatsApp.
+            (new \App\Jobs\AutoRespondJob($conversation, 'Oi, tudo bem?', $message->id))->handle(
+                app(AIService::class),
+                app(WhatsAppService::class),
+                app(\App\Services\Prospecting\OutreachService::class),
+                app(\App\Services\Agenda\MeetingService::class),
+                app(\App\Services\Agenda\AvailabilityService::class),
+                $tenants,
+            );
+        } finally {
+            $heldLock->release();
+        }
+
+        // Once lock is released, job executes normally exactly once.
+        (new \App\Jobs\AutoRespondJob($conversation, 'Oi, tudo bem?', $message->id))->handle(
+            app(AIService::class),
+            app(WhatsAppService::class),
+            app(\App\Services\Prospecting\OutreachService::class),
+            app(\App\Services\Agenda\MeetingService::class),
+            app(\App\Services\Agenda\AvailabilityService::class),
+            $tenants,
+        );
+    }
 }

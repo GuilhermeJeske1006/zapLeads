@@ -13,4 +13,8 @@ return [
     'max_delegation_depth' => (int) env('AGENT_MAX_DELEGATION_DEPTH', 2),
     'max_delegations_per_run' => (int) env('AGENT_MAX_DELEGATIONS_PER_RUN', 3),
     'delegation_timeout_seconds' => (int) env('AGENT_DELEGATION_TIMEOUT_SECONDS', 30),
+
+    // Per-conversation concurrency lock wait window in AutoRespondJob.
+    'conversation_lock_seconds' => (int) env('AGENT_CONVERSATION_LOCK_SECONDS', 90),
+    'conversation_lock_wait_seconds' => (int) env('AGENT_CONVERSATION_LOCK_WAIT_SECONDS', 10),
 ];

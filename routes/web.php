@@ -144,5 +144,6 @@ Route::middleware(['auth', 'set.locale', 'master.admin', 'domain.access'])->pref
     Route::get('/operacoes', [AdminOperationsController::class, 'index'])->name('operations.index');
     Route::post('/operacoes/kill-switch', [AdminOperationsController::class, 'toggleKillSwitch'])->name('operations.kill-switch');
     Route::post('/operacoes/fila/recuperar', [AdminOperationsController::class, 'recoverQueue'])->name('operations.queue-recover');
+    Route::post('/operacoes/quotas', [AdminOperationsController::class, 'updateQuota'])->name('operations.quotas.update');
     Route::get('/dominios', fn () => view('admin.domains.index'))->name('domains.index');
 });

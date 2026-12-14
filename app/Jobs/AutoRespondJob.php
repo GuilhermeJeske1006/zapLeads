@@ -19,10 +19,14 @@ use App\Services\Prospecting\SilenceFollowUp;
 use App\Services\WhatsAppService;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 
 class AutoRespondJob implements ShouldQueue
@@ -55,7 +59,46 @@ class AutoRespondJob implements ShouldQueue
             return;
         }
 
-        $tenants->runAs($empresa, fn () => $this->respond($ai, $whatsApp, $outreach, $meetings, $availability, $empresa));
+        $tenants->runAs($empresa, function () use ($ai, $whatsApp, $outreach, $meetings, $availability, $empresa, $tenants): void {
+            $ttl = max(10, (int) config('agents.conversation_lock_seconds', 90));
+            $wait = max(0, (int) config('agents.conversation_lock_wait_seconds', 10));
+            $lock = Cache::lock($tenants->cacheKey("auto_respond:conv:{$this->conversation->id}"), $ttl);
+
+            if (!$this->acquireConversationLock($lock, $wait)) {
+                Log::info('AutoRespondJob skipped: conversation lock active', [
+                    'empresa_id' => $empresa->id,
+                    'conversation_id' => $this->conversation->id,
+                    'message_id' => $this->messageId,
+                ]);
+
+                return;
+            }
+
+            try {
+                $this->conversation->refresh()->unsetRelation('empresa');
+                $freshEmpresa = $this->conversation->empresa;
+                if (!$freshEmpresa?->bot_ativo || !$this->conversation->botMayReply()) {
+                    return;
+                }
+
+                $this->respond($ai, $whatsApp, $outreach, $meetings, $availability, $freshEmpresa);
+            } finally {
+                $lock->release();
+            }
+        });
+    }
+
+    private function acquireConversationLock(Lock $lock, int $waitSeconds): bool
+    {
+        if ($waitSeconds <= 0) {
+            return $lock->get();
+        }
+
+        try {
+            return (bool) $lock->block($waitSeconds);
+        } catch (LockTimeoutException) {
+            return false;
+        }
     }
 
     private function respond(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability, Empresa $empresa): void

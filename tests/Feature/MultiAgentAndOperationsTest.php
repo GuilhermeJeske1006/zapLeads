@@ -439,6 +439,56 @@ class MultiAgentAndOperationsTest extends TestCase
         }
     }
 
+    public function test_superadmin_can_update_tenant_quotas_and_implantation_with_audit_and_rbac(): void
+    {
+        [$regularUser, $empresa] = $this->userWithEmpresa();
+        [$superadmin] = $this->userWithEmpresa();
+        $superadmin->forceFill(['is_master_admin' => true])->save();
+
+        // Non-superadmin blocked
+        $this->actingAs($regularUser)
+            ->post(route('admin.operations.quotas.update'), [
+                'empresa_id' => $empresa->id,
+                'monthly_agent_runs_limit' => 500,
+                'implantation_status' => 'pending',
+            ])
+            ->assertForbidden();
+
+        // Superadmin updates quota & implantation (without external payment charging)
+        $this->actingAs($superadmin)
+            ->post(route('admin.operations.quotas.update'), [
+                'empresa_id' => $empresa->id,
+                'monthly_agent_runs_limit' => 500,
+                'monthly_delegations_limit' => 100,
+                'monthly_cost_usd_limit' => 25.50,
+                'implantation_fee_cents' => 150000,
+                'implantation_status' => 'invoiced',
+                'implantation_notes' => 'Implantação fase piloto',
+            ])
+            ->assertRedirect();
+
+        $quota = TenantQuota::where('empresa_id', $empresa->id)->firstOrFail();
+        $this->assertSame(500, $quota->monthly_agent_runs_limit);
+        $this->assertSame(100, $quota->monthly_delegations_limit);
+        $this->assertEqualsWithDelta(25.50, $quota->monthly_cost_usd_limit, 0.001);
+        $this->assertSame(150000, $quota->implantation_fee_cents);
+        $this->assertSame('invoiced', $quota->implantation_status);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'superadmin.tenant_quota_updated',
+            'empresa_id' => $empresa->id,
+            'target_type' => 'tenant_quota',
+            'target_id' => $quota->id,
+        ]);
+
+        // Tenant operations panel reflects configured limits
+        $this->actingAs($regularUser)
+            ->get(route('tenant.operations.index'))
+            ->assertOk()
+            ->assertSee('500 exec.')
+            ->assertSee('invoiced');
+    }
+
     /** @return array{0: User, 1: Empresa} */
     private function userWithEmpresa(array $empresaOverrides = []): array
     {

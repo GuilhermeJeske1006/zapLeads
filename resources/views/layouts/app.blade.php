@@ -32,9 +32,13 @@
     <style>
         [x-cloak] { display: none !important; }
         :root { --brand-primary: {{ $brand->primaryColor() }}; --brand-bg: {{ $brand->backgroundColor() }}; }
+        .brand-accent { color: var(--brand-primary, #16a34a); }
+        html[data-theme="light"] body { background-color: #f8fafc !important; color: #0f172a !important; }
+        html[data-theme="light"] #app-sidebar { background-color: #ffffff !important; border-color: #e2e8f0 !important; }
+        html[data-theme="light"] #app-sidebar .text-white { color: #0f172a !important; }
     </style>
 </head>
-<body class="bg-gray-950 text-gray-100 font-inter antialiased" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false">
+<body class="bg-gray-950 text-gray-100 font-inter antialiased" style="background-color: var(--brand-bg, #030712);" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false">
 
 <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-green-500 focus:text-black focus:rounded-lg focus:font-medium focus:text-sm">{{ __('messages.skip_to_content') }}</a>
 

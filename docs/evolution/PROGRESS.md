@@ -173,8 +173,23 @@
   - Triagem dos `15` registros em `failed_jobs` (`#5` a `#19`): todos são `App\Jobs\SendWhatsAppMessageJob` históricos de 29/04 a 05/05/2026 (`WhatsApp API returned failure`); **não foram reenfileirados** para evitar disparos indevidos de mensagens antigas.
   - Diagrama e tabela de módulos atualizados em `docs/evolution/ARCHITECTURE.md`.
 
+## Relatório — Validação E2E Playwright e Fechamento Final (14/12/2026)
+- **Objetivo**: Validar no navegador real (Playwright + Chromium) todas as telas novas, corrigir achados e fechar os últimos acabamentos técnicos do plano (lock por conversa, tokens reais de tema white label e console completo de `/admin/operacoes` + quotas/implantação sem cobrança externa).
+- **Achados E2E corrigidos (`8197350`)**:
+  - `app/Livewire/Platform/IntegrationsManager.php` e `resources/views/livewire/platform/integrations-manager.blade.php`: corrigida constante inexistente `Integration::AUTH_HEADER` → `Integration::AUTH_API_KEY` (`api_key`) + campo de header customizado.
+  - `resources/views/livewire/dashboard/dashboard-panel.blade.php`: oculto `<livewire:dashboard.prospecting-metrics>` quando o módulo `prospeccao` não está habilitado no `BrandContext`.
+- **Acabamentos finais entregues**:
+  - **Concorrência por conversa**: lock segregado por tenant em `app/Jobs/AutoRespondJob.php` (`Cache::lock($tenants->cacheKey("auto_respond:conv:{$id}"))`) com TTL e espera configuráveis em `config/agents.php`.
+  - **White label visual completo**: aplicação de `--brand-primary`, `--brand-bg`, `data-theme="light"` e links escapados de suporte/termos em `resources/views/layouts/guest.blade.php`, `resources/views/layouts/app.blade.php` e `resources/views/components/primary-button.blade.php`.
+  - **Console operacional `/admin/operacoes` e `/operacoes`**: formulários de kill switch global/por tenant, recuperação de fila (`dry-run` + controlado) e gestão auditada de franquias/implantação (`POST /admin/operacoes/quotas` em `Admin\OperationsController::updateQuota`, sem cobrança externa real), com exibição de limites e alertas em `/operacoes`.
+- **Evidências de testes**:
+  - **Playwright E2E** (ambiente isolado `127.0.0.1:8099` + `marca-b.localhost:8099`): **34/34 asserções OK**, `0` page errors, `0` HTTP 5xx, `0` overflow horizontal em `1440px`, `768px` e `390px`.
+  - **Suíte da plataforma + regressão core**: `106 tests, 679 assertions — OK`.
+  - **Vite build**: `npm run build` — **OK** (`939ms`).
+  - **Suíte completa do repositório**: **717 testes, 2800 asserções** (`687` passaram, `28` pulados por `receita-db` desligado, **0 regressões**; mesmas 2 falhas preexistentes da baseline em `AutonomousFlowTest` por falta de rede no sandbox).
+
 ## Riscos, Pendências e Próximo Passo
-- **Riscos**: Baixo; todas as entregas P0, P1 e P2 são aditivas, isoladas por feature flag e reversíveis (`agents:manage desativar 2` ou `AGENT_ENGINE_ENABLED=false`).
-- **Pendência única sob aprovação comercial**:
+- **Riscos**: Baixo; todas as entregas P0, P1 e P2 estão 100% concluídas, aditivas, isoladas por feature flag e reversíveis (`agents:manage desativar 2` ou `AGENT_ENGINE_ENABLED=false`).
+- **Pendência única fora do escopo técnico (sob aprovação comercial explícita)**:
   1. Integração de cobrança automática real (excedentes/implantação) com gateway de pagamento (proibida sem aprovação explícita).
-- **Próximo passo recomendado**: Monitorar as primeiras execuções do piloto local (`operations:manage status --empresa=2` e `/operacoes`) antes de habilitar novas flags ou ativar em produção.
+- **Próximo passo recomendado**: Monitorar as primeiras execuções do piloto local (`operations:manage status --empresa=2` e `/operacoes`) e, quando aprovado comercialmente, avançar para homologação em ambiente de staging/produção conforme `docs/evolution/MIGRATION.md` e `docs/evolution/OPERATIONS_RUNBOOK.md`.

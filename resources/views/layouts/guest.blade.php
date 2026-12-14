@@ -25,13 +25,21 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
-    <style>:root { --brand-primary: {{ $brandConfig['primary_color'] }}; --brand-bg: {{ $brandConfig['background_color'] }}; }</style>
+    <style>
+        :root { --brand-primary: {{ $brandConfig['primary_color'] }}; --brand-bg: {{ $brandConfig['background_color'] }}; }
+        .brand-link { color: var(--brand-primary, #16a34a); }
+        .brand-pill-active { background-color: var(--brand-primary, #16a34a); color: #ffffff; }
+        html[data-theme="light"] body { background-color: #f8fafc !important; color: #0f172a !important; }
+        html[data-theme="light"] .wl-side-panel { background-color: #eef2f7 !important; border-color: #cbd5e1 !important; }
+        html[data-theme="light"] .wl-side-panel h1, html[data-theme="light"] .wl-side-panel p.text-white, html[data-theme="light"] .wl-auth-wrap h2 { color: #0f172a !important; }
+        html[data-theme="light"] .wl-side-panel p.text-gray-300, html[data-theme="light"] .wl-auth-wrap label, html[data-theme="light"] .wl-auth-wrap p { color: #334155 !important; }
+    </style>
 </head>
-<body class="bg-gray-950 text-gray-100 font-inter antialiased">
+<body class="bg-gray-950 text-gray-100 font-inter antialiased" style="background-color: var(--brand-bg, #030712);">
 <div class="min-h-screen flex">
 
     {{-- Left Panel --}}
-    <div class="hidden lg:flex lg:w-1/2 bg-gray-900 border-r border-gray-800 flex-col items-center justify-center p-12 relative overflow-hidden">
+    <div class="wl-side-panel hidden lg:flex lg:w-1/2 bg-gray-900 border-r border-gray-800 flex-col items-center justify-center p-12 relative overflow-hidden">
         <div class="absolute inset-0 bg-linear-to-br from-green-600/10 via-transparent to-transparent pointer-events-none"></div>
         <div class="absolute -top-40 -right-40 w-96 h-96 bg-green-500/5 rounded-full pointer-events-none"></div>
         <div class="absolute -bottom-40 -left-40 w-96 h-96 bg-green-500/5 rounded-full pointer-events-none"></div>
@@ -93,9 +101,9 @@
     <div class="flex-1 flex flex-col items-center justify-center p-6 lg:p-12">
         <div class="absolute top-4 right-6 flex items-center gap-2">
             <a href="{{ route('lang.switch', 'pt_BR') }}"
-               class="px-2 py-1 text-xs rounded {{ app()->getLocale() === 'pt_BR' ? 'bg-green-600 text-white' : 'text-gray-400 hover:text-white' }}">PT</a>
+               class="px-2 py-1 text-xs rounded {{ app()->getLocale() === 'pt_BR' ? 'brand-pill-active' : 'text-gray-400 hover:text-white' }}">PT</a>
             <a href="{{ route('lang.switch', 'es') }}"
-               class="px-2 py-1 text-xs rounded {{ app()->getLocale() === 'es' ? 'bg-green-600 text-white' : 'text-gray-400 hover:text-white' }}">ES</a>
+               class="px-2 py-1 text-xs rounded {{ app()->getLocale() === 'es' ? 'brand-pill-active' : 'text-gray-400 hover:text-white' }}">ES</a>
         </div>
 
         {{-- Mobile logo --}}
@@ -104,8 +112,21 @@
             <span class="text-xl font-bold text-white">{{ $brandConfig['name'] }}</span>
         </div>
 
-        <div class="w-full max-w-sm">
+        <div class="wl-auth-wrap w-full max-w-sm">
             {{ $slot }}
+
+            @if (!empty($brandConfig['support_email']) || !empty($brandConfig['support_url']) || !empty($brandConfig['terms_url']))
+                <div class="mt-8 pt-4 border-t border-gray-800/60 flex flex-wrap items-center justify-center gap-4 text-xs text-gray-400">
+                    @if (!empty($brandConfig['support_url']))
+                        <a href="{{ $brandConfig['support_url'] }}" target="_blank" rel="noopener noreferrer" class="brand-link hover:underline">Suporte</a>
+                    @elseif (!empty($brandConfig['support_email']))
+                        <a href="mailto:{{ $brandConfig['support_email'] }}" class="brand-link hover:underline">{{ $brandConfig['support_email'] }}</a>
+                    @endif
+                    @if (!empty($brandConfig['terms_url']))
+                        <a href="{{ $brandConfig['terms_url'] }}" target="_blank" rel="noopener noreferrer" class="brand-link hover:underline">Termos de Uso</a>
+                    @endif
+                </div>
+            @endif
         </div>
     </div>
 </div>

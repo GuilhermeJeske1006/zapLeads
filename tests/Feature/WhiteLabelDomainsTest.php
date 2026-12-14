@@ -308,6 +308,43 @@ class WhiteLabelDomainsTest extends TestCase
         $this->assertSame('lax', config('session.same_site'));
     }
 
+    public function test_white_label_login_applies_theme_tokens_and_support_terms_links(): void
+    {
+        config(['domains.enabled' => true]);
+
+        $brand = Brand::create([
+            'slug' => 'marca-theme',
+            'nome' => 'Marca Theme',
+            'cor_primaria' => '#2563eb',
+            'cor_fundo' => '#0f172a',
+            'tema' => 'light',
+            'login_titulo' => 'Acesso Parceiro',
+            'suporte_url' => 'https://suporte.parceiro.example',
+            'termos_url' => 'https://termos.parceiro.example',
+            'ativo' => true,
+        ]);
+
+        Domain::create([
+            'hostname' => 'portal.parceiro.example',
+            'tipo' => Domain::TYPE_PARTNER,
+            'brand_id' => $brand->id,
+            'status' => Domain::STATUS_ACTIVE,
+            'verification_token' => 'tok-theme-1',
+            'dns_verified_at' => now(),
+            'tls_provider' => 'manual',
+            'tls_status' => Domain::TLS_ACTIVE,
+            'activated_at' => now(),
+        ]);
+
+        $this->get('http://portal.parceiro.example/login')
+            ->assertOk()
+            ->assertSee('data-theme="light"', false)
+            ->assertSee('--brand-primary: #2563eb', false)
+            ->assertSee('var(--brand-primary, #16a34a)', false)
+            ->assertSee('https://suporte.parceiro.example', false)
+            ->assertSee('https://termos.parceiro.example', false);
+    }
+
     public function test_domains_manage_artisan_command_lifecycle(): void
     {
         [, $empresa] = $this->userWithEmpresa();
