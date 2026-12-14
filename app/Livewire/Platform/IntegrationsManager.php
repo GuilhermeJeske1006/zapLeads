@@ -61,8 +61,8 @@ class IntegrationsManager extends Component
         $credentials = null;
         if ($this->intAuthType === Integration::AUTH_BEARER && trim($this->intSecretToken) !== '') {
             $credentials = ['token' => trim($this->intSecretToken)];
-        } elseif ($this->intAuthType === Integration::AUTH_HEADER && trim($this->intSecretToken) !== '') {
-            $credentials = ['value' => trim($this->intSecretToken)];
+        } elseif ($this->intAuthType === Integration::AUTH_API_KEY && trim($this->intSecretToken) !== '') {
+            $credentials = ['api_key' => trim($this->intSecretToken)];
         }
 
         try {

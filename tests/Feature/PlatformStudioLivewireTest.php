@@ -224,6 +224,45 @@ class PlatformStudioLivewireTest extends TestCase
         $this->assertNotSame($oldToken, $domain->verification_token);
     }
 
+    public function test_integrations_manager_supports_none_and_api_key_auth_without_error(): void
+    {
+        [$owner, $empresa] = $this->userWithEmpresa();
+
+        Livewire::actingAs($owner)
+            ->test(IntegrationsManager::class, ['empresa' => $empresa])
+            ->set('intNome', 'Webhook Aberto')
+            ->set('intBaseUrl', 'https://erp.cliente.example')
+            ->set('intAuthType', Integration::AUTH_NONE)
+            ->call('createIntegration')
+            ->assertHasNoErrors();
+
+        Livewire::actingAs($owner)
+            ->test(IntegrationsManager::class, ['empresa' => $empresa])
+            ->set('intNome', 'ERP ApiKey')
+            ->set('intBaseUrl', 'https://erp.cliente.example')
+            ->set('intAuthType', Integration::AUTH_API_KEY)
+            ->set('intAuthHeader', 'X-ERP-Key')
+            ->set('intSecretToken', 'secret-api-key-123')
+            ->call('createIntegration')
+            ->assertHasNoErrors();
+
+        $apiKeyInt = Integration::where('empresa_id', $empresa->id)->where('nome', 'ERP ApiKey')->firstOrFail();
+        $this->assertSame(Integration::AUTH_API_KEY, $apiKeyInt->auth_type);
+        $this->assertSame(['X-ERP-Key' => 'secret-api-key-123'], $apiKeyInt->authHeaders());
+    }
+
+    public function test_dashboard_hides_prospecting_widget_when_prospeccao_module_is_disabled(): void
+    {
+        [$owner, $empresa] = $this->userWithEmpresa([
+            'modulos_habilitados' => ['dashboard', 'chat', 'empresa'],
+        ]);
+
+        $this->actingAs($owner)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSee(route('prospeccao.index'), false);
+    }
+
     /** @return array{0: User, 1: Empresa} */
     private function userWithEmpresa(array $overrides = []): array
     {

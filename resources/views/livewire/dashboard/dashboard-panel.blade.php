@@ -26,7 +26,9 @@
         @endforeach
     </div>
 
-    <livewire:dashboard.prospecting-metrics :empresa="$empresa" />
+    @if (app(\App\Services\WhiteLabel\BrandContext::class)->hasModule('prospeccao', $empresa))
+        <livewire:dashboard.prospecting-metrics :empresa="$empresa" />
+    @endif
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {{-- Map --}}

@@ -38,13 +38,16 @@
                     <input type="url" wire:model="intBaseUrl" placeholder="https://api.cliente.example" class="{{ $input }}">
                     @error('intBaseUrl') <p class="text-xs text-red-400">{{ $message }}</p> @enderror
                     <div class="grid grid-cols-2 gap-2">
-                        <select wire:model="intAuthType" class="{{ $input }}">
+                        <select wire:model.live="intAuthType" class="{{ $input }}">
                             <option value="none">Sem autenticação</option>
                             <option value="bearer">Bearer Token</option>
-                            <option value="header">Header Customizado</option>
+                            <option value="api_key">API Key (Header)</option>
                         </select>
                         <input type="text" wire:model="intHealthPath" placeholder="/health" class="{{ $input }}">
                     </div>
+                    @if ($intAuthType === 'api_key')
+                        <input type="text" wire:model="intAuthHeader" placeholder="Header (padrão: X-API-Key)" class="{{ $input }}">
+                    @endif
                     <input type="password" wire:model="intSecretToken" placeholder="Token/Chave (armazenado criptografado)" class="{{ $input }}">
                     <button type="submit" class="w-full py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-sm font-medium">
                         Salvar Integração
