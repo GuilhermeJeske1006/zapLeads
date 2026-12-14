@@ -3,10 +3,12 @@
 namespace App\Livewire\Platform;
 
 use App\Models\Agent;
+use App\Models\AgentRun;
 use App\Models\AgentVersion;
 use App\Models\Empresa;
 use App\Models\KnowledgeBase;
 use App\Models\Tool;
+use App\Services\Agents\AgentEngine;
 use App\Services\Agents\AgentService;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\RoleAccessService;
@@ -53,6 +55,12 @@ class AgentsManager extends Component
 
     public string $feedback = '';
 
+    // Shadow-mode sandbox simulator (zero external side effects)
+    public string $simMensagem = '';
+    public ?int $simVersionId = null;
+    /** @var array<string, mixed>|null */
+    public ?array $simResultado = null;
+
     public function mount(Empresa $empresa): void
     {
         $this->empresa = $empresa;
@@ -85,6 +93,8 @@ class AgentsManager extends Component
         $this->maxDelegations = (int) ($cfg['limites']['max_delegations'] ?? 0);
         $this->maxDelegationDepth = (int) ($cfg['limites']['max_delegation_depth'] ?? 1);
         $this->timeoutSeconds = (int) ($cfg['limites']['timeout_seconds'] ?? 60);
+        $this->simVersionId = $agent->published_version_id ?: $latest?->id;
+        $this->simResultado = null;
     }
 
     public function toggleEngine(): void
@@ -261,6 +271,27 @@ class AgentsManager extends Component
         $this->feedback = $agent->ativo ? "Agente '{$agent->nome}' ativado." : "Agente '{$agent->nome}' desativado.";
     }
 
+    public function simulateSelected(): void
+    {
+        abort_unless(app(RoleAccessService::class)->canOperateTenant(auth()->user(), $this->empresa), 403);
+        $agent = $this->selectedAgent();
+        if (!$agent) {
+            return;
+        }
+
+        try {
+            $this->simResultado = app(AgentEngine::class)->simulate(
+                empresa: $this->empresa,
+                agent: $agent,
+                incomingText: $this->simMensagem,
+                versionId: $this->simVersionId ?: null,
+            );
+        } catch (InvalidArgumentException $e) {
+            $this->addError('simMensagem', $e->getMessage());
+            $this->simResultado = null;
+        }
+    }
+
     private function selectedAgent(): ?Agent
     {
         return $this->selectedAgentId
@@ -291,6 +322,13 @@ class AgentsManager extends Component
             'availableTools' => Tool::where('empresa_id', $this->empresa->id)->where('ativo', true)->orderBy('name')->get(),
             'availableBases' => KnowledgeBase::where('empresa_id', $this->empresa->id)->where('ativo', true)->orderBy('nome')->get(),
             'availableDelegates' => $agents->when($selected, fn ($c) => $c->where('id', '!=', $selected->id))->where('ativo', true),
+            'recentRuns' => $selected
+                ? AgentRun::where('empresa_id', $this->empresa->id)
+                    ->where('agent_id', $selected->id)
+                    ->latest('id')
+                    ->limit(10)
+                    ->get()
+                : collect(),
         ]);
     }
 }

@@ -8,6 +8,7 @@ use App\Models\Message;
 use App\Services\Agents\AgentEngine;
 use App\Services\Agents\ProspectingAgentAdapter;
 use App\Services\Tenancy\TenantContext;
+use App\Services\Workflows\WorkflowEngine;
 use App\Services\Agenda\AvailabilityService;
 use App\Services\Agenda\MeetingService;
 use App\Services\AIService;
@@ -205,6 +206,17 @@ class AutoRespondJob implements ShouldQueue
                 $handingOver = true;
             }
         } else {
+            // Opt-in workflow dispatch for non-prospect conversations (prospection stays untouched).
+            $workflowResult = app(WorkflowEngine::class)->dispatchForMessage(
+                $empresa,
+                $this->conversation,
+                $this->incomingText,
+                $this->conversation->lead,
+            );
+            if ($workflowResult['handoff']) {
+                return;
+            }
+
             // The empresa's configurable agent when switched on; otherwise (and on failure) the legacy bot.
             $answer = app(AgentEngine::class)->reply($this->conversation, $this->incomingText, $this->messageId);
             $aiResponse = $answer['mensagem'];

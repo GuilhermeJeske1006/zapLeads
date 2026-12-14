@@ -6,23 +6,31 @@ use App\Models\Brand;
 use App\Models\Domain;
 use App\Models\Empresa;
 use App\Services\Operations\AuditLogger;
+use App\Services\WhiteLabel\BrandConfig;
 use App\Services\WhiteLabel\DomainService;
 use InvalidArgumentException;
 use Livewire\Component;
 
 /**
  * Superadmin Livewire CRUD for White Label Brands and Custom Domains:
- * create validated brands, register domains, verify DNS TXT/CNAME, provision TLS, and revoke.
+ * create/edit validated brands, link brands to empresas, register domains, verify DNS, provision TLS, and revoke.
  */
 class DomainsManager extends Component
 {
-    // Brand form
+    // Brand create/edit form
+    public ?int $editingBrandId = null;
     public string $brandSlug = '';
     public string $brandNome = '';
     public string $brandCorPrimaria = '#16a34a';
     public string $brandCorFundo = '#030712';
     public string $brandTema = 'dark';
     public string $brandSuporteEmail = '';
+    public string $brandSuporteUrl = '';
+    public string $brandTermosUrl = '';
+
+    // Assign brand to empresa
+    public ?int $assignBrandId = null;
+    public ?int $assignEmpresaId = null;
 
     // Domain form
     public ?int $domainBrandId = null;
@@ -35,21 +43,60 @@ class DomainsManager extends Component
     public function mount(): void
     {
         $this->authorizeSuperAdmin();
-        $this->domainBrandId = Brand::orderBy('id')->value('id');
+        $firstBrandId = Brand::orderBy('id')->value('id');
+        $this->domainBrandId = $firstBrandId;
+        $this->assignBrandId = $firstBrandId;
+    }
+
+    public function editBrand(int $brandId): void
+    {
+        $this->authorizeSuperAdmin();
+        $brand = Brand::findOrFail($brandId);
+        $this->editingBrandId = $brand->id;
+        $this->brandSlug = $brand->slug;
+        $this->brandNome = $brand->nome;
+        $this->brandCorPrimaria = $brand->cor_primaria ?: '#16a34a';
+        $this->brandCorFundo = $brand->cor_fundo ?: '#030712';
+        $this->brandTema = $brand->tema ?: 'dark';
+        $this->brandSuporteEmail = (string) ($brand->suporte_email ?? '');
+        $this->brandSuporteUrl = (string) ($brand->suporte_url ?? '');
+        $this->brandTermosUrl = (string) ($brand->termos_url ?? '');
+    }
+
+    public function cancelBrandEdit(): void
+    {
+        $this->reset('editingBrandId', 'brandSlug', 'brandNome', 'brandSuporteEmail', 'brandSuporteUrl', 'brandTermosUrl');
+        $this->brandCorPrimaria = '#16a34a';
+        $this->brandCorFundo = '#030712';
+        $this->brandTema = 'dark';
     }
 
     public function createBrand(): void
     {
         $this->authorizeSuperAdmin();
+        $payload = [
+            'slug' => $this->brandSlug,
+            'nome' => $this->brandNome,
+            'cor_primaria' => $this->brandCorPrimaria,
+            'cor_fundo' => $this->brandCorFundo,
+            'tema' => $this->brandTema,
+            'suporte_email' => $this->brandSuporteEmail ?: null,
+            'suporte_url' => $this->brandSuporteUrl ?: null,
+            'termos_url' => $this->brandTermosUrl ?: null,
+        ];
+
         try {
-            $brand = app(DomainService::class)->createBrand([
-                'slug' => $this->brandSlug,
-                'nome' => $this->brandNome,
-                'cor_primaria' => $this->brandCorPrimaria,
-                'cor_fundo' => $this->brandCorFundo,
-                'tema' => $this->brandTema,
-                'suporte_email' => $this->brandSuporteEmail ?: null,
-            ]);
+            if ($this->editingBrandId) {
+                $brand = Brand::findOrFail($this->editingBrandId);
+                $normalized = BrandConfig::normalize(array_merge($payload, ['slug' => $brand->slug]));
+                $brand->update($normalized);
+                $action = 'brand.updated';
+                $msg = "Marca '{$brand->nome}' atualizada.";
+            } else {
+                $brand = app(DomainService::class)->createBrand($payload);
+                $action = 'brand.created';
+                $msg = "Marca '{$brand->nome}' criada.";
+            }
         } catch (InvalidArgumentException $e) {
             $this->addError('brandNome', $e->getMessage());
 
@@ -57,7 +104,7 @@ class DomainsManager extends Component
         }
 
         app(AuditLogger::class)->record(
-            action: 'brand.created',
+            action: $action,
             actor: auth()->user(),
             brand: $brand,
             targetType: 'brand',
@@ -65,9 +112,36 @@ class DomainsManager extends Component
             context: ['slug' => $brand->slug],
         );
 
-        $this->reset('brandSlug', 'brandNome', 'brandSuporteEmail');
+        $this->cancelBrandEdit();
         $this->domainBrandId = $brand->id;
-        $this->feedback = "Marca '{$brand->nome}' criada.";
+        $this->assignBrandId = $brand->id;
+        $this->feedback = $msg;
+    }
+
+    public function assignBrandToEmpresa(): void
+    {
+        $this->authorizeSuperAdmin();
+        if (!$this->assignEmpresaId) {
+            return;
+        }
+
+        $empresa = Empresa::findOrFail($this->assignEmpresaId);
+        $brand = $this->assignBrandId ? Brand::findOrFail($this->assignBrandId) : null;
+        $empresa->update(['brand_id' => $brand?->id]);
+
+        app(AuditLogger::class)->record(
+            action: 'brand.assigned_to_empresa',
+            actor: auth()->user(),
+            empresa: $empresa,
+            brand: $brand,
+            targetType: 'empresa',
+            targetId: $empresa->id,
+            context: ['brand_id' => $brand?->id],
+        );
+
+        $this->feedback = $brand
+            ? "Empresa '{$empresa->nome}' vinculada à marca '{$brand->nome}'."
+            : "Empresa '{$empresa->nome}' voltou para a marca padrão.";
     }
 
     public function registerDomain(): void

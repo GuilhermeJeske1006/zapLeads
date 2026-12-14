@@ -328,8 +328,8 @@ return [
     // Guest layout / Landing
     'whatsapp_automation_slogan' => 'Automatización WhatsApp + IA',
     'whatsapp_automation_full_desc' => 'Gestiona tu catálogo digital, automatiza la atención por WhatsApp y capta prospectos con inteligencia artificial.',
-    'digital_catalog_feature' => 'Catálogo Digital',
-    'digital_catalog_subtitle' => 'Crea tiendas con productos y realidad aumentada',
+    'digital_catalog_feature' => 'Catálogo y Agentes IA',
+    'digital_catalog_subtitle' => 'Catálogo digital integrado con agentes personalizados de atención',
     'whatsapp_automation_feature' => 'Automatización WhatsApp',
     'whatsapp_automation_subtitle' => 'Campañas y atención automatizada',
     'ai_lead_capture' => 'Captación de Leads con IA',

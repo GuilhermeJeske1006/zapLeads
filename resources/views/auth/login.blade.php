@@ -1,6 +1,6 @@
 <x-guest-layout>
     <div class="mb-8">
-        <h2 class="text-2xl font-bold text-white">{{ __('messages.login_title') }}</h2>
+        <h1 class="text-2xl font-bold text-white">{{ __('messages.login_title') }}</h1>
         <p class="text-gray-400 mt-1 text-sm">{{ __('messages.login_subtitle') }}</p>
     </div>
 

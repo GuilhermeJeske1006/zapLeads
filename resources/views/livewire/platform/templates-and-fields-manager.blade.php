@@ -40,8 +40,8 @@
                     <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">Provisionar Nova Empresa via Template</h3>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
-                            <label class="block text-xs text-gray-400 mb-1">Template</label>
-                            <select wire:model="templateSlug" class="{{ $input }}">
+                            <label for="prov-tpl" class="block text-xs text-gray-400 mb-1">Template</label>
+                            <select id="prov-tpl" wire:model="templateSlug" class="{{ $input }}">
                                 @foreach ($templates as $tpl)
                                     <option value="{{ $tpl->slug }}">{{ $tpl->nome }}</option>
                                 @endforeach
@@ -49,13 +49,13 @@
                             @error('templateSlug') <p class="text-xs text-red-400 mt-1">{{ $message }}</p> @enderror
                         </div>
                         <div>
-                            <label class="block text-xs text-gray-400 mb-1">Nome da nova empresa</label>
-                            <input type="text" wire:model="novaEmpresaNome" placeholder="Ex.: Imobiliária Alfa" class="{{ $input }}">
+                            <label for="prov-empresa" class="block text-xs text-gray-400 mb-1">Nome da nova empresa</label>
+                            <input id="prov-empresa" type="text" wire:model="novaEmpresaNome" placeholder="Ex.: Imobiliária Alfa" class="{{ $input }}">
                             @error('novaEmpresaNome') <p class="text-xs text-red-400 mt-1">{{ $message }}</p> @enderror
                         </div>
                         <div class="md:col-span-2">
-                            <label class="block text-xs text-gray-400 mb-1">E-mail do proprietário (usuário existente)</label>
-                            <input type="email" wire:model="ownerEmail" placeholder="cliente@empresa.com" class="{{ $input }}">
+                            <label for="prov-email" class="block text-xs text-gray-400 mb-1">E-mail do proprietário (usuário existente)</label>
+                            <input id="prov-email" type="email" wire:model="ownerEmail" placeholder="cliente@empresa.com" class="{{ $input }}">
                             @error('ownerEmail') <p class="text-xs text-red-400 mt-1">{{ $message }}</p> @enderror
                         </div>
                     </div>
@@ -112,36 +112,36 @@
                     <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">Definir Campo Personalizado</h3>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
-                            <label class="block text-xs text-gray-400 mb-1">Entidade</label>
-                            <select wire:model="entityType" class="{{ $input }}">
+                            <label for="cf-entity" class="block text-xs text-gray-400 mb-1">Entidade</label>
+                            <select id="cf-entity" wire:model="entityType" class="{{ $input }}">
                                 @foreach ($entityTypes as $et)
-                                    <option value="{{ $et }}">{{ $et }}</option>
+                                    <option value="{{ $et }}">{{ $et === 'lead' ? 'Lead / Contato' : 'Conversa' }}</option>
                                 @endforeach
                             </select>
                         </div>
                         <div>
-                            <label class="block text-xs text-gray-400 mb-1">Tipo</label>
-                            <select wire:model="fieldType" class="{{ $input }}">
+                            <label for="cf-type" class="block text-xs text-gray-400 mb-1">Tipo</label>
+                            <select id="cf-type" wire:model.live="fieldType" class="{{ $input }}">
                                 @foreach ($fieldTypes as $ft)
                                     <option value="{{ $ft }}">{{ $ft }}</option>
                                 @endforeach
                             </select>
                         </div>
                         <div>
-                            <label class="block text-xs text-gray-400 mb-1">Chave (snake_case)</label>
-                            <input type="text" wire:model="fieldKey" placeholder="ex.: tipo_imovel" class="{{ $input }}">
+                            <label for="cf-key" class="block text-xs text-gray-400 mb-1">Chave (snake_case)</label>
+                            <input id="cf-key" type="text" wire:model="fieldKey" placeholder="ex.: tipo_imovel" class="{{ $input }}">
                             @error('fieldKey') <p class="text-xs text-red-400 mt-1">{{ $message }}</p> @enderror
                         </div>
                         <div>
-                            <label class="block text-xs text-gray-400 mb-1">Rótulo</label>
-                            <input type="text" wire:model="fieldLabel" placeholder="Ex.: Tipo de imóvel" class="{{ $input }}">
+                            <label for="cf-label" class="block text-xs text-gray-400 mb-1">Rótulo</label>
+                            <input id="cf-label" type="text" wire:model="fieldLabel" placeholder="Ex.: Tipo de imóvel" class="{{ $input }}">
                             @error('fieldLabel') <p class="text-xs text-red-400 mt-1">{{ $message }}</p> @enderror
                         </div>
                     </div>
                     @if ($fieldType === 'enum')
                         <div>
-                            <label class="block text-xs text-gray-400 mb-1">Opções (separadas por vírgula)</label>
-                            <input type="text" wire:model="optionsCsv" placeholder="compra, locacao, temporada" class="{{ $input }}">
+                            <label for="cf-options" class="block text-xs text-gray-400 mb-1">Opções (separadas por vírgula)</label>
+                            <input id="cf-options" type="text" wire:model="optionsCsv" placeholder="compra, locacao, temporada" class="{{ $input }}">
                         </div>
                     @endif
                     <label class="flex items-center gap-2 text-xs text-gray-300">

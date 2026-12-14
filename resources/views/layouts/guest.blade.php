@@ -31,7 +31,7 @@
         .brand-pill-active { background-color: var(--brand-primary, #16a34a); color: #ffffff; }
         html[data-theme="light"] body { background-color: #f8fafc !important; color: #0f172a !important; }
         html[data-theme="light"] .wl-side-panel { background-color: #eef2f7 !important; border-color: #cbd5e1 !important; }
-        html[data-theme="light"] .wl-side-panel h1, html[data-theme="light"] .wl-side-panel p.text-white, html[data-theme="light"] .wl-auth-wrap h2 { color: #0f172a !important; }
+        html[data-theme="light"] .wl-side-panel p.wl-brand-title, html[data-theme="light"] .wl-side-panel p.text-white, html[data-theme="light"] .wl-auth-wrap h1, html[data-theme="light"] .wl-auth-wrap h2 { color: #0f172a !important; }
         html[data-theme="light"] .wl-side-panel p.text-gray-300, html[data-theme="light"] .wl-auth-wrap label, html[data-theme="light"] .wl-auth-wrap p { color: #334155 !important; }
     </style>
 </head>
@@ -48,8 +48,8 @@
             <div class="flex items-center gap-4 mb-10">
                 <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class="h-12  shrink-0">
                 <div>
-                    <h1 class="text-2xl font-bold text-white">{{ $brandConfig['login_title'] }}</h1>
-                    <p class="text-gray-500 text-sm">{{ $brandConfig['login_subtitle'] ?: __('messages.whatsapp_automation_slogan') }}</p>
+                    <p class="wl-brand-title text-2xl font-bold text-white">{{ $brandConfig['login_title'] }}</p>
+                    <p class="text-gray-400 text-sm">{{ $brandConfig['login_subtitle'] ?: __('messages.whatsapp_automation_slogan') }}</p>
                 </div>
             </div>
 

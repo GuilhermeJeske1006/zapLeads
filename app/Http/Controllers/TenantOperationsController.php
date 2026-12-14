@@ -32,9 +32,15 @@ class TenantOperationsController extends Controller
         $empresa = $this->tenants->empresa() ?? $user?->resolvedEmpresa();
         abort_unless($empresa && $this->access->canOperateTenant($user, $empresa), 403);
 
+        return view('operations.tenant', $this->viewData($user, $empresa));
+    }
+
+    /** @return array<string, mixed> */
+    public function viewData(?\App\Models\User $user, \App\Models\Empresa $empresa): array
+    {
         $snapshot = $this->observability->forEmpresa($empresa, 30);
 
-        return view('operations.tenant', [
+        return [
             'empresa' => $empresa,
             'canAdmin' => $this->access->canAdminTenant($user, $empresa),
             'role' => $user?->roleIn($empresa) ?? ($user?->isMasterAdmin() ? 'superadmin' : 'operator'),
@@ -46,8 +52,8 @@ class TenantOperationsController extends Controller
             'conversationsCount' => $empresa->conversations()->count(),
             'metrics' => $snapshot['metrics'],
             'usage' => $snapshot['usage'],
-            'auditLogs' => AuditLog::where('empresa_id', $empresa->id)->latest('id')->limit(30)->get(),
-        ]);
+            'auditLogs' => AuditLog::where('empresa_id', $empresa->id)->latest('id')->limit(20)->get(),
+        ];
     }
 
     public function toggleKillSwitch(Request $request): RedirectResponse

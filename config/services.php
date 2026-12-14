@@ -117,4 +117,9 @@ return [
         'timeout'      => (int) env('WHATSAPP_CLOUD_TIMEOUT', 20),
     ],
 
+    // Hide Stripe/Cashier billing navigation screens by default when automatic billing is not used.
+    'billing' => [
+        'ui_enabled' => (bool) env('BILLING_UI_ENABLED', false),
+    ],
+
 ];

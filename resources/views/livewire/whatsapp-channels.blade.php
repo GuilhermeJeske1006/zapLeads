@@ -145,13 +145,73 @@
                 </div>
             </form>
         </div>
+    @elseif ($showCloudForm)
+        <div class="border border-blue-700/50 rounded-xl p-5 bg-gray-800/40">
+            <h3 class="font-semibold text-white mb-1">Conectar WhatsApp Cloud API (Oficial Meta)</h3>
+            <p class="text-xs text-gray-400 mb-4">
+                Independente do WuzAPI — não migra números existentes. Configure o webhook em <code class="text-gray-300">/webhook/whatsapp-cloud</code>.
+            </p>
+            <form wire:submit="conectarCloud" class="space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label for="cloud-name" class="block text-xs font-medium text-gray-400 mb-1.5">Nome do canal</label>
+                        <input id="cloud-name" wire:model="nome" type="text" maxlength="100" placeholder="Ex.: Atendimento Oficial"
+                            class="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+                        @error('nome') <span class="text-red-400 text-xs mt-1 block">{{ $message }}</span> @enderror
+                    </div>
+                    <div>
+                        <label for="cloud-numero" class="block text-xs font-medium text-gray-400 mb-1.5">Número (E.164)</label>
+                        <input id="cloud-numero" wire:model="cloudNumero" type="tel" placeholder="+5511999990000"
+                            class="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+                        @error('cloudNumero') <span class="text-red-400 text-xs mt-1 block">{{ $message }}</span> @enderror
+                    </div>
+                    <div>
+                        <label for="cloud-phone-id" class="block text-xs font-medium text-gray-400 mb-1.5">Phone Number ID (Meta)</label>
+                        <input id="cloud-phone-id" wire:model="cloudPhoneNumberId" type="text" placeholder="Ex.: 104258972341098"
+                            class="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+                        @error('cloudPhoneNumberId') <span class="text-red-400 text-xs mt-1 block">{{ $message }}</span> @enderror
+                    </div>
+                    <div>
+                        <label for="cloud-limit" class="block text-xs font-medium text-gray-400 mb-1.5">{{ __('messages.daily_prospecting_limit') }}</label>
+                        <input id="cloud-limit" wire:model="limiteDiario" type="number" min="1" max="1000"
+                            class="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label for="cloud-token" class="block text-xs font-medium text-gray-400 mb-1.5">Access Token permanente (armazenado criptografado)</label>
+                        <input id="cloud-token" wire:model="cloudAccessToken" type="password" placeholder="EAA..."
+                            class="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+                        @error('cloudAccessToken') <span class="text-red-400 text-xs mt-1 block">{{ $message }}</span> @enderror
+                    </div>
+                </div>
+                <label class="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
+                    <input wire:model="isDefault" type="checkbox" class="rounded border-gray-600 bg-gray-800 text-green-500 focus:ring-green-500">
+                    {{ __('messages.channel_default') }}
+                </label>
+                <div class="flex gap-2">
+                    <button type="submit" wire:loading.attr="disabled"
+                        class="px-5 py-2.5 bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors">
+                        Salvar Canal Cloud API
+                    </button>
+                    <button type="button" wire:click="cancelar"
+                        class="px-5 py-2.5 bg-gray-700 hover:bg-gray-600 text-white text-sm rounded-lg transition-colors">
+                        {{ __('messages.whatsapp_cancel') }}
+                    </button>
+                </div>
+            </form>
+        </div>
     @elseif (!$linking)
         <div class="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
             <p class="text-sm text-gray-400 max-w-xl">{{ __('messages.whatsapp_connect_intro') }}</p>
-            <button type="button" wire:click="abrirConexao"
-                class="shrink-0 px-4 py-2.5 bg-green-600 hover:bg-green-500 text-white text-sm font-medium rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-green-300">
-                {{ __('messages.whatsapp_connect_button') }}
-            </button>
+            <div class="flex flex-wrap gap-2 shrink-0">
+                <button type="button" wire:click="abrirConexao"
+                    class="px-4 py-2.5 bg-green-600 hover:bg-green-500 text-white text-sm font-medium rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-green-300">
+                    {{ __('messages.whatsapp_connect_button') }}
+                </button>
+                <button type="button" wire:click="abrirConexaoCloud"
+                    class="px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700 text-sm font-medium rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-green-300">
+                    API Oficial (Cloud)
+                </button>
+            </div>
         </div>
     @endif
 
@@ -173,7 +233,8 @@
                     <tbody class="divide-y divide-gray-800">
                         @foreach ($channels as $channel)
                             @php
-                                $legacy = $channel->provider !== \App\Models\WhatsAppChannel::PROVIDER_WUZAPI;
+                                $isCloud = $channel->provider === \App\Models\WhatsAppChannel::PROVIDER_CLOUD;
+                                $legacy = !$isCloud && $channel->provider !== \App\Models\WhatsAppChannel::PROVIDER_WUZAPI;
                                 $status = $channel->status ?: 'unknown';
                                 $statusClass = match ($status) {
                                     'ready'                                       => 'bg-green-900/40 text-green-300 border-green-800',
@@ -203,6 +264,8 @@
                                         <span class="inline-flex items-center px-1.5 py-0.5 rounded border text-xs bg-gray-800 text-gray-400 border-gray-700"
                                               title="{{ __('messages.whatsapp_legacy_hint') }}">{{ __('messages.whatsapp_legacy') }}</span>
                                         <span class="block mt-1 text-xs text-gray-500 max-w-xs">{{ __('messages.whatsapp_legacy_hint') }}</span>
+                                    @elseif ($isCloud)
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded border text-xs bg-blue-900/40 text-blue-300 border-blue-800">Cloud API Oficial</span>
                                     @else
                                         <span class="inline-flex items-center px-1.5 py-0.5 rounded border text-xs {{ $statusClass }}">{{ __('messages.whatsapp_status_' . $status) }}</span>
                                         @if ($reason && $status !== 'ready')
@@ -242,17 +305,19 @@
                                                 class="text-xs text-gray-400 hover:text-blue-400 transition-colors focus:outline-none focus-visible:underline">
                                                 {{ __('messages.whatsapp_edit') }}
                                             </button>
-                                            @if ($status === 'ready')
-                                                <button wire:click="desconectar({{ $channel->id }})"
-                                                    wire:confirm="{{ __('messages.whatsapp_disconnect_confirm') }}"
-                                                    class="text-xs text-gray-400 hover:text-amber-400 transition-colors focus:outline-none focus-visible:underline">
-                                                    {{ __('messages.whatsapp_disconnect') }}
-                                                </button>
-                                            @else
-                                                <button wire:click="reconectar({{ $channel->id }})"
-                                                    class="text-xs text-green-500 hover:text-green-400 transition-colors focus:outline-none focus-visible:underline">
-                                                    {{ __('messages.whatsapp_reconnect') }}
-                                                </button>
+                                            @if (!$isCloud)
+                                                @if ($status === 'ready')
+                                                    <button wire:click="desconectar({{ $channel->id }})"
+                                                        wire:confirm="{{ __('messages.whatsapp_disconnect_confirm') }}"
+                                                        class="text-xs text-gray-400 hover:text-amber-400 transition-colors focus:outline-none focus-visible:underline">
+                                                        {{ __('messages.whatsapp_disconnect') }}
+                                                    </button>
+                                                @else
+                                                    <button wire:click="reconectar({{ $channel->id }})"
+                                                        class="text-xs text-green-500 hover:text-green-400 transition-colors focus:outline-none focus-visible:underline">
+                                                        {{ __('messages.whatsapp_reconnect') }}
+                                                    </button>
+                                                @endif
                                             @endif
                                         @endunless
                                         <button wire:click="remover({{ $channel->id }})"

@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Livewire\Chat\ChatPanel;
 use App\Livewire\WhatsAppChannels;
-use App\Livewire\WhatsAppSenderWizard;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\User;
@@ -62,15 +61,6 @@ class LivewireTenantIsolationTest extends TestCase
 
         $this->expectException(CannotUpdateLockedPropertyException::class);
         Livewire::test(WhatsAppChannels::class, ['empresaId' => $empresa->id])->set('linkingId', $foreign->id);
-    }
-
-    public function test_sender_wizard_empresa_cannot_be_swapped_from_the_browser(): void
-    {
-        [, $empresa] = $this->userWithEmpresa();
-        [, $other] = $this->userWithEmpresa();
-
-        $this->expectException(CannotUpdateLockedPropertyException::class);
-        Livewire::test(WhatsAppSenderWizard::class, ['empresaId' => $empresa->id])->set('empresaId', $other->id);
     }
 
     /** @return array{User, Empresa} */

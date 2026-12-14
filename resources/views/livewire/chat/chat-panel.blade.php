@@ -1,4 +1,4 @@
-<div class="flex flex-1 min-h-0 bg-gray-950 rounded-2xl border border-gray-800 overflow-hidden">
+<div class="flex h-[calc(100vh-7.5rem)] min-h-[520px] bg-gray-950 rounded-2xl border border-gray-800 overflow-hidden">
 
     {{-- Toast notification overlay --}}
     <div
@@ -33,15 +33,16 @@
     </div>
 
     {{-- Conversation List --}}
-    <div class="w-80 shrink-0 flex flex-col border-r border-gray-800 bg-gray-900">
+    <div class="{{ $activeConversation ? 'hidden md:flex' : 'flex' }} w-full md:w-80 shrink-0 flex-col border-r border-gray-800 bg-gray-900">
         {{-- Search --}}
         <div class="p-4 border-b border-gray-800">
             <div class="relative">
-                <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                 </svg>
                 <input wire:model.live.debounce.300ms="search"
                        type="text"
+                       aria-label="{{ __('messages.search_conversations') }}"
                        placeholder="{{ __('messages.search_conversations') }}"
                        class="w-full pl-9 pr-4 py-2 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-green-500 transition-colors"/>
             </div>
@@ -94,16 +95,20 @@
     </div>
 
     {{-- Chat Area --}}
-    <div class="flex-1 flex flex-col min-w-0">
+    <div class="{{ $activeConversation ? 'flex' : 'hidden md:flex' }} flex-1 flex-col min-w-0">
         @if ($activeConversation)
             @if ($activeConversation->automation_mode !== 'bot')
-                <div class="p-3 text-sm text-yellow-300 bg-gray-900 flex items-center justify-between">
+                <div class="p-3 text-sm text-yellow-300 bg-gray-900 flex items-center justify-between gap-2">
                     <span>{{ __('operations.mode_' . $activeConversation->automation_mode) }}</span>
                     <button type="button" wire:click="returnToBot" class="px-3 py-2 border border-gray-700 rounded-lg">{{ __('operations.return_bot') }}</button>
                 </div>
             @endif
             {{-- Chat Header --}}
-            <div class="px-6 py-4 bg-gray-900 border-b border-gray-800 flex items-center gap-4">
+            <div class="px-4 sm:px-6 py-4 bg-gray-900 border-b border-gray-800 flex items-center gap-3 sm:gap-4">
+                <button type="button" wire:click="closeConversation" aria-label="Voltar para conversas"
+                        class="md:hidden w-9 h-9 -ml-1 flex items-center justify-center rounded-lg text-gray-300 hover:text-white hover:bg-gray-800">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                </button>
                 <div class="w-10 h-10 rounded-full bg-linear-to-br from-green-500 to-emerald-700 flex items-center justify-center text-sm font-bold text-white shrink-0">
                     {{ strtoupper(substr($activeConversation->display_name, 0, 1)) }}
                 </div>
@@ -118,6 +123,45 @@
                     </p>
                 </div>
             </div>
+
+            @if ($customFieldDefs->isNotEmpty())
+                <details class="px-4 sm:px-6 py-2 bg-gray-900/70 border-b border-gray-800 text-xs">
+                    <summary class="cursor-pointer select-none text-gray-300 font-medium">Campos personalizados da conversa ({{ $customFieldDefs->count() }})</summary>
+                    <form wire:submit="saveCustomFields" class="mt-3 pb-2 grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                        @foreach ($customFieldDefs as $cf)
+                            <div wire:key="chat-cf-{{ $cf->id }}">
+                                @if ($cf->field_type === 'boolean')
+                                    <label class="inline-flex items-center gap-2 text-gray-200">
+                                        <input type="checkbox" wire:model="customFieldValues.{{ $cf->key }}">
+                                        {{ $cf->label }}
+                                    </label>
+                                @elseif ($cf->field_type === 'enum')
+                                    <label for="chat-cf-{{ $cf->key }}" class="block text-gray-400 mb-1">{{ $cf->label }}</label>
+                                    <select id="chat-cf-{{ $cf->key }}" wire:model="customFieldValues.{{ $cf->key }}" class="w-full px-2.5 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-200">
+                                        <option value="">Selecione...</option>
+                                        @foreach ((array) $cf->options as $opt)
+                                            <option value="{{ $opt }}">{{ $opt }}</option>
+                                        @endforeach
+                                    </select>
+                                @else
+                                    <label for="chat-cf-{{ $cf->key }}" class="block text-gray-400 mb-1">{{ $cf->label }}</label>
+                                    <input id="chat-cf-{{ $cf->key }}"
+                                           type="{{ $cf->field_type === 'date' ? 'date' : (in_array($cf->field_type, ['integer', 'number'], true) ? 'number' : 'text') }}"
+                                           @if ($cf->field_type === 'number') step="any" @endif
+                                           wire:model="customFieldValues.{{ $cf->key }}"
+                                           class="w-full px-2.5 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-200">
+                                @endif
+                            </div>
+                        @endforeach
+                        <div>
+                            <button type="submit" wire:loading.attr="disabled" class="px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-500 text-white font-medium">
+                                Salvar
+                            </button>
+                        </div>
+                    </form>
+                    @error('customFieldValues') <p class="text-red-400 pb-1">{{ $message }}</p> @enderror
+                </details>
+            @endif
 
             {{-- Messages --}}
             <div class="flex-1 overflow-y-auto p-4 space-y-1"

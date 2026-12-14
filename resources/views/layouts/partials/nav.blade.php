@@ -32,7 +32,6 @@ $navGroups = [
             ['module' => 'produtos', 'route' => 'produtos.index', 'label' => __('messages.nav_products'), 'icon' => 'M20 13V7a2 2 0 00-1-1l-7-4a2 2 0 00-2 0L3 6a2 2 0 00-1 1v6a2 2 0 001 1l7 4a2 2 0 002 0l7-4a2 2 0 001-1zM3 7l9 5 9-5M12 22V12'],
             ['module' => 'empresa', 'route' => 'empresa.edit', 'label' => __('messages.nav_empresa'), 'icon' => 'M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4'],
             ['module' => 'empresa', 'route' => 'platform.studio', 'label' => 'Plataforma IA', 'icon' => 'M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z'],
-            ['module' => 'empresa', 'route' => 'tenant.operations.index', 'label' => 'Operações', 'icon' => 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z'],
         ],
     ],
 ];
@@ -50,23 +49,42 @@ $navGroups = array_values(array_filter(array_map(function (array $group) use ($b
     return $group;
 }, $navGroups), fn (array $group) => count($group['items']) > 0));
 
+$managedBrands = auth()->user()
+    ? auth()->user()->brands()->orderBy('nome')->get(['brands.id', 'brands.nome'])
+    : collect();
+
+if ($managedBrands->isNotEmpty()) {
+    $navGroups[] = [
+        'label' => 'Marca',
+        'items' => $managedBrands->map(fn ($b) => [
+            'route' => 'brand.panel.index',
+            'params' => ['brand' => $b->id],
+            'label' => $managedBrands->count() === 1 ? 'Painel da Marca' : "Marca: {$b->nome}",
+            'icon' => 'M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z',
+        ])->all(),
+    ];
+}
+
 if (auth()->user()?->isMasterAdmin()) {
+    $adminItems = [];
+    if (config('services.billing.ui_enabled')) {
+        $adminItems[] = ['route' => 'admin.subscriptions.index', 'label' => 'Assinaturas', 'icon' => 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z'];
+    }
+    $adminItems[] = ['route' => 'admin.costs.index', 'label' => __('messages.nav_admin_costs'), 'icon' => 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'];
+    $adminItems[] = ['route' => 'admin.operations.index', 'label' => 'Operações', 'icon' => 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'];
+    $adminItems[] = ['route' => 'admin.domains.index', 'label' => 'Marcas e Domínios', 'icon' => 'M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9'];
+
     $navGroups[] = [
         'label' => 'Admin',
-        'items' => [
-            ['route' => 'admin.subscriptions.index', 'label' => 'Assinaturas', 'icon' => 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z'],
-            ['route' => 'admin.costs.index', 'label' => __('messages.nav_admin_costs'), 'icon' => 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],
-            ['route' => 'admin.operations.index', 'label' => 'Operações', 'icon' => 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
-            ['route' => 'admin.domains.index', 'label' => 'Marcas e Domínios', 'icon' => 'M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9'],
-        ],
+        'items' => $adminItems,
     ];
 }
 @endphp
 
 @if ($canSwitchTenant && \Illuminate\Support\Facades\Route::has('tenant.switch'))
-    <form method="POST" action="{{ route('tenant.switch') }}" class="px-2 pb-3 mb-2 border-b border-gray-800/80">
+    <form method="POST" action="{{ route('tenant.switch') }}" class="px-2 pb-2.5 mb-2 border-b border-gray-800/80">
         @csrf
-        <label for="tenant-switcher" class="block px-1 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-500">Empresa ativa</label>
+        <label for="tenant-switcher" class="block px-1 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400">Empresa ativa</label>
         <select id="tenant-switcher" name="empresa_id" onchange="this.form.submit()"
                 class="w-full px-2.5 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-200 focus:outline-none focus:border-green-500">
             @foreach ($accessibleEmpresas as $empOption)
@@ -80,18 +98,24 @@ if (auth()->user()?->isMasterAdmin()) {
 
 @foreach ($navGroups as $groupIndex => $group)
     @if ($groupIndex > 0)
-        <div class="pt-4 mt-1">
+        <div class="pt-2.5 mt-1">
             @if ($group['label'])
-                <p class="px-3 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-600 select-none">{{ $group['label'] }}</p>
+                <p class="px-3 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400 select-none">{{ $group['label'] }}</p>
             @endif
         </div>
     @endif
     @foreach ($group['items'] as $item)
         @if (\Illuminate\Support\Facades\Route::has($item['route']))
-            @php $isActive = request()->routeIs($item['route'] . '*'); @endphp
-            <a href="{{ route($item['route']) }}"
+            @php
+                $params = $item['params'] ?? [];
+                $href = route($item['route'], $params);
+                $isActive = $params !== []
+                    ? request()->fullUrlIs($href . '*')
+                    : request()->routeIs($item['route'] . '*');
+            @endphp
+            <a href="{{ $href }}"
                @if ($isActive) aria-current="page" @endif
-               class="relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors group focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400
+               class="relative flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors group focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400
                       {{ $isActive ? 'bg-green-600/15 text-green-300' : 'text-gray-400 hover:text-white hover:bg-gray-800/70' }}">
                 @if ($isActive)
                     <span class="absolute left-0 inset-y-2 w-0.5 rounded-r bg-green-400" aria-hidden="true"></span>

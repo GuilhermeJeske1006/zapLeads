@@ -4,13 +4,17 @@ namespace App\Livewire\Chat;
 
 use App\Events\MessageSent;
 use App\Models\Conversation;
+use App\Models\CustomFieldDefinition;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\Message;
 use App\Models\WhatsAppChannel;
 use App\Repositories\ConversationRepository;
 use App\Services\AIService;
+use App\Services\Templates\CustomFieldService;
+use App\Services\Tenancy\TenantContext;
 use App\Services\WhatsAppService;
+use InvalidArgumentException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Locked;
@@ -26,6 +30,8 @@ class ChatPanel extends Component
     public string $aiSuggestion = '';
     public bool $loadingAI = false;
     public ?int $selectedChannelId = null;
+    /** @var array<string, mixed> */
+    public array $customFieldValues = [];
 
     protected ConversationRepository $conversationRepo;
     protected AIService $aiService;
@@ -37,7 +43,16 @@ class ChatPanel extends Component
         $this->conversationRepo = $conversationRepo;
         $this->aiService = $aiService;
         $this->whatsApp = $whatsApp;
-        $this->empresa = auth()->user()->empresa()->firstOrCreate([]);
+        $this->empresa = app(TenantContext::class)->empresa()
+            ?? auth()->user()->resolvedEmpresa()
+            ?? auth()->user()->empresa()->firstOrCreate([]);
+    }
+
+    public function closeConversation(): void
+    {
+        $this->activeConversationId = null;
+        $this->activeConversation = null;
+        $this->aiSuggestion = '';
     }
 
     public function getListeners(): array
@@ -57,6 +72,7 @@ class ChatPanel extends Component
         $this->activeConversationId = $this->activeConversation->id;
         $this->conversationRepo->markAsRead($this->activeConversation);
         $this->aiSuggestion = '';
+        $this->customFieldValues = app(CustomFieldService::class)->allFor($this->empresa, 'conversation', $this->activeConversation->id);
 
         $this->selectedChannelId = $this->activeConversation->whatsapp_channel_id
             ?? $this->empresa->defaultChannel()?->id;
@@ -186,6 +202,39 @@ class ChatPanel extends Component
         $this->activeConversation?->refresh();
     }
 
+    public function saveCustomFields(): void
+    {
+        if (!$this->activeConversationId) {
+            return;
+        }
+        $conversation = $this->empresa->conversations()->findOrFail($this->activeConversationId);
+        $defs = CustomFieldDefinition::where('empresa_id', $this->empresa->id)
+            ->where('entity_type', 'conversation')
+            ->where('ativo', true)
+            ->get();
+
+        $service = app(CustomFieldService::class);
+        try {
+            foreach ($defs as $def) {
+                $raw = $this->customFieldValues[$def->key] ?? null;
+                $typed = match (true) {
+                    $def->field_type === 'boolean' => (bool) $raw,
+                    $raw === '' || $raw === null => null,
+                    $def->field_type === 'integer' => (int) $raw,
+                    $def->field_type === 'number' => (float) $raw,
+                    default => (string) $raw,
+                };
+                $service->set($this->empresa, 'conversation', $conversation->id, $def->key, $typed);
+            }
+        } catch (InvalidArgumentException $e) {
+            $this->addError('customFieldValues', $e->getMessage());
+
+            return;
+        }
+
+        $this->dispatch('toast', type: 'success', message: 'Campos da conversa salvos.');
+    }
+
     public function render()
     {
         $conversations = $this->conversationRepo->getForEmpresa($this->empresa, $this->search);
@@ -200,6 +249,12 @@ class ChatPanel extends Component
             ->orderBy('nome')
             ->get();
 
-        return view('livewire.chat.chat-panel', compact('conversations', 'messages', 'channels'));
+        $customFieldDefs = CustomFieldDefinition::where('empresa_id', $this->empresa->id)
+            ->where('entity_type', 'conversation')
+            ->where('ativo', true)
+            ->orderBy('id')
+            ->get();
+
+        return view('livewire.chat.chat-panel', compact('conversations', 'messages', 'channels', 'customFieldDefs'));
     }
 }

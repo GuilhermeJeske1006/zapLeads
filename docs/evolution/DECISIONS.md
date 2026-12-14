@@ -83,3 +83,12 @@
   3. `workflows:resume-due` (minuto a minuto, dentro de `TenantContext`) e `knowledge:purge-expired` (diário) operacionalizam automaticamente checkpoints de espera e retenção.
   4. `TenantProvisioner::applyToExistingTenant()` clona apenas campos/agentes/workflows inexistentes (rascunhos), preservando customizações ativas em produção.
 - **Consequência**: Zero impacto na operação legada por padrão e fechamento completo de todas as entregas técnicas P0–P2 do plano.
+
+## ADR-012: Shadow Mode sem efeitos externos, workflows opt-in no atendimento e reconciliação explícita de escritas ambíguas
+- **Contexto**: Antes de ativar um agente ou workflow em produção, operadores precisam testar rascunhos sem efeitos externos; workflows `message.received` precisavam ser conectáveis ao `AutoRespondJob` sem afetar a prospecção; aprovações críticas e falhas ambíguas precisavam fechar seu ciclo operacional no painel.
+- **Decisão**:
+  1. `AgentEngine::simulate()` executa rascunho ou versão publicada sobre conversa efêmera em memória, recupera conhecimento pré-filtrado real, mas nunca cria `AgentRun`/`ToolRun`/`Lead`, nunca envia WhatsApp e nunca executa ferramentas ou delegações (apenas exibe a intenção no resultado shadow).
+  2. `WorkflowEngine::dispatchForMessage()` é protegido por `AGENT_WORKFLOWS_ENABLED=false` (padrão) e roda somente no ramo não-prospect do `AutoRespondJob`, retomando runs `waiting`, deduplicando runs abertas e interrompendo a resposta do bot caso o workflow acione `handoff`.
+  3. `ToolExecutor::executeApproved()` revalida tenant, status, TTL e hash SHA-256 do payload antes de executar com chave `approval:{id}`; `ToolExecutor::reconcileAmbiguous()` mantém `idempotency_key` quando reconciliado como `succeeded` (impede duplicação) e libera `idempotency_key` apenas quando reconciliado como `failed` (com trilha imutável em `audit_logs`).
+  4. Cobrança automática externa foi dispensada pelo responsável; o metering idempotente em `usage_records` e franquias em `tenant_quotas` permanece puramente operacional/consultivo.
+- **Consequência**: Ciclo completo de homologação, aprovação, reconciliação e operação multi-tenant fechado com 100% de compatibilidade legada e zero risco de efeitos colaterais em testes.

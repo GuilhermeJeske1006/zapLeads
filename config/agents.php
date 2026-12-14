@@ -9,6 +9,10 @@ return [
     // agent adapter (requires both this flag AND empresas.agent_prospecting_ativo = true).
     'prospecting_enabled' => (bool) env('AGENT_PROSPECTING_ENABLED', false),
 
+    // Dedicated opt-in feature flag for dispatching published "message.received" workflows in
+    // AutoRespondJob (non-prospect atendimento only). Off by default to preserve legacy behavior.
+    'workflows_enabled' => (bool) env('AGENT_WORKFLOWS_ENABLED', false),
+
     // Multi-agent delegation guardrails (hard platform ceilings).
     'max_delegation_depth' => (int) env('AGENT_MAX_DELEGATION_DEPTH', 2),
     'max_delegations_per_run' => (int) env('AGENT_MAX_DELEGATIONS_PER_RUN', 3),

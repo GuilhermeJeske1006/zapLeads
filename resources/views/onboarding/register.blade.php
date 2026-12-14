@@ -4,7 +4,7 @@
         {{-- Left: form --}}
         <div class="bg-gray-900 border border-gray-800 lg:border-r-0 lg:rounded-r-none rounded-2xl p-10">
             <div class="mb-8">
-                <h2 class="text-2xl font-bold text-white mb-2">{{ __('messages.register_title') }}</h2>
+                <h1 class="text-2xl font-bold text-white mb-2">{{ __('messages.register_title') }}</h1>
                 <p class="text-gray-400 text-sm">{{ __('messages.register_subtitle') }}</p>
             </div>
 

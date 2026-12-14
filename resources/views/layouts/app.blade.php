@@ -8,6 +8,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="app-authenticated" content="1">
     <title>{{ $brandName }} - {{ $title ?? '' }}</title>
 
     @if ($brand->brand()?->favicon_path)
@@ -25,7 +26,6 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
     @stack('styles')
@@ -34,8 +34,14 @@
         :root { --brand-primary: {{ $brand->primaryColor() }}; --brand-bg: {{ $brand->backgroundColor() }}; }
         .brand-accent { color: var(--brand-primary, #16a34a); }
         html[data-theme="light"] body { background-color: #f8fafc !important; color: #0f172a !important; }
-        html[data-theme="light"] #app-sidebar { background-color: #ffffff !important; border-color: #e2e8f0 !important; }
-        html[data-theme="light"] #app-sidebar .text-white { color: #0f172a !important; }
+        html[data-theme="light"] #app-sidebar, html[data-theme="light"] header { background-color: #ffffff !important; border-color: #e2e8f0 !important; }
+        html[data-theme="light"] #main-content { background-color: #f8fafc !important; color: #0f172a !important; }
+        html[data-theme="light"] #main-content .bg-gray-900, html[data-theme="light"] #main-content .bg-gray-900\/40 { background-color: #ffffff !important; border-color: #e2e8f0 !important; }
+        html[data-theme="light"] #main-content .bg-gray-950, html[data-theme="light"] #main-content .bg-gray-950\/40 { background-color: #f1f5f9 !important; border-color: #e2e8f0 !important; }
+        html[data-theme="light"] #main-content .bg-gray-800 { background-color: #f8fafc !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+        html[data-theme="light"] #app-sidebar .text-white, html[data-theme="light"] header .text-white, html[data-theme="light"] #main-content .text-white { color: #0f172a !important; }
+        html[data-theme="light"] #main-content .text-gray-200, html[data-theme="light"] #main-content .text-gray-300 { color: #1e293b !important; }
+        html[data-theme="light"] #app-sidebar .text-gray-400, html[data-theme="light"] #main-content .text-gray-400 { color: #475569 !important; }
     </style>
 </head>
 <body class="bg-gray-950 text-gray-100 font-inter antialiased" style="background-color: var(--brand-bg, #030712);" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false">
@@ -100,13 +106,15 @@
                     {{ __('Profile') }}
                 </a>
             
-                <a href="{{ route('billing.index') }}"
-                   class="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-300 hover:bg-gray-700 hover:text-white transition-colors">
-                    <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 1.343-3 3v1H8a2 2 0 00-2 2v4a2 2 0 002 2h8a2 2 0 002-2v-4a2 2 0 00-2-2h-1v-1c0-1.657-1.343-3-3-3z m-1 4v-1a1 1 0 112 0v1h-2z"/>
-                    </svg>
-                    {{ __('messages.billing') }}
-                </a>
+                @if (config('services.billing.ui_enabled'))
+                    <a href="{{ route('billing.index') }}"
+                       class="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-300 hover:bg-gray-700 hover:text-white transition-colors">
+                        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 1.343-3 3v1H8a2 2 0 00-2 2v4a2 2 0 002 2h8a2 2 0 002-2v-4a2 2 0 00-2-2h-1v-1c0-1.657-1.343-3-3-3z m-1 4v-1a1 1 0 112 0v1h-2z"/>
+                        </svg>
+                        {{ __('messages.billing') }}
+                    </a>
+                @endif
 
                 <div class="border-t border-gray-700">
                     <form action="{{ route('logout') }}" method="POST">
@@ -132,11 +140,11 @@
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
             <h1 class="text-lg font-semibold text-white truncate">{{ $title ?? '' }}</h1>
-            <div class="ml-auto flex items-center gap-3">
+            <div class="ml-auto flex items-center gap-2">
                 <a href="{{ route('lang.switch', 'pt_BR') }}" lang="pt-BR" title="Português" @if (app()->getLocale() === 'pt_BR') aria-current="true" @endif
-                   class="px-2 py-1 text-xs rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400 {{ app()->getLocale() === 'pt_BR' ? 'bg-green-600 text-white' : 'text-gray-300 hover:text-white' }}">PT</a>
+                   class="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center px-2.5 py-1.5 sm:px-2 sm:py-1 text-xs rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400 {{ app()->getLocale() === 'pt_BR' ? 'bg-green-600 text-white' : 'text-gray-300 hover:text-white' }}">PT</a>
                 <a href="{{ route('lang.switch', 'es') }}" lang="es" title="Español" @if (app()->getLocale() === 'es') aria-current="true" @endif
-                   class="px-2 py-1 text-xs rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400 {{ app()->getLocale() === 'es' ? 'bg-green-600 text-white' : 'text-gray-300 hover:text-white' }}">ES</a>
+                   class="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center px-2.5 py-1.5 sm:px-2 sm:py-1 text-xs rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400 {{ app()->getLocale() === 'es' ? 'bg-green-600 text-white' : 'text-gray-300 hover:text-white' }}">ES</a>
             </div>
         </header>
 
@@ -169,7 +177,6 @@
     <span x-text="message"></span>
 </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 @livewireScripts
 @stack('scripts')
 </body>

@@ -31,6 +31,7 @@ class WorkflowsManager extends Component
 
     // Draft editor
     public string $definicaoJson = '';
+    public string $manualStateJson = '{}';
     public string $feedback = '';
 
     public function mount(Empresa $empresa): void
@@ -147,6 +148,126 @@ class WorkflowsManager extends Component
         $this->feedback = "Rollback de workflow aplicado para v{$version->versao}.";
     }
 
+    public function toggleWorkflow(int $workflowId): void
+    {
+        $this->authorizeAdmin();
+        $workflow = Workflow::where('empresa_id', $this->empresa->id)->findOrFail($workflowId);
+        $workflow->update(['ativo' => !$workflow->ativo]);
+        $this->feedback = $workflow->ativo ? "Workflow '{$workflow->nome}' ativado." : "Workflow '{$workflow->nome}' pausado.";
+    }
+
+    public function applyPreset(string $preset): void
+    {
+        $this->authorizeAdmin();
+        $templates = [
+            'handoff' => [
+                'entry_step' => 'verificar_urgencia',
+                'steps' => [
+                    'verificar_urgencia' => [
+                        'type' => 'condition',
+                        'field' => 'message',
+                        'op' => 'contains',
+                        'value' => 'cancelar',
+                        'then' => 'transferir',
+                        'else' => 'fim',
+                    ],
+                    'transferir' => ['type' => 'handoff', 'motivo' => 'Solicitação urgente do cliente'],
+                    'fim' => ['type' => 'end'],
+                ],
+            ],
+            'espera' => [
+                'entry_step' => 'registrar',
+                'steps' => [
+                    'registrar' => ['type' => 'action', 'action' => 'log_note', 'params' => ['note' => 'Fluxo iniciado'], 'next' => 'aguardar'],
+                    'aguardar' => ['type' => 'wait', 'minutes' => 1440, 'next' => 'fim'],
+                    'fim' => ['type' => 'end'],
+                ],
+            ],
+            'aprovacao' => [
+                'entry_step' => 'pedir_aprovacao',
+                'steps' => [
+                    'pedir_aprovacao' => ['type' => 'approval', 'prompt' => 'Confirmar liberação comercial?', 'next' => 'concluir'],
+                    'concluir' => ['type' => 'action', 'action' => 'log_note', 'params' => ['note' => 'Aprovado pela equipe'], 'next' => 'fim'],
+                    'fim' => ['type' => 'end'],
+                ],
+            ],
+        ];
+
+        if (!isset($templates[$preset])) {
+            return;
+        }
+
+        $json = (string) json_encode($templates[$preset], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        if ($this->selectedWorkflowId) {
+            $this->definicaoJson = $json;
+        } else {
+            $this->novaDefinicaoJson = $json;
+        }
+        $this->feedback = "Modelo '{$preset}' preenchido no editor (salve o rascunho para persistir).";
+    }
+
+    public function startManualRun(): void
+    {
+        $this->authorizeAdmin();
+        $workflow = $this->selectedWorkflow();
+        if (!$workflow) {
+            return;
+        }
+
+        $state = json_decode($this->manualStateJson, true);
+        if (!is_array($state)) {
+            $this->addError('manualStateJson', 'Estado inicial JSON inválido.');
+
+            return;
+        }
+
+        try {
+            $run = app(WorkflowEngine::class)->start($this->empresa, $workflow, $state);
+        } catch (InvalidArgumentException $e) {
+            $this->addError('manualStateJson', $e->getMessage());
+
+            return;
+        }
+
+        app(AuditLogger::class)->record(
+            action: 'workflow.manual_run_started',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'workflow_run',
+            targetId: $run->id,
+            context: ['workflow_id' => $workflow->id, 'status' => $run->status],
+        );
+
+        $this->feedback = "Execução manual #{$run->id} iniciada (status: {$run->status}).";
+    }
+
+    public function approveRun(int $runId): void
+    {
+        $this->authorizeAdmin();
+        $run = WorkflowRun::where('empresa_id', $this->empresa->id)->findOrFail($runId);
+        if ($run->status !== WorkflowRun::STATUS_WAITING_APPROVAL) {
+            $this->addError('feedback', "Execução #{$run->id} não está aguardando aprovação.");
+
+            return;
+        }
+
+        $resumed = app(WorkflowEngine::class)->resume($run, [
+            'approved_by_user_id' => auth()->id(),
+            'approved_at' => now()->toIso8601String(),
+        ]);
+
+        app(AuditLogger::class)->record(
+            action: 'workflow.run_approved',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'workflow_run',
+            targetId: $resumed->id,
+            context: ['status' => $resumed->status],
+        );
+
+        $this->feedback = "Execução #{$resumed->id} aprovada e retomada (status: {$resumed->status}).";
+    }
+
     public function cancelRun(int $runId): void
     {
         $this->authorizeAdmin();
@@ -174,6 +295,7 @@ class WorkflowsManager extends Component
 
         return view('livewire.platform.workflows-manager', [
             'canAdmin' => app(RoleAccessService::class)->canAdminTenant(auth()->user(), $this->empresa),
+            'workflowsEnabled' => (bool) config('agents.workflows_enabled'),
             'workflows' => $workflows,
             'selected' => $selected,
             'versions' => $selected ? $selected->versions()->orderByDesc('versao')->get() : collect(),

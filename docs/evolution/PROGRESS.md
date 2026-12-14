@@ -188,8 +188,46 @@
   - **Vite build**: `npm run build` — **OK** (`939ms`).
   - **Suíte completa do repositório**: **717 testes, 2800 asserções** (`687` passaram, `28` pulados por `receita-db` desligado, **0 regressões**; mesmas 2 falhas preexistentes da baseline em `AutonomousFlowTest` por falta de rede no sandbox).
 
+## Relatório — Fechamento Operacional de Runtime (Shadow Mode, Workflows no Atendimento, Pós-Aprovação/Reconciliação e Upload KB — 14/12/2026)
+- **Objetivo**: Fechar os últimos elos operacionais de runtime e UI do plano de evolução (dispensando cobrança automática externa por decisão do responsável), mantendo 100% do comportamento legado por padrão.
+- **Arquivos alterados/criados**:
+  - `app/Services/Agents/AgentEngine.php`, `app/Livewire/Platform/AgentsManager.php`, `resources/views/livewire/platform/agents-manager.blade.php` (Simulador Shadow Mode via `AgentEngine::simulate()` para testar rascunhos/versões publicadas sem persistir conversas/runs, sem enviar WhatsApp e sem executar ferramentas ou delegações)
+  - `config/agents.php`, `.env.example`, `app/Services/Workflows/WorkflowEngine.php`, `app/Jobs/AutoRespondJob.php`, `app/Livewire/Platform/WorkflowsManager.php`, `resources/views/livewire/platform/workflows-manager.blade.php` (disparo opt-in de workflows `message.received` no atendimento sob `AGENT_WORKFLOWS_ENABLED=false` por padrão + disparo manual autorizado e aprovação humana de runs em `waiting_approval`)
+  - `app/Services/Tools/ToolExecutor.php`, `app/Livewire/Platform/IntegrationsManager.php`, `resources/views/livewire/platform/integrations-manager.blade.php` (`executeApproved()` com revalidação de tenant/TTL/SHA-256 + `reconcileAmbiguous()` auditado preservando ou liberando `idempotency_key` + campos completos de ferramentas HTTP no formulário)
+  - `app/Livewire/Platform/KnowledgeManager.php`, `resources/views/livewire/platform/knowledge-manager.blade.php` (upload seguro de arquivos `.txt`, `.md`, `.csv`, `.json` até 512 KB com validação UTF-8 e bloqueio de binários/extensões não permitidas)
+  - `tests/Feature/PlatformRuntimeCompletionTest.php`
+  - `docs/evolution/{ARCHITECTURE,BACKLOG,DECISIONS,PROGRESS}.md`
+- **Funcionalidades preservadas**: Prospecção 100% intocada; `AGENT_WORKFLOWS_ENABLED=false` por padrão mantém atendimento legado idêntico; cobrança automática externa mantida fora de escopo conforme orientação.
+- **Evidências de testes**:
+  - `php -d memory_limit=1G vendor/bin/phpunit tests/Feature/PlatformRuntimeCompletionTest.php` -> **5 tests, 54 assertions — OK**.
+  - Suíte completa da plataforma + regressão core -> **111 tests, 733 assertions — OK**.
+  - `npm run build` (Vite) -> **OK** (`1.60s`).
+  - Suíte completa do repositório (`php -d memory_limit=1G vendor/bin/phpunit`): **722 testes, 2854 asserções** (`692` passaram, `28` pulados por `receita-db` desligado, **0 regressões**; mesmas 2 falhas preexistentes da baseline em `AutonomousFlowTest` por falta de rede no sandbox).
+
+## Relatório — Auditoria e Correção Completa de Fluxos, Telas e UI/UX (14/12/2026)
+- **Objetivo**: Percorrer todas as 26 rotas com Playwright + Web Design Reviewer + UI/UX Design Review (WCAG 2.1/2.2), remover telas/componentes obsoletos, corrigir quebras de layout/acessibilidade e fechar os últimos elos de UX nos fluxos reais.
+- **Telas removidas / consolidadas / ocultadas**:
+  - Removidos componentes órfãos sem uso na UI: `WhatsAppTemplates`, `WhatsAppSenderWizard` e `tests/Feature/WhatsAppTemplatesTest.php`.
+  - Removido card obsoleto "Produtos foram movidos" de `resources/views/empresa/edit.blade.php` e copy desatualizada de "realidade aumentada" em `lang/{pt_BR,es}/messages.php`.
+  - Ocultadas telas de cobrança (`/assinatura` e `/admin/assinaturas`) do menu atrás da flag `BILLING_UI_ENABLED=false` (padrão em `config/services.php` / `.env.example`, mantendo rotas compatíveis).
+  - Consolidada tela de Operações do tenant em `/plataforma?tab=operacoes` (via partial `resources/views/operations/partials/tenant-overview.blade.php`, eliminando duplicação de nome na sidebar e mantendo `/operacoes` compatível).
+- **Correções P0/P1 e melhorias aplicadas**:
+  - **Chat (`/chat`)**: corrigido colapso vertical no desktop (`h-[calc(100vh-7.5rem)]`, altura real validada em `680px`) e quebra crítica no mobile (`master-detail` responsivo + botão Voltar + `TenantContext` em `ChatPanel`).
+  - **Echo em rotas públicas**: `resources/js/bootstrap.js` só inicializa WebSocket Reverb quando `meta[name="app-authenticated"]` está presente (`0` erros de console em `/login` e `/onboarding/conta`).
+  - **Layout e performance**: removido `@stack('scripts')` duplicado em `dashboard/index.blade.php`; Leaflet carregado sob demanda apenas em Dashboard, Leads e Prospecção; completado tema claro (`html[data-theme="light"]`); compactada sidebar com contraste WCAG `text-gray-400`.
+  - **Acessibilidade e prevenção de erros**: `68 → 0` inputs sem `<label>` programático, `h1` presente em desktop/mobile, confirmações (`wire:confirm`/`confirm`) em todas as ações destrutivas (Kill Switch, Pausar, Excluir, Desativar domínio), estados `wire:loading` e tradução de badges técnicos para PT-BR.
+  - **Aviso de conflito**: banner explícito em `/empresa` quando `agent_engine_ativo=true` direcionando para `/plataforma?tab=agentes`.
+- **Elos funcionais adicionados**:
+  - Links diretos para o Painel da Marca (`/marca/{brand}/painel`) na sidebar (para `BrandUser`), em `/admin/operacoes` e em `/admin/dominios`.
+  - Campos Personalizados tipados exibidos e editáveis no Dossiê do Lead (`LeadDossier`) e no Chat (`ChatPanel`).
+  - Histórico recente de execuções (`AgentRun`) na aba Agentes (`AgentsManager`).
+  - CRUD completo na Plataforma: edição de marcas + vínculo marca→empresa (`DomainsManager`), pausar integração/ferramenta + desvincular agente-ferramenta (`IntegrationsManager`), presets clicáveis + pausar workflow (`WorkflowsManager`), excluir base + expurgar expirados (`KnowledgeManager`) e cadastro/remoção de canal oficial **WhatsApp Cloud API (Meta)** na UI de `/empresa#whatsapp` (`WhatsAppChannels`).
+- **Evidências de testes e revalidação**:
+  - `npm run build` (Vite) -> **OK** (`2.00s`).
+  - Suíte completa do repositório (`php -d memory_limit=1G vendor/bin/phpunit`): **716 testes, 2856 asserções** (`686` passaram, `28` pulados por `receita-db` desligado, **0 regressões**; mesmas 2 falhas preexistentes da baseline em `AutonomousFlowTest`).
+  - Revalidação Playwright pós-correção em ambiente isolado: `0` erros 5xx/JS, `0` erros de console em rotas públicas, `0` overflow horizontal (desktop e mobile), `0` inputs sem `<label>`, `0` ações destrutivas sem confirmação, `/chat` em `680px` no desktop e responsivo no mobile.
+
 ## Riscos, Pendências e Próximo Passo
-- **Riscos**: Baixo; todas as entregas P0, P1 e P2 estão 100% concluídas, aditivas, isoladas por feature flag e reversíveis (`agents:manage desativar 2` ou `AGENT_ENGINE_ENABLED=false`).
-- **Pendência única fora do escopo técnico (sob aprovação comercial explícita)**:
-  1. Integração de cobrança automática real (excedentes/implantação) com gateway de pagamento (proibida sem aprovação explícita).
-- **Próximo passo recomendado**: Monitorar as primeiras execuções do piloto local (`operations:manage status --empresa=2` e `/operacoes`) e, quando aprovado comercialmente, avançar para homologação em ambiente de staging/produção conforme `docs/evolution/MIGRATION.md` e `docs/evolution/OPERATIONS_RUNBOOK.md`.
+- **Riscos**: Baixo; todas as entregas são aditivas, isoladas por feature flag (`AGENT_ENGINE_ENABLED`, `AGENT_PROSPECTING_ENABLED`, `AGENT_WORKFLOWS_ENABLED`, `WHITE_LABEL_ENABLED`) e reversíveis sem downtime.
+- **Pendências técnicas**: Nenhuma — todo o escopo técnico de `docs/PLANO_EVOLUCAO_BOT.md` está concluído (cobrança automática externa explicitamente dispensada).
+- **Próximo passo recomendado**: Validar o piloto local no navegador (`/plataforma` usando Shadow Mode no Agente #1) ou avançar para homologação em staging seguindo `docs/evolution/MIGRATION.md` e `docs/evolution/OPERATIONS_RUNBOOK.md`.

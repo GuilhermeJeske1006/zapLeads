@@ -2,13 +2,16 @@
 
 namespace App\Livewire\Leads;
 
+use App\Models\CustomFieldDefinition;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Services\Enrichment\LeadEnrichmentService;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
+use App\Services\Templates\CustomFieldService;
 use Illuminate\Support\Collection;
+use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -26,6 +29,8 @@ class LeadDossier extends Component
     public string $permissionSource = 'written_request';
     public string $permissionEvidence = '';
     public string $interestEvidence = '';
+    /** @var array<string, mixed> */
+    public array $customFieldValues = [];
 
     public function registrarPermissao(): void
     {
@@ -64,7 +69,40 @@ class LeadDossier extends Component
         // Only the empresa's own leads: the id comes from the browser.
         $this->leadId = $this->empresa->leads()->whereKey($id)->value('id');
         $this->reset('permissionEvidence', 'interestEvidence');
+        $this->customFieldValues = $this->leadId
+            ? app(CustomFieldService::class)->allFor($this->empresa, 'lead', $this->leadId)
+            : [];
         $this->resetValidation();
+    }
+
+    public function saveCustomFields(): void
+    {
+        $lead = $this->lead();
+        $defs = CustomFieldDefinition::where('empresa_id', $this->empresa->id)
+            ->where('entity_type', 'lead')
+            ->where('ativo', true)
+            ->get();
+
+        $service = app(CustomFieldService::class);
+        try {
+            foreach ($defs as $def) {
+                $raw = $this->customFieldValues[$def->key] ?? null;
+                $typed = match (true) {
+                    $def->field_type === 'boolean' => (bool) $raw,
+                    $raw === '' || $raw === null => null,
+                    $def->field_type === 'integer' => (int) $raw,
+                    $def->field_type === 'number' => (float) $raw,
+                    default => (string) $raw,
+                };
+                $service->set($this->empresa, 'lead', $lead->id, $def->key, $typed);
+            }
+        } catch (InvalidArgumentException $e) {
+            $this->addError('customFieldValues', $e->getMessage());
+
+            return;
+        }
+
+        $this->dispatch('toast', type: 'success', message: 'Campos personalizados salvos.');
     }
 
     public function fechar(): void
@@ -242,6 +280,11 @@ class LeadDossier extends Component
             'waitingReply' => $lead->outreachAttempts->whereNull('responded_at')->isNotEmpty(),
             // Follows a contact lookup or a message being written in the background.
             'busy'      => in_array($lead->enrichment_status, ['pending', 'running'], true) || $draft?->status === 'generating',
+            'customFieldDefs' => CustomFieldDefinition::where('empresa_id', $this->empresa->id)
+                ->where('entity_type', 'lead')
+                ->where('ativo', true)
+                ->orderBy('id')
+                ->get(),
         ]);
     }
 }

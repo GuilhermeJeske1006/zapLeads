@@ -22,7 +22,9 @@ flowchart TD
   R -- "Sim (Prospect)" --> PA{"ProspectingAgentAdapter (flag dupla)?"}
   PA -- "Desligada / fallback" --> LP["Fluxo Legado de Prospecção (AIService::conduzirProspeccao)"]
   PA -- "Ativo + versão publicada" --> K1["KnowledgeService + AIService::conduzirProspeccao"]
-  R -- "Não (Atendimento)" --> AE["AgentEngine (feature flag dupla)"]
+  R -- "Não (Atendimento)" --> WF{"WorkflowEngine (AGENT_WORKFLOWS_ENABLED)?"}
+  WF -- "Handoff" --> H["Pausa bot (waiting_human)"]
+  WF -- "Segue / desligado" --> AE["AgentEngine (feature flag dupla)"]
   AE -- "Flag desligada / sem versão / falha / kill switch" --> LA["Bot Legado (AIService::gerarMensagem)"]
   AE -- "Ativo + versão publicada" --> AI["AIService::structured + ToolExecutor + KnowledgeService + AgentDelegationService"]
   AI --> AR["AgentRun + UsageRecord + AuditLog"]
@@ -37,13 +39,13 @@ flowchart TD
 | Módulo lógico | Situação atual / destino no código |
 |---|---|
 | **Tenancy & Identity** | `Empresa`, `User`, `EmpresaUser` (`empresa_users`), `App\Services\Tenancy\TenantContext`, `App\Http\Middleware\SetTenantContext`, `TenantSwitchController`, `MembersManager`, `tenancy:backfill-memberships` |
-| **Agents (Fase 3 + P1)** | `App\Models\Agent`, `AgentVersion`, `AgentRun`; `App\Services\Agents\{AgentConfig, AgentService, AgentEngine, ProspectingAgentAdapter}`; `AgentsManager`; `config/agents.php`; `agents:manage` |
+| **Agents (Fase 3 + P1)** | `App\Models\Agent`, `AgentVersion`, `AgentRun`; `App\Services\Agents\{AgentConfig, AgentService, AgentEngine (reply + simulate shadow mode), ProspectingAgentAdapter}`; `AgentsManager`; `config/agents.php`; `agents:manage` |
 | **AI & Usage** | `App\Services\AIService`, `App\Services\Costs\UsageMeter`, `DailyBudget`, `ApiUsage`, `UsageLedgerService` (`usage_records`, `tenant_quotas`) |
 | **Channels (Fase 4 + P1)** | `WhatsAppChannel`, `WhatsAppProvider`, `WuzapiProvider`, `WhatsAppCloudProvider` (`whatsapp_cloud`), `WhatsAppService::providerFor()`, `WebhookController` (`/webhook/whatsapp-cloud` com verificação Meta + HMAC), `InboundMessageService` |
 | **Prospecting & Scheduling** | `App\Services\Prospecting\*`, `App\Services\Enrichment\*`, `App\Services\Agenda\*`, `App\Services\Autopilot\*` |
 | **Branding & Domains (Fase 2 + P1)** | `App\Models\Brand`, `Domain`; `App\Services\WhiteLabel\{BrandConfig, BrandContext, ModuleRegistry, DomainService, PhpDnsLookup, ManualTlsProvisioner, CloudflareTlsProvisioner}`; `ResolveDomain` + `EnsureDomainAccess`; `GET /brand-config`; `DomainsManager` (`/admin/dominios`); `domains:manage`; `domains:refresh` (agendado) |
-| **Integrations & Tools (Fase 4)** | `App\Models\{Integration, Tool, ToolRun, ApprovalRequest}`; `App\Services\Tools\{IntegrationHub, ToolExecutor, ApprovalService, InternalToolHandler, JsonSchemaValidator, LogRedactor}`; `SafeHttp::request()`; `IntegrationsManager`; loop limitado em `AgentEngine` |
-| **Workflows, Knowledge & Templates (Fase 5 + P1)** | `App\Models\{Workflow, WorkflowVersion, WorkflowRun, KnowledgeBase, Document, DocumentChunk, SolutionTemplate, CustomFieldDefinition, CustomFieldValue}`; `App\Services\Workflows\{WorkflowConfig, WorkflowService, WorkflowEngine}`; `App\Services\Knowledge\KnowledgeService`; `App\Services\Templates\{CustomFieldService, TemplateCatalog, TenantProvisioner}`; `WorkflowsManager`, `KnowledgeManager`, `TemplatesAndFieldsManager`; `workflows:resume-due` e `knowledge:purge-expired` (agendados) |
+| **Integrations & Tools (Fase 4)** | `App\Models\{Integration, Tool, ToolRun, ApprovalRequest}`; `App\Services\Tools\{IntegrationHub, ToolExecutor (execute + executeApproved + reconcileAmbiguous), ApprovalService, InternalToolHandler, JsonSchemaValidator, LogRedactor}`; `SafeHttp::request()`; `IntegrationsManager`; loop limitado em `AgentEngine` |
+| **Workflows, Knowledge & Templates (Fase 5 + P1)** | `App\Models\{Workflow, WorkflowVersion, WorkflowRun, KnowledgeBase, Document, DocumentChunk, SolutionTemplate, CustomFieldDefinition, CustomFieldValue}`; `App\Services\Workflows\{WorkflowConfig, WorkflowService, WorkflowEngine (dispatchForMessage opt-in + resumeDueRuns)}`; `App\Services\Knowledge\KnowledgeService`; `App\Services\Templates\{CustomFieldService, TemplateCatalog, TenantProvisioner}`; `WorkflowsManager` (disparo manual + aprovação), `KnowledgeManager` (upload seguro `.txt/.md/.csv/.json`), `TemplatesAndFieldsManager`; `workflows:resume-due` e `knowledge:purge-expired` (agendados) |
 | **Multi-Agent & Operations (Fase 6)** | `App\Models\{AgentDelegation, BrandUser, AuditLog, UsageRecord, TenantQuota}`; `App\Services\Agents\AgentDelegationService`; `App\Services\Operations\{AuditLogger, KillSwitchService, UsageLedgerService, ObservabilityService, RoleAccessService}`; `Admin\OperationsController`, `BrandPanelController`, `TenantOperationsController`; `operations:manage`; `OPERATIONS_RUNBOOK.md` |
 
 ## 4. Cardinalidade das Entidades Introduzidas

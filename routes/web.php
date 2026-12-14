@@ -114,15 +114,19 @@ Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(
     Route::get('/operacoes', [TenantOperationsController::class, 'index'])->name('tenant.operations.index');
     Route::post('/operacoes/kill-switch', [TenantOperationsController::class, 'toggleKillSwitch'])->name('tenant.operations.kill-switch');
 
-    Route::get('/plataforma', function (\Illuminate\Http\Request $request, \App\Services\Tenancy\TenantContext $tenants, \App\Services\Operations\RoleAccessService $access) {
+    Route::get('/plataforma', function (\Illuminate\Http\Request $request, \App\Services\Tenancy\TenantContext $tenants, \App\Services\Operations\RoleAccessService $access, TenantOperationsController $operations) {
         $user = $request->user();
         $empresa = $tenants->empresa() ?? $user?->resolvedEmpresa();
         abort_unless($empresa && $access->canOperateTenant($user, $empresa), 403);
-        $tab = in_array($request->query('tab'), ['agentes', 'integracoes', 'workflows', 'conhecimento', 'templates', 'membros'], true)
+        $tab = in_array($request->query('tab'), ['agentes', 'integracoes', 'workflows', 'conhecimento', 'templates', 'membros', 'operacoes'], true)
             ? (string) $request->query('tab')
             : 'agentes';
 
-        return view('platform.studio', ['empresa' => $empresa, 'tab' => $tab]);
+        return view('platform.studio', [
+            'empresa' => $empresa,
+            'tab' => $tab,
+            'operationsData' => $tab === 'operacoes' ? $operations->viewData($user, $empresa) : null,
+        ]);
     })->name('platform.studio');
 
     Route::get('/simulador', function () {

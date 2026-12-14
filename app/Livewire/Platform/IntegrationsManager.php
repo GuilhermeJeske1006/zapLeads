@@ -7,10 +7,12 @@ use App\Models\ApprovalRequest;
 use App\Models\Empresa;
 use App\Models\Integration;
 use App\Models\Tool;
+use App\Models\ToolRun;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\RoleAccessService;
 use App\Services\Tools\ApprovalService;
 use App\Services\Tools\IntegrationHub;
+use App\Services\Tools\ToolExecutor;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -152,6 +154,33 @@ class IntegrationsManager extends Component
         $this->feedback = "Ferramenta '{$tool->name}' vinculada ao agente '{$agent->nome}'.";
     }
 
+    public function toggleIntegration(int $integrationId): void
+    {
+        $this->authorizeAdmin();
+        $integration = $this->empresa->integrations()->findOrFail($integrationId);
+        $integration->update(['ativo' => !$integration->ativo]);
+        $this->feedback = $integration->ativo ? "Integração '{$integration->nome}' ativada." : "Integração '{$integration->nome}' pausada.";
+    }
+
+    public function toggleTool(int $toolId): void
+    {
+        $this->authorizeAdmin();
+        $tool = $this->empresa->tools()->findOrFail($toolId);
+        $tool->update(['ativo' => !$tool->ativo]);
+        $this->feedback = $tool->ativo ? "Ferramenta '{$tool->name}' ativada." : "Ferramenta '{$tool->name}' pausada.";
+    }
+
+    public function detachTool(int $agentId, int $toolId): void
+    {
+        $this->authorizeAdmin();
+        \Illuminate\Support\Facades\DB::table('agent_tools')
+            ->where('empresa_id', $this->empresa->id)
+            ->where('agent_id', $agentId)
+            ->where('tool_id', $toolId)
+            ->delete();
+        $this->feedback = 'Vínculo agente-ferramenta removido.';
+    }
+
     public function approveRequest(int $approvalId): void
     {
         $this->authorizeAdmin();
@@ -200,6 +229,38 @@ class IntegrationsManager extends Component
         $this->feedback = "Solicitação #{$approval->id} rejeitada.";
     }
 
+    public function executeApprovedRequest(int $approvalId): void
+    {
+        $this->authorizeAdmin();
+        $approval = ApprovalRequest::where('empresa_id', $this->empresa->id)->findOrFail($approvalId);
+
+        try {
+            $run = app(ToolExecutor::class)->executeApproved($approval, auth()->user());
+        } catch (InvalidArgumentException $e) {
+            $this->addError('feedback', $e->getMessage());
+
+            return;
+        }
+
+        $this->feedback = "Solicitação #{$approval->id} executada (ToolRun #{$run->id}: {$run->status}).";
+    }
+
+    public function reconcileToolRun(int $toolRunId, string $outcome): void
+    {
+        $this->authorizeAdmin();
+        $run = ToolRun::where('empresa_id', $this->empresa->id)->findOrFail($toolRunId);
+
+        try {
+            $updated = app(ToolExecutor::class)->reconcileAmbiguous($run, $outcome, auth()->user(), 'Reconciliado no painel');
+        } catch (InvalidArgumentException $e) {
+            $this->addError('feedback', $e->getMessage());
+
+            return;
+        }
+
+        $this->feedback = "ToolRun #{$updated->id} reconciliado como {$updated->status}.";
+    }
+
     private function authorizeAdmin(): void
     {
         abort_unless(app(RoleAccessService::class)->canAdminTenant(auth()->user(), $this->empresa), 403);
@@ -212,7 +273,19 @@ class IntegrationsManager extends Component
             'integrations' => $this->empresa->integrations()->orderBy('id')->get(),
             'tools' => $this->empresa->tools()->orderBy('name')->get(),
             'agents' => $this->empresa->agents()->orderBy('nome')->get(),
+            'bindings' => \Illuminate\Support\Facades\DB::table('agent_tools')
+                ->join('agents', 'agents.id', '=', 'agent_tools.agent_id')
+                ->join('tools', 'tools.id', '=', 'agent_tools.tool_id')
+                ->where('agent_tools.empresa_id', $this->empresa->id)
+                ->select('agent_tools.agent_id', 'agent_tools.tool_id', 'agents.nome as agent_nome', 'tools.name as tool_name')
+                ->orderBy('agents.nome')
+                ->get(),
             'approvals' => ApprovalRequest::where('empresa_id', $this->empresa->id)->latest('id')->limit(20)->get(),
+            'ambiguousRuns' => ToolRun::where('empresa_id', $this->empresa->id)
+                ->where('status', ToolRun::STATUS_AMBIGUOUS)
+                ->latest('id')
+                ->limit(20)
+                ->get(),
         ]);
     }
 }

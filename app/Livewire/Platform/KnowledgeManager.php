@@ -10,6 +10,7 @@ use App\Services\Operations\RoleAccessService;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 /**
  * Tenant Livewire CRUD for isolated knowledge bases: create bases, ingest/reindex/delete documents,
@@ -17,6 +18,11 @@ use Livewire\Component;
  */
 class KnowledgeManager extends Component
 {
+    use WithFileUploads;
+
+    private const ALLOWED_UPLOAD_EXTENSIONS = ['txt', 'md', 'csv', 'json'];
+    private const MAX_UPLOAD_KB = 512;
+
     #[Locked]
     public Empresa $empresa;
 
@@ -31,6 +37,7 @@ class KnowledgeManager extends Component
     public string $docTitulo = '';
     public string $docFonte = '';
     public string $docConteudo = '';
+    public $docArquivo = null;
 
     // Search test
     public string $consultaTeste = '';
@@ -82,12 +89,47 @@ class KnowledgeManager extends Component
             return;
         }
 
+        $titulo = trim($this->docTitulo);
+        $fonte = trim($this->docFonte);
+        $conteudo = $this->docConteudo;
+
+        if ($this->docArquivo !== null) {
+            $ext = strtolower((string) $this->docArquivo->getClientOriginalExtension());
+            if (!in_array($ext, self::ALLOWED_UPLOAD_EXTENSIONS, true)) {
+                $this->addError('docArquivo', 'Formato não permitido. Envie apenas arquivos .txt, .md, .csv ou .json.');
+
+                return;
+            }
+
+            if ((int) $this->docArquivo->getSize() > self::MAX_UPLOAD_KB * 1024) {
+                $this->addError('docArquivo', 'Arquivo excede o limite de ' . self::MAX_UPLOAD_KB . ' KB.');
+
+                return;
+            }
+
+            $raw = @file_get_contents($this->docArquivo->getRealPath());
+            if (!is_string($raw) || str_contains($raw, "\0") || !mb_check_encoding($raw, 'UTF-8') || trim($raw) === '') {
+                $this->addError('docArquivo', 'Arquivo precisa conter texto UTF-8 válido e não vazio.');
+
+                return;
+            }
+
+            $originalName = preg_replace('/[^a-zA-Z0-9._-]/', '_', basename((string) $this->docArquivo->getClientOriginalName()));
+            $conteudo = $raw;
+            if ($fonte === '' && $originalName) {
+                $fonte = $originalName;
+            }
+            if ($titulo === '' && $originalName) {
+                $titulo = pathinfo($originalName, PATHINFO_FILENAME) ?: 'Documento';
+            }
+        }
+
         try {
             $doc = app(KnowledgeService::class)->ingest(
                 $base,
-                $this->docTitulo,
-                $this->docConteudo,
-                $this->docFonte ?: null,
+                $titulo,
+                $conteudo,
+                $fonte !== '' ? $fonte : null,
             );
         } catch (InvalidArgumentException $e) {
             $this->addError('docTitulo', $e->getMessage());
@@ -95,7 +137,7 @@ class KnowledgeManager extends Component
             return;
         }
 
-        $this->reset('docTitulo', 'docFonte', 'docConteudo');
+        $this->reset('docTitulo', 'docFonte', 'docConteudo', 'docArquivo');
         $this->feedback = "Documento '{$doc->titulo}' indexado ({$doc->chunks()->count()} chunks).";
     }
 
@@ -113,6 +155,27 @@ class KnowledgeManager extends Component
         $doc = Document::where('empresa_id', $this->empresa->id)->findOrFail($docId);
         app(KnowledgeService::class)->deleteDocument($doc);
         $this->feedback = "Documento '{$doc->titulo}' removido do índice.";
+    }
+
+    public function deleteBase(int $baseId): void
+    {
+        $this->authorizeAdmin();
+        $base = KnowledgeBase::where('empresa_id', $this->empresa->id)->findOrFail($baseId);
+        $nome = $base->nome;
+        $base->documents()->each(fn (Document $d) => app(KnowledgeService::class)->deleteDocument($d));
+        $base->delete();
+        $this->selectedBaseId = KnowledgeBase::where('empresa_id', $this->empresa->id)->orderBy('id')->value('id');
+        $this->resultadosTeste = [];
+        $this->feedback = "Base '{$nome}' excluída.";
+    }
+
+    public function purgeExpired(): void
+    {
+        $this->authorizeAdmin();
+        $count = app(KnowledgeService::class)->purgeExpired($this->empresa);
+        $this->feedback = $count > 0
+            ? "{$count} documento(s) expirado(s) removido(s) do índice."
+            : 'Nenhum documento expirado encontrado.';
     }
 
     public function testSearch(): void

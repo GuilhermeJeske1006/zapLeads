@@ -9,6 +9,7 @@
             'conhecimento' => 'Conhecimento',
             'templates' => 'Templates & Campos',
             'membros' => 'Membros & RBAC',
+            'operacoes' => 'Operações',
         ];
     @endphp
 
@@ -32,6 +33,8 @@
             <livewire:platform.templates-and-fields-manager :empresa="$empresa" />
         @elseif ($tab === 'membros')
             <livewire:platform.members-manager :empresa="$empresa" />
+        @elseif ($tab === 'operacoes' && is_array($operationsData ?? null))
+            @include('operations.partials.tenant-overview', $operationsData)
         @else
             <livewire:platform.agents-manager :empresa="$empresa" />
         @endif

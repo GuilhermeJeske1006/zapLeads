@@ -83,11 +83,13 @@
             <form id="lead-form" class="space-y-4 max-w-sm mx-auto">
                 @csrf
                 <div>
+                    <label for="nome" class="sr-only">{{ __('messages.your_name') }}</label>
                     <input type="text" id="nome" name="nome" required
                            placeholder="{{ __('messages.your_name') }}"
                            class="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-green-500 transition-colors">
                 </div>
                 <div>
+                    <label for="telefone" class="sr-only">{{ __('messages.your_phone') }}</label>
                     <input type="tel" id="telefone" name="telefone" required
                            placeholder="{{ __('messages.your_phone') }}"
                            class="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-green-500 transition-colors">

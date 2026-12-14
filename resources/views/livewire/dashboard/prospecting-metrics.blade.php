@@ -9,7 +9,7 @@
     <section aria-labelledby="funnel-title" class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
         <div class="flex flex-wrap items-end justify-between gap-3 mb-5">
             <div>
-                <h3 id="funnel-title" class="text-sm font-semibold text-white">{{ __('messages.funnel_title') }}</h3>
+                <h2 id="funnel-title" class="text-sm font-semibold text-white">{{ __('messages.funnel_title') }}</h2>
                 <p class="text-xs text-gray-400 mt-0.5">{{ __('messages.funnel_subtitle') }}</p>
             </div>
             <div class="flex flex-wrap gap-3">

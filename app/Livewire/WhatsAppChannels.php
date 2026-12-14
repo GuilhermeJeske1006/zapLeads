@@ -26,6 +26,7 @@ class WhatsAppChannels extends Component
     public int $empresaId;
 
     public bool $showForm = false;
+    public bool $showCloudForm = false;
     #[Locked]
     public ?int $editingId = null;
 
@@ -34,6 +35,11 @@ class WhatsAppChannels extends Component
     public bool $isDefault = false;
     public bool $usePairingCode = false;
     public string $pairingPhone = '';
+
+    // Official WhatsApp Cloud API (Meta) opt-in channel form
+    public string $cloudPhoneNumberId = '';
+    public string $cloudAccessToken = '';
+    public string $cloudNumero = '';
 
     /** The channel whose QR code (or pairing code) is on screen. */
     #[Locked]
@@ -60,6 +66,46 @@ class WhatsAppChannels extends Component
     {
         $this->resetForm();
         $this->showForm = true;
+    }
+
+    public function abrirConexaoCloud(): void
+    {
+        $this->resetForm();
+        $this->showCloudForm = true;
+    }
+
+    public function conectarCloud(): void
+    {
+        $this->validate([
+            'nome'               => 'required|string|max:100',
+            'cloudPhoneNumberId' => 'required|string|max:80',
+            'cloudAccessToken'   => 'required|string|max:500',
+            'cloudNumero'        => 'required|string|max:32',
+            'limiteDiario'       => 'required|integer|min:1|max:1000',
+            'isDefault'          => 'boolean',
+        ]);
+
+        DB::transaction(function () {
+            if ($this->isDefault) {
+                WhatsAppChannel::where('empresa_id', $this->empresaId)->update(['is_default' => false]);
+            }
+
+            WhatsAppChannel::create([
+                'empresa_id'               => $this->empresaId,
+                'provider'                 => WhatsAppChannel::PROVIDER_CLOUD,
+                'provider_account_id'      => trim($this->cloudPhoneNumberId),
+                'provider_token'           => trim($this->cloudAccessToken),
+                'nome'                     => trim($this->nome),
+                'numero'                   => trim($this->cloudNumero),
+                'status'                   => 'ready',
+                'ativo'                    => true,
+                'is_default'               => $this->isDefault,
+                'limite_diario_prospeccao' => $this->limiteDiario,
+            ]);
+        });
+
+        $this->resetForm();
+        session()->flash('success', 'Canal oficial WhatsApp Cloud API cadastrado com sucesso.');
     }
 
     public function cancelar(): void
@@ -177,6 +223,13 @@ class WhatsAppChannels extends Component
     public function remover(int $id, ChannelLinker $linker): void
     {
         $channel = $this->channel($id);
+
+        if ($channel->provider === WhatsAppChannel::PROVIDER_CLOUD) {
+            $channel->delete();
+            session()->flash('success', __('messages.whatsapp_channel_removed'));
+
+            return;
+        }
 
         try {
             $linker->remove($channel);
@@ -334,12 +387,16 @@ class WhatsAppChannels extends Component
     private function resetForm(): void
     {
         $this->showForm = false;
+        $this->showCloudForm = false;
         $this->editingId = null;
         $this->nome = '';
         $this->limiteDiario = 30;
         $this->isDefault = false;
         $this->usePairingCode = false;
         $this->pairingPhone = '';
+        $this->cloudPhoneNumberId = '';
+        $this->cloudAccessToken = '';
+        $this->cloudNumero = '';
         $this->resetValidation();
     }
 }

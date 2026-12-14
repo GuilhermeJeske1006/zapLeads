@@ -67,4 +67,5 @@
 - [x] Runbook de backup, teste de restauração (`operations:manage backup-verify`) e incidentes em `docs/evolution/OPERATIONS_RUNBOOK.md`.
 - [x] Cobertura completa em `tests/Feature/MultiAgentAndOperationsTest.php`.
 - [x] Telas Livewire CRUD com `#[Locked]` e RBAC (`/plataforma` para agentes, integrações/ferramentas/aprovações, workflows e conhecimento; `/admin/dominios` para superadmin de marcas/domínios) cobertas em `tests/Feature/PlatformStudioLivewireTest.php`.
-- [ ] (Futuro / sob aprovação comercial) Integração de cobrança automática de excedentes/implantação com gateway real.
+- [x] Fechamento operacional de runtime: simulador Shadow Mode de agentes (`AgentEngine::simulate()` + UI em `AgentsManager`), disparo opt-in de workflows no `AutoRespondJob` (`AGENT_WORKFLOWS_ENABLED`, padrão `false`) + execução manual e aprovação humana em `WorkflowsManager`, execução pós-aprovação e reconciliação de falhas ambíguas (`ToolExecutor::executeApproved()` / `reconcileAmbiguous()` + UI HTTP completa em `IntegrationsManager`) e upload seguro de documentos (`.txt`, `.md`, `.csv`, `.json`) em `KnowledgeManager` (`tests/Feature/PlatformRuntimeCompletionTest.php`).
+- [~] (Dispensado pelo responsável) Integração de cobrança automática de excedentes/implantação com gateway real.

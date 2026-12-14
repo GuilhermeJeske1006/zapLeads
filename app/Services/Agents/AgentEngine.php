@@ -22,6 +22,7 @@ use App\Services\Tools\ToolExecutor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 /**
  * Answers a contact who is NOT a prospect (the caller already checked ReplyPlaybook) with the
@@ -200,6 +201,160 @@ RULES;
         );
 
         return ['mensagem' => $answer['mensagem'], 'handoff' => $answer['handoff'], 'engine' => 'agent'];
+    }
+
+    /**
+     * Shadow-mode simulation for an agent draft or published version: never persists conversations
+     * or AgentRuns, never sends WhatsApp messages, and never executes tools with external effects.
+     *
+     * @param list<array{sender: 'lead'|'user', message: string}> $history
+     * @return array{
+     *   ok: bool,
+     *   mensagem: string,
+     *   handoff: bool,
+     *   versao: int,
+     *   versao_status: string,
+     *   latencia_ms: int,
+     *   knowledge_hits: list<array{titulo: string, source_ref: string}>,
+     *   tool_requested: ?array{name: string, input: mixed},
+     *   delegate_requested: ?array{agent_id: int, objetivo: string, contexto: string},
+     *   erro: ?string
+     * }
+     */
+    public function simulate(
+        Empresa $empresa,
+        Agent $agent,
+        string $incomingText,
+        array $history = [],
+        ?int $versionId = null,
+    ): array {
+        if ((int) $agent->empresa_id !== (int) $empresa->id) {
+            throw new InvalidArgumentException('Agente não pertence a esta empresa.');
+        }
+
+        $incomingText = trim($incomingText);
+        if ($incomingText === '') {
+            throw new InvalidArgumentException('Mensagem de teste é obrigatória.');
+        }
+
+        $version = $versionId !== null
+            ? $agent->versions()->where('empresa_id', $empresa->id)->find($versionId)
+            : ($agent->publishedVersion() ?? $agent->versions()->orderByDesc('versao')->first());
+
+        if (!$version) {
+            throw new InvalidArgumentException('Agente não possui versão configurada para simulação.');
+        }
+
+        $started = hrtime(true);
+        $elapsed = fn () => (int) ((hrtime(true) - $started) / 1_000_000);
+
+        $tools = $this->authorizedTools($agent, $version->config);
+        $allowedBaseIds = KnowledgeBase::where('empresa_id', $empresa->id)
+            ->where('ativo', true)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
+        $allowedDelegates = $this->authorizedDelegates($agent, $version->config);
+
+        $config = AgentConfig::normalize(
+            $version->config,
+            $tools->pluck('name')->values()->all(),
+            $allowedBaseIds,
+            $allowedDelegates->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
+        );
+
+        $hits = $config['base_conhecimento_ids'] !== []
+            ? app(KnowledgeService::class)->search($empresa, $incomingText, $config['base_conhecimento_ids'], limit: 3)
+            : [];
+        $knowledgeContext = $hits !== []
+            ? app(KnowledgeService::class)->formatUntrustedContext($hits)
+            : '';
+
+        $ephemeral = new Conversation(['empresa_id' => $empresa->id, 'telefone' => 'shadow']);
+        $ephemeral->setRelation('empresa', $empresa);
+        $ephemeral->setRelation('whatsappChannel', null);
+
+        $system = $this->system($ephemeral, $config, $tools->all(), $knowledgeContext, $allowedDelegates->all());
+        $prompt = $this->simulationPrompt($empresa, $config, $history, $incomingText);
+
+        $tier = $config['tier'];
+        $effort = $tier === 'quality' ? 'low' : null;
+        $hasTools = $tools->isNotEmpty() && $config['limites']['max_tool_calls'] > 0;
+        $maxDelegations = min(
+            (int) config('agents.max_delegations_per_run', 3),
+            (int) $config['limites']['max_delegations'],
+        );
+        $hasDelegates = $allowedDelegates->isNotEmpty() && $maxDelegations > 0;
+        $schema = $hasDelegates
+            ? self::REPLY_WITH_DELEGATION_SCHEMA
+            : ($hasTools ? self::REPLY_WITH_TOOLS_SCHEMA : self::REPLY_SCHEMA);
+
+        try {
+            $reply = app(UsageMeter::class)->within(
+                ['empresa_id' => $empresa->id, 'origem' => 'simulador'],
+                fn () => $this->ai->structured($tier, $system, $prompt, $schema, 2000, $effort),
+            );
+        } catch (\Throwable $e) {
+            return [
+                'ok' => false,
+                'mensagem' => '',
+                'handoff' => false,
+                'versao' => $version->versao,
+                'versao_status' => $version->status,
+                'latencia_ms' => $elapsed(),
+                'knowledge_hits' => array_map(fn ($h) => ['titulo' => (string) $h['titulo'], 'source_ref' => (string) $h['source_ref']], $hits),
+                'tool_requested' => null,
+                'delegate_requested' => null,
+                'erro' => mb_substr($e->getMessage(), 0, 300),
+            ];
+        }
+
+        if (!is_array($reply) || !is_string($reply['mensagem'] ?? null)) {
+            return [
+                'ok' => false,
+                'mensagem' => '',
+                'handoff' => false,
+                'versao' => $version->versao,
+                'versao_status' => $version->status,
+                'latencia_ms' => $elapsed(),
+                'knowledge_hits' => array_map(fn ($h) => ['titulo' => (string) $h['titulo'], 'source_ref' => (string) $h['source_ref']], $hits),
+                'tool_requested' => null,
+                'delegate_requested' => null,
+                'erro' => 'no_answer',
+            ];
+        }
+
+        $toolRequested = null;
+        if ($hasTools && is_array($reply['tool_call'] ?? null)) {
+            $parsedInput = json_decode((string) ($reply['tool_call']['input_json'] ?? '{}'), true);
+            $toolRequested = [
+                'name' => (string) ($reply['tool_call']['name'] ?? ''),
+                'input' => is_array($parsedInput) ? $parsedInput : [],
+            ];
+        }
+
+        $delegateRequested = null;
+        if ($hasDelegates && is_array($reply['delegate_call'] ?? null)) {
+            $delegateRequested = [
+                'agent_id' => (int) ($reply['delegate_call']['agent_id'] ?? 0),
+                'objetivo' => (string) ($reply['delegate_call']['objetivo'] ?? ''),
+                'contexto' => (string) ($reply['delegate_call']['contexto'] ?? ''),
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'mensagem' => trim($reply['mensagem']),
+            'handoff' => $config['handoff'] && ($reply['precisa_humano'] ?? false) === true,
+            'versao' => $version->versao,
+            'versao_status' => $version->status,
+            'latencia_ms' => $elapsed(),
+            'knowledge_hits' => array_map(fn ($h) => ['titulo' => (string) $h['titulo'], 'source_ref' => (string) $h['source_ref']], $hits),
+            'tool_requested' => $toolRequested,
+            'delegate_requested' => $delegateRequested,
+            'erro' => null,
+        ];
     }
 
     /** The empresa's own active "atendimento" agent with a published version; never another tenant's. */
@@ -498,6 +653,27 @@ RULES;
             ->join("\n");
 
         $idioma = $config['idioma'] ?? ($conversation->empresa->locale ?: 'pt_BR');
+        $lingua = str_starts_with($idioma, 'es') ? 'espanhol' : 'português do Brasil';
+
+        return "Conversa até agora:\n<conversa>{$historico}</conversa>\n\n"
+            . "Escreva a próxima mensagem da empresa em {$lingua}, com no máximo {$config['max_caracteres']} caracteres.";
+    }
+
+    /** @param list<array{sender: 'lead'|'user', message: string}> $history */
+    private function simulationPrompt(Empresa $empresa, array $config, array $history, string $incomingText): string
+    {
+        $lines = [];
+        foreach (array_slice($history, -9) as $turn) {
+            $role = ($turn['sender'] ?? 'lead') === 'lead' ? 'cliente' : 'empresa';
+            $text = trim((string) ($turn['message'] ?? ''));
+            if ($text !== '') {
+                $lines[] = "{$role}: {$text}";
+            }
+        }
+        $lines[] = "cliente: {$incomingText}";
+        $historico = implode("\n", $lines);
+
+        $idioma = $config['idioma'] ?? ($empresa->locale ?: 'pt_BR');
         $lingua = str_starts_with($idioma, 'es') ? 'espanhol' : 'português do Brasil';
 
         return "Conversa até agora:\n<conversa>{$historico}</conversa>\n\n"

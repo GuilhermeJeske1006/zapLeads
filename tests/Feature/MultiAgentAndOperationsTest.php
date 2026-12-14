@@ -486,7 +486,8 @@ class MultiAgentAndOperationsTest extends TestCase
             ->get(route('tenant.operations.index'))
             ->assertOk()
             ->assertSee('500 exec.')
-            ->assertSee('invoiced');
+            ->assertSee('Faturada')
+            ->assertSee('R$ 1.500,00');
     }
 
     /** @return array{0: User, 1: Empresa} */

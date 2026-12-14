@@ -424,6 +424,44 @@
                     @endif
                 </section>
 
+                {{-- Campos personalizados do tenant --}}
+                @if ($customFieldDefs->isNotEmpty())
+                    <section aria-labelledby="dossier-custom-fields" class="bg-gray-800/60 rounded-xl p-4 space-y-3">
+                        <h3 id="dossier-custom-fields" class="text-xs font-semibold text-gray-300">Campos Personalizados</h3>
+                        <form wire:submit="saveCustomFields" class="space-y-2.5">
+                            @foreach ($customFieldDefs as $cf)
+                                <div wire:key="dossier-cf-{{ $cf->id }}">
+                                    @if ($cf->field_type === 'boolean')
+                                        <label class="inline-flex items-center gap-2 text-xs text-gray-200">
+                                            <input type="checkbox" wire:model="customFieldValues.{{ $cf->key }}">
+                                            {{ $cf->label }}
+                                        </label>
+                                    @elseif ($cf->field_type === 'enum')
+                                        <label for="dossier-cf-{{ $cf->key }}" class="block text-xs text-gray-400 mb-1">{{ $cf->label }}</label>
+                                        <select id="dossier-cf-{{ $cf->key }}" wire:model="customFieldValues.{{ $cf->key }}" class="w-full px-3 py-1.5 bg-gray-900 border border-gray-700 rounded-lg text-xs text-gray-200">
+                                            <option value="">Selecione...</option>
+                                            @foreach ((array) $cf->options as $opt)
+                                                <option value="{{ $opt }}">{{ $opt }}</option>
+                                            @endforeach
+                                        </select>
+                                    @else
+                                        <label for="dossier-cf-{{ $cf->key }}" class="block text-xs text-gray-400 mb-1">{{ $cf->label }}</label>
+                                        <input id="dossier-cf-{{ $cf->key }}"
+                                               type="{{ $cf->field_type === 'date' ? 'date' : (in_array($cf->field_type, ['integer', 'number'], true) ? 'number' : 'text') }}"
+                                               @if ($cf->field_type === 'number') step="any" @endif
+                                               wire:model="customFieldValues.{{ $cf->key }}"
+                                               class="w-full px-3 py-1.5 bg-gray-900 border border-gray-700 rounded-lg text-xs text-gray-200">
+                                    @endif
+                                </div>
+                            @endforeach
+                            @error('customFieldValues') <p class="text-xs text-red-400">{{ $message }}</p> @enderror
+                            <button type="submit" wire:loading.attr="disabled" class="px-3 py-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg">
+                                Salvar campos
+                            </button>
+                        </form>
+                    </section>
+                @endif
+
                 {{-- Linha do tempo --}}
                 <section aria-labelledby="dossier-timeline" class="bg-gray-800/60 rounded-xl p-4">
                     <h3 id="dossier-timeline" class="text-xs font-semibold text-gray-300 mb-3">{{ __('messages.timeline') }}</h3>

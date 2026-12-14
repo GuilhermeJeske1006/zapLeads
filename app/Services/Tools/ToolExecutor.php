@@ -10,9 +10,12 @@ use App\Models\Empresa;
 use App\Models\Integration;
 use App\Models\Tool;
 use App\Models\ToolRun;
+use App\Models\User;
+use App\Services\Operations\AuditLogger;
 use App\Services\Operations\KillSwitchService;
 use App\Support\Net\SafeHttp;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 /**
  * Policy enforcement and execution gateway for all agent tool invocations.
@@ -151,6 +154,110 @@ class ToolExecutor
         }
 
         return $this->executeHttp($empresa, $agent, $tool, $input, $payloadHash, $redactedInput, $conversation, $agentRun, $idempotencyKey, $approval, $elapsed);
+    }
+
+    /**
+     * Executes a previously approved ApprovalRequest after revalidating tenant ownership,
+     * approval status, TTL, and exact SHA-256 payload hash.
+     */
+    public function executeApproved(ApprovalRequest $approval, User $actor): ToolRun
+    {
+        $approval->refresh();
+        if (!$actor->belongsToEmpresa((int) $approval->empresa_id)) {
+            throw new InvalidArgumentException('Usuário sem permissão para executar aprovações desta empresa.');
+        }
+
+        if ($approval->status !== ApprovalRequest::STATUS_APPROVED) {
+            throw new InvalidArgumentException("Solicitação precisa estar aprovada para executar (atual: {$approval->status}).");
+        }
+
+        $empresa = Empresa::findOrFail($approval->empresa_id);
+        $tool = Tool::where('empresa_id', $empresa->id)->findOrFail($approval->tool_id);
+        $agent = Agent::where('empresa_id', $empresa->id)->findOrFail($approval->agent_id);
+        $conversation = $approval->conversation_id
+            ? Conversation::where('empresa_id', $empresa->id)->find($approval->conversation_id)
+            : null;
+        $agentRun = $approval->toolRun?->agent_run_id
+            ? AgentRun::where('empresa_id', $empresa->id)->find($approval->toolRun->agent_run_id)
+            : null;
+        $payload = is_array($approval->payload_snapshot) ? $approval->payload_snapshot : [];
+
+        $run = $this->execute(
+            empresa: $empresa,
+            agent: $agent,
+            toolName: $tool->name,
+            input: $payload,
+            conversation: $conversation,
+            agentRun: $agentRun,
+            idempotencyKey: "approval:{$approval->id}",
+            approval: $approval,
+        );
+
+        app(AuditLogger::class)->record(
+            action: 'approval.executed',
+            actor: $actor,
+            empresa: $empresa,
+            targetType: 'approval_request',
+            targetId: $approval->id,
+            context: [
+                'tool_name' => $tool->name,
+                'tool_run_id' => $run->id,
+                'status' => $run->status,
+            ],
+        );
+
+        return $run;
+    }
+
+    /**
+     * Reconciles an ambiguous write ToolRun after human verification.
+     * - succeeded: keeps idempotency_key so retries never duplicate the write.
+     * - failed: releases idempotency_key so a controlled retry is allowed.
+     */
+    public function reconcileAmbiguous(ToolRun $run, string $outcome, User $actor, ?string $note = null): ToolRun
+    {
+        $run->refresh();
+        if (!$actor->belongsToEmpresa((int) $run->empresa_id)) {
+            throw new InvalidArgumentException('Usuário sem permissão para reconciliar execuções desta empresa.');
+        }
+
+        if ($run->status !== ToolRun::STATUS_AMBIGUOUS) {
+            throw new InvalidArgumentException("Apenas execuções ambíguas podem ser reconciliadas (atual: {$run->status}).");
+        }
+
+        if (!in_array($outcome, [ToolRun::STATUS_SUCCEEDED, ToolRun::STATUS_FAILED], true)) {
+            throw new InvalidArgumentException('Resultado de reconciliação deve ser succeeded ou failed.');
+        }
+
+        $previousKey = $run->idempotency_key;
+        $cleanNote = $note !== null && trim($note) !== ''
+            ? mb_substr((string) LogRedactor::redact(trim($note)), 0, 260)
+            : null;
+
+        $run->update([
+            'status' => $outcome,
+            'idempotency_key' => $outcome === ToolRun::STATUS_FAILED ? null : $previousKey,
+            'erro' => $outcome === ToolRun::STATUS_SUCCEEDED
+                ? null
+                : ($cleanNote ? "reconciled_failed: {$cleanNote}" : 'reconciled_failed'),
+        ]);
+
+        $empresa = Empresa::find($run->empresa_id);
+        app(AuditLogger::class)->record(
+            action: 'tool_run.reconciled',
+            actor: $actor,
+            empresa: $empresa,
+            targetType: 'tool_run',
+            targetId: $run->id,
+            context: [
+                'tool_name' => $run->tool_name,
+                'outcome' => $outcome,
+                'previous_idempotency_key' => $previousKey,
+                'note' => $cleanNote,
+            ],
+        );
+
+        return $run->refresh();
     }
 
     /** Canonical SHA-256 hash of tool parameters for approval binding and idempotency matching. */

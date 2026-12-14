@@ -13,6 +13,7 @@ use App\Services\Operations\KillSwitchService;
 use App\Services\Tenancy\TenantContext;
 use App\Services\Templates\CustomFieldService;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -26,6 +27,117 @@ class WorkflowEngine
         private readonly AIService $ai,
         private readonly CustomFieldService $customFields,
     ) {}
+
+    public function enabledFor(?Empresa $empresa): bool
+    {
+        if (!(bool) config('agents.workflows_enabled') || $empresa === null) {
+            return false;
+        }
+
+        return !app(KillSwitchService::class)->isHalted($empresa, KillSwitchService::SCOPE_WORKFLOWS);
+    }
+
+    /**
+     * Dispatches or resumes tenant workflows triggered by an inbound non-prospect message.
+     * Opt-in via AGENT_WORKFLOWS_ENABLED; never throws to avoid breaking conversation replies.
+     *
+     * @return array{executed: int, handoff: bool, run_ids: list<int>}
+     */
+    public function dispatchForMessage(
+        Empresa $empresa,
+        Conversation $conversation,
+        string $incomingText,
+        ?Lead $lead = null,
+    ): array {
+        if (!$this->enabledFor($empresa) || (int) $conversation->empresa_id !== (int) $empresa->id) {
+            return ['executed' => 0, 'handoff' => false, 'run_ids' => []];
+        }
+
+        $executed = 0;
+        $handoff = false;
+        $runIds = [];
+        $openStatuses = [
+            WorkflowRun::STATUS_RUNNING,
+            WorkflowRun::STATUS_WAITING,
+            WorkflowRun::STATUS_WAITING_APPROVAL,
+            WorkflowRun::STATUS_WAITING_HUMAN,
+        ];
+
+        $resumedWorkflowIds = [];
+        $waitingRuns = WorkflowRun::where('empresa_id', $empresa->id)
+            ->where('conversation_id', $conversation->id)
+            ->where('status', WorkflowRun::STATUS_WAITING)
+            ->orderBy('id')
+            ->get();
+
+        foreach ($waitingRuns as $waitingRun) {
+            try {
+                $updated = $this->resume($waitingRun, [
+                    'message' => $incomingText,
+                    'last_message' => $incomingText,
+                ]);
+                $resumedWorkflowIds[] = (int) $updated->workflow_id;
+                $runIds[] = (int) $updated->id;
+                $executed++;
+                if ($updated->status === WorkflowRun::STATUS_WAITING_HUMAN) {
+                    $handoff = true;
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Workflow resume on message failed', [
+                    'empresa_id' => $empresa->id,
+                    'workflow_run_id' => $waitingRun->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        $existingOpenWorkflowIds = WorkflowRun::where('empresa_id', $empresa->id)
+            ->where('conversation_id', $conversation->id)
+            ->whereIn('status', $openStatuses)
+            ->pluck('workflow_id')
+            ->map(fn ($id) => (int) $id)
+            ->merge($resumedWorkflowIds)
+            ->unique()
+            ->all();
+
+        $workflows = Workflow::where('empresa_id', $empresa->id)
+            ->where('ativo', true)
+            ->where('trigger_type', 'message.received')
+            ->whereNotNull('published_version_id')
+            ->when($existingOpenWorkflowIds !== [], fn ($q) => $q->whereNotIn('id', $existingOpenWorkflowIds))
+            ->orderBy('id')
+            ->get();
+
+        foreach ($workflows as $workflow) {
+            try {
+                $run = $this->start(
+                    empresa: $empresa,
+                    workflow: $workflow,
+                    initialState: [
+                        'message' => $incomingText,
+                        'last_message' => $incomingText,
+                        'conversation_id' => $conversation->id,
+                        'lead_id' => $lead?->id,
+                    ],
+                    conversation: $conversation,
+                    lead: $lead,
+                );
+                $runIds[] = (int) $run->id;
+                $executed++;
+                if ($run->status === WorkflowRun::STATUS_WAITING_HUMAN) {
+                    $handoff = true;
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Workflow start on message failed', [
+                    'empresa_id' => $empresa->id,
+                    'workflow_id' => $workflow->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return ['executed' => $executed, 'handoff' => $handoff, 'run_ids' => $runIds];
+    }
 
     public function start(
         Empresa $empresa,

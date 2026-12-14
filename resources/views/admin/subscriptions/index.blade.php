@@ -5,12 +5,12 @@
         <div class="bg-gray-900/40 border border-gray-800 rounded-2xl p-6">
             <div class="flex flex-col md:flex-row md:items-end gap-3">
                 <div class="flex-1">
-                    <label class="block text-xs font-medium text-gray-500 mb-1">Buscar</label>
+                    <label for="sub-q" class="block text-xs font-medium text-gray-400 mb-1">Buscar</label>
                     <form method="GET" action="{{ route('admin.subscriptions.index') }}">
-                        <div class="flex gap-2">
-                            <input name="q" value="{{ $q }}" placeholder="nome ou email"
+                        <div class="flex flex-wrap sm:flex-nowrap gap-2">
+                            <input id="sub-q" name="q" value="{{ $q }}" placeholder="nome ou email"
                                    class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors" />
-                            <select name="status"
+                            <select id="sub-status" name="status" aria-label="Filtrar por status"
                                     class="px-3 py-2 bg-gray-800 border border-gray-700 rounded-xl text-sm text-gray-200 focus:outline-none focus:border-green-500 transition-colors">
                                 <option value="" {{ $status === '' ? 'selected' : '' }}>Todos</option>
                                 <option value="subscribed" {{ $status === 'subscribed' ? 'selected' : '' }}>Ativos/Trial</option>
@@ -27,7 +27,7 @@
             </div>
         </div>
 
-        <div class="bg-gray-900/40 border border-gray-800 rounded-2xl overflow-hidden">
+        <div class="bg-gray-900/40 border border-gray-800 rounded-2xl overflow-x-auto">
             <table class="w-full text-sm">
                 <thead class="bg-gray-900 border-b border-gray-800">
                     <tr class="text-xs text-gray-400 uppercase tracking-wide">
