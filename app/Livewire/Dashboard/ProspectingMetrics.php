@@ -5,6 +5,7 @@ namespace App\Livewire\Dashboard;
 use App\Models\Empresa;
 use App\Services\Metrics\FunnelReport;
 use App\Services\Prospecting\AngleExperiment;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
@@ -15,6 +16,7 @@ class ProspectingMetrics extends Component
 {
     public const PERIODS = ['7', '30', '90', 'all'];
 
+    #[Locked]
     public Empresa $empresa;
 
     public string $periodo = '30';

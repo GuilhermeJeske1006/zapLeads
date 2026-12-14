@@ -1,19 +1,27 @@
+@php
+    $brand = app(\App\Services\WhiteLabel\BrandContext::class);
+    $brandName = $brand->name();
+@endphp
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="{{ $brand->theme() }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>{{ config('app.name') }} - {{ $title ?? '' }}</title>
+    <title>{{ $brandName }} - {{ $title ?? '' }}</title>
 
-    <link rel="icon" type="image/png" href="{{ asset('favicon/favicon-96x96.png') }}" sizes="96x96" />
-    <link rel="icon" type="image/svg+xml" href="{{ asset('favicon/favicon.svg') }}" />
-    <link rel="shortcut icon" href="{{ asset('favicon/favicon.ico') }}" />
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('favicon/apple-touch-icon.png') }}" />
-    <link rel="manifest" href="{{ asset('favicon/site.webmanifest') }}" />
+    @if ($brand->brand()?->favicon_path)
+        <link rel="icon" href="{{ $brand->faviconUrl() }}" />
+    @else
+        <link rel="icon" type="image/png" href="{{ asset('favicon/favicon-96x96.png') }}" sizes="96x96" />
+        <link rel="icon" type="image/svg+xml" href="{{ asset('favicon/favicon.svg') }}" />
+        <link rel="shortcut icon" href="{{ asset('favicon/favicon.ico') }}" />
+        <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('favicon/apple-touch-icon.png') }}" />
+        <link rel="manifest" href="{{ asset('favicon/site.webmanifest') }}" />
+    @endif
 
-    <meta name="color-scheme" content="dark">
-    <meta name="theme-color" content="#030712">
+    <meta name="color-scheme" content="{{ $brand->theme() }}">
+    <meta name="theme-color" content="{{ $brand->backgroundColor() }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -21,7 +29,10 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
     @stack('styles')
-    <style>[x-cloak] { display: none !important; }</style>
+    <style>
+        [x-cloak] { display: none !important; }
+        :root { --brand-primary: {{ $brand->primaryColor() }}; --brand-bg: {{ $brand->backgroundColor() }}; }
+    </style>
 </head>
 <body class="bg-gray-950 text-gray-100 font-inter antialiased" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false">
 
@@ -36,8 +47,8 @@
            :class="sidebarOpen && 'max-md:flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-2xl'">
         {{-- Logo --}}
         <div class="flex items-center gap-3 px-6 py-5 border-b border-gray-800">
-            <img src="{{ asset('brand/logo.png') }}" alt="" class="h-8">
-            <span class="text-lg font-bold text-white">{{ config('app.name') }}</span>
+            <img src="{{ $brand->logoUrl() }}" alt="" class="h-8">
+            <span class="text-lg font-bold text-white">{{ $brandName }}</span>
             <button type="button" @click="sidebarOpen = false" aria-label="{{ __('messages.close_menu') }}"
                     class="md:hidden ml-auto w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>

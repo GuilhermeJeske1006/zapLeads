@@ -1,0 +1,213 @@
+<?php
+
+namespace App\Services\Tools;
+
+use App\Models\Agent;
+use App\Models\Empresa;
+use App\Models\Integration;
+use App\Models\Tool;
+use App\Support\Net\SafeHttp;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+
+/**
+ * Manages tenant-owned external integrations (admin-approved base URLs, encrypted credentials,
+ * connection tests) and typed tool registrations bound to agents.
+ */
+class IntegrationHub
+{
+    private const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
+    private const INTERNAL_ACTIONS = ['search_contacts', 'create_lead', 'handoff'];
+
+    public function __construct(private readonly SafeHttp $http) {}
+
+    /** @param array<string, mixed> $attributes */
+    public function createIntegration(Empresa $empresa, array $attributes): Integration
+    {
+        $nome = trim((string) ($attributes['nome'] ?? ''));
+        if ($nome === '' || mb_strlen($nome) > 80) {
+            throw new InvalidArgumentException('nome da integração é obrigatório (até 80 caracteres).');
+        }
+
+        $baseUrl = $this->validateBaseUrl((string) ($attributes['base_url'] ?? ''));
+        $authType = (string) ($attributes['auth_type'] ?? Integration::AUTH_NONE);
+        if (!in_array($authType, Integration::AUTH_TYPES, true)) {
+            throw new InvalidArgumentException("auth_type inválido: {$authType}");
+        }
+
+        $healthPath = isset($attributes['health_path']) && trim((string) $attributes['health_path']) !== ''
+            ? $this->validateRelativePath((string) $attributes['health_path'])
+            : null;
+
+        $authHeader = isset($attributes['auth_header']) && trim((string) $attributes['auth_header']) !== ''
+            ? trim((string) $attributes['auth_header'])
+            : null;
+        if ($authHeader !== null && !preg_match('/^[A-Za-z0-9-]+$/', $authHeader)) {
+            throw new InvalidArgumentException('auth_header inválido.');
+        }
+
+        $credentials = is_array($attributes['credentials'] ?? null) ? $attributes['credentials'] : null;
+
+        return Integration::create([
+            'empresa_id' => $empresa->id,
+            'nome' => $nome,
+            'tipo' => 'http',
+            'base_url' => $baseUrl,
+            'auth_type' => $authType,
+            'auth_header' => $authHeader,
+            'credentials_encrypted' => $credentials,
+            'health_path' => $healthPath,
+            'ativo' => (bool) ($attributes['ativo'] ?? true),
+        ]);
+    }
+
+    /** @return array{ok: bool, status: ?int, error: ?string} */
+    public function testConnection(Integration $integration): array
+    {
+        $url = rtrim($integration->base_url, '/') . ($integration->health_path ?: '/');
+        $result = $this->http->request(
+            method: 'GET',
+            url: $url,
+            headers: $integration->authHeaders(),
+            timeout: 10,
+            requireHttps: true,
+        );
+
+        $error = $result['error'] ? (string) LogRedactor::redact($result['error']) : null;
+        $integration->update([
+            'last_tested_at' => now(),
+            'last_test_ok' => $result['ok'],
+            'last_error' => $error ? mb_substr($error, 0, 300) : null,
+        ]);
+
+        return ['ok' => $result['ok'], 'status' => $result['status'], 'error' => $error];
+    }
+
+    /** @param array<string, mixed> $spec */
+    public function registerTool(Empresa $empresa, array $spec): Tool
+    {
+        $name = trim((string) ($spec['name'] ?? ''));
+        if (!preg_match('/^[a-z][a-z0-9_]{1,63}$/', $name)) {
+            throw new InvalidArgumentException('name da ferramenta deve usar snake_case (2..64 caracteres).');
+        }
+
+        $description = trim((string) ($spec['description'] ?? ''));
+        if ($description === '' || mb_strlen($description) > 300) {
+            throw new InvalidArgumentException('description é obrigatória (até 300 caracteres).');
+        }
+
+        $handlerType = (string) ($spec['handler_type'] ?? Tool::HANDLER_HTTP);
+        if (!in_array($handlerType, [Tool::HANDLER_HTTP, Tool::HANDLER_INTERNAL], true)) {
+            throw new InvalidArgumentException("handler_type inválido: {$handlerType}");
+        }
+
+        $risk = (string) ($spec['risk'] ?? Tool::RISK_READ_ONLY);
+        if (!in_array($risk, Tool::RISKS, true)) {
+            throw new InvalidArgumentException("risk inválido: {$risk}");
+        }
+
+        $schema = $spec['input_schema'] ?? null;
+        if (!is_array($schema) || ($schema['type'] ?? null) !== 'object') {
+            throw new InvalidArgumentException('input_schema deve ser um JSON Schema com type=object.');
+        }
+        $schema['additionalProperties'] = false;
+
+        $operation = is_array($spec['operation'] ?? null) ? $spec['operation'] : [];
+        $integrationId = null;
+
+        if ($handlerType === Tool::HANDLER_HTTP) {
+            $integration = Integration::where('empresa_id', $empresa->id)->find($spec['integration_id'] ?? null);
+            if (!$integration) {
+                throw new InvalidArgumentException('Integração não encontrada para esta empresa.');
+            }
+            $integrationId = $integration->id;
+
+            $method = strtoupper(trim((string) ($operation['method'] ?? 'GET')));
+            if (!in_array($method, self::ALLOWED_METHODS, true)) {
+                throw new InvalidArgumentException("Método HTTP não permitido: {$method}");
+            }
+            $path = $this->validateRelativePath((string) ($operation['path'] ?? ''));
+            $operation = ['method' => $method, 'path' => $path];
+        } else {
+            $action = (string) ($operation['action'] ?? '');
+            if (!in_array($action, self::INTERNAL_ACTIONS, true)) {
+                throw new InvalidArgumentException("Ação interna desconhecida: {$action}");
+            }
+            $operation = ['action' => $action];
+        }
+
+        $timeout = max(1, min(30, (int) ($spec['timeout_seconds'] ?? 15)));
+        $requiresApproval = (bool) ($spec['requires_approval'] ?? false) || $risk === Tool::RISK_WRITE_CRITICAL;
+
+        return Tool::create([
+            'empresa_id' => $empresa->id,
+            'integration_id' => $integrationId,
+            'name' => $name,
+            'description' => $description,
+            'handler_type' => $handlerType,
+            'operation' => $operation,
+            'input_schema' => $schema,
+            'risk' => $risk,
+            'requires_approval' => $requiresApproval,
+            'timeout_seconds' => $timeout,
+            'ativo' => (bool) ($spec['ativo'] ?? true),
+        ]);
+    }
+
+    public function attachToAgent(Agent $agent, Tool $tool): void
+    {
+        if ((int) $agent->empresa_id !== (int) $tool->empresa_id) {
+            throw new InvalidArgumentException('Ferramenta não pertence à mesma empresa do agente.');
+        }
+
+        DB::table('agent_tools')->updateOrInsert(
+            ['agent_id' => $agent->id, 'tool_id' => $tool->id],
+            ['empresa_id' => $agent->empresa_id, 'ativo' => true, 'updated_at' => now(), 'created_at' => now()],
+        );
+    }
+
+    public function detachFromAgent(Agent $agent, Tool $tool): void
+    {
+        DB::table('agent_tools')
+            ->where('agent_id', $agent->id)
+            ->where('tool_id', $tool->id)
+            ->where('empresa_id', $agent->empresa_id)
+            ->delete();
+    }
+
+    private function validateBaseUrl(string $raw): string
+    {
+        $url = rtrim(trim($raw), '/');
+        $parts = parse_url($url);
+
+        if (!is_array($parts)
+            || strtolower((string) ($parts['scheme'] ?? '')) !== 'https'
+            || empty($parts['host'])
+            || isset($parts['user'], $parts['pass'])
+            || isset($parts['query'])
+            || isset($parts['fragment'])
+        ) {
+            throw new InvalidArgumentException('base_url deve ser uma URL https:// limpa, sem credenciais, query ou fragmento.');
+        }
+
+        if (!$this->http->allows($url)) {
+            throw new InvalidArgumentException('base_url bloqueada pela política de egress seguro (SSRF / destino interno).');
+        }
+
+        return $url;
+    }
+
+    private function validateRelativePath(string $raw): string
+    {
+        $path = trim($raw);
+        if ($path === '' || !str_starts_with($path, '/') || str_starts_with($path, '//')) {
+            throw new InvalidArgumentException('path deve ser um caminho relativo iniciado por "/".');
+        }
+        if (str_contains($path, '..') || str_contains($path, '://') || preg_match('/[\s?#\\\\]/', $path)) {
+            throw new InvalidArgumentException('path contém caracteres ou traversal não permitidos.');
+        }
+
+        return $path;
+    }
+}

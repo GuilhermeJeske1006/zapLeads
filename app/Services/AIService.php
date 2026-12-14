@@ -311,7 +311,10 @@ TASK;
 
     public function sugerirCampanha(array $leads, string $objetivo = ''): array
     {
-        $cacheKey = 'ai_campanha_' . md5(serialize(array_column($leads, 'id')) . $objetivo);
+        $tenantId = app(\App\Services\Tenancy\TenantContext::class)->id()
+            ?? ($leads[0]['empresa_id'] ?? null)
+            ?? 'global';
+        $cacheKey = "tenant:{$tenantId}:ai_campanha_" . md5(serialize(array_column($leads, 'id')) . $objetivo);
         if (($cached = Cache::get($cacheKey)) !== null) {
             return $cached;
         }

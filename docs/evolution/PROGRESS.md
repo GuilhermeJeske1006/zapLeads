@@ -1,0 +1,141 @@
+# Progresso e Relatórios por Fase
+
+## Resumo de Status
+
+| Fase | Status | Gate / Aceite |
+|---|---|---|
+| Fase 0 — Auditoria e baseline | Concluída | Baseline documentado, matriz criada, 4 falhas preexistentes isoladas e registradas |
+| Fase 1 — Compatibilidade e isolamento multi-tenant | Concluída (P0) | `TenantContext`, `SetTenantContext`, `empresa_users`, backfill idempotente, `#[Locked]`, cache segregado e 30/30 testes de isolamento passando |
+| Fase 2 — White label e domínios personalizados | Concluída (P0) | `brands`, `domains`, `BrandConfig`, `DomainService` (DNS + TLS), `ResolveDomain`, `EnsureDomainAccess`, menus/branding por host e 8/8 testes passando |
+| Fase 3 — Motor genérico de agentes | Concluída (P0 atendimento) | `AgentEngine` sob feature flag dupla, versões imutáveis + rollback, handoff, fallback legado, CLI `agents:manage` e 32/32 testes passando |
+| Fase 4 — Canais e integrações | Concluída (P0) | `IntegrationHub`, `ToolExecutor`, `SafeHttp::request()`, JSON Schema, SSRF/redirect/DNS-rebinding, idempotência, aprovação humana e 6/6 testes passando |
+| Fase 5 — Workflows, conhecimento e templates | Concluída (P1) | `WorkflowEngine` (checkpoints/espera/handoff/limites), `KnowledgeService` (pré-filtro/retenção), `TemplateCatalog` + `TenantProvisioner`, `CustomFieldService` e 5/5 testes passando |
+| Fase 6 — Colaboração multiagente e operação | Concluída (P2) | `AgentDelegationService` (sem ciclos/profundidade/escalada), `AuditLogger` (imutável + PII redigida), `KillSwitchService`, `UsageLedgerService` (idempotente + implantação separada), `ObservabilityService`, painéis RBAC, `operations:manage`, `OPERATIONS_RUNBOOK.md` e 7/7 testes passando |
+
+---
+
+## Relatório — Fase 0 (Auditoria e Baseline)
+- **Objetivo**: Mapear a stack real, o fluxo de prospecção, contratos existentes, riscos de tenancy e registrar baseline de testes.
+- **Fatos descobertos**: Stack Laravel 12 + Livewire 4 + Anthropic SDK + WuzAPI/Twilio + Cashier Stripe; `Empresa` já isola quase todas as tabelas; `SafeHttp`, `UsageMeter`, `WhatsAppProvider` e `Conversation::requestHuman()` já existem e podem ser reaproveitados. Encontrados 10 componentes Livewire sem `#[Locked]` em `public Empresa $empresa` e chave de cache não segregada em `AIService::sugerirCampanha()`.
+- **Arquivos criados**: `docs/evolution/AUDIT.md`, `ARCHITECTURE.md`, `BACKLOG.md`, `DECISIONS.md`, `MIGRATION.md`, `PROGRESS.md`.
+- **Testes baseline**: `php -d memory_limit=1G vendor/bin/phpunit` -> 656 testes (624 ok, 28 skipped por `receita-db` desligado, 4 falhas preexistentes: 2 em `AutonomousFlowTest` por acesso HTTP ao catálogo Overture sem rede; 2 em `SimulatorTest` por horário local 08:08 fora da janela 09:00–18:00).
+
+## Relatório — Fase 1 (Compatibilidade e Isolamento Multi-Tenant)
+- **Objetivo**: Introduzir `TenantContext` explícito, fundação aditiva de membership/RBAC (`empresa_users`), endurecer isolamento em Livewire, broadcast e cache.
+- **Arquivos alterados/criados**:
+  - `database/migrations/2026_12_14_000002_create_empresa_users.php`
+  - `app/Models/EmpresaUser.php`, `app/Models/User.php`, `app/Models/Empresa.php`
+  - `app/Services/Tenancy/TenantContext.php`, `app/Http/Middleware/SetTenantContext.php`
+  - `app/Console/Commands/BackfillTenantMemberships.php`
+  - `app/Providers/AppServiceProvider.php`, `bootstrap/app.php`, `routes/channels.php`
+  - `app/Services/AIService.php` (cache key segregada em `sugerirCampanha`)
+  - `app/Jobs/AutoRespondJob.php` (`TenantContext::runAs`)
+  - `#[Locked]` adicionado em 10 componentes Livewire (`SalesMaterials`, `LeadsTable`, `OutreachQueue`, `PipelineBoard`, `WhatsAppTemplates`, `DashboardPanel`, `ProspectingMetrics`, `SalesProfile`, `ProspectingWizard`, `ProdutoManager`)
+  - `tests/Feature/TenantIsolationTest.php`
+- **Funcionalidades preservadas**: Relação 1:1 `User::empresa()`, onboarding, webhooks, catálogo público e todas as telas Livewire existentes.
+- **Evidências de testes**:
+  - `php -d memory_limit=1G vendor/bin/phpunit tests/Feature/TenantIsolationTest.php tests/Feature/LivewireTenantIsolationTest.php tests/Feature/WhatsAppServiceTenantTest.php` -> **30 tests, 92 assertions — OK**.
+  - `migrate` -> `migrate:rollback --step=2` -> `migrate` validado em SQLite isolado — **OK**.
+
+## Relatório — Fase 3 (Motor Genérico de Agentes — P0 Atendimento)
+- **Objetivo**: Extrair o atendimento não-prospect para um motor configurável com versões imutáveis, rollback, auditoria por execução, handoff e fallback seguro, protegido por feature flag dupla e sem tocar na prospecção.
+- **Arquivos alterados/criados**:
+  - `database/migrations/2026_12_14_000001_create_agents.php`
+  - `config/agents.php`
+  - `app/Models/Agent.php`, `app/Models/AgentVersion.php`, `app/Models/AgentRun.php`
+  - `app/Services/Agents/AgentConfig.php`, `app/Services/Agents/AgentService.php`, `app/Services/Agents/AgentEngine.php`
+  - `app/Console/Commands/ManageAgents.php`
+  - `app/Jobs/AutoRespondJob.php`, `app/Models/Empresa.php`
+  - `tests/Feature/AgentEngineTest.php`
+- **Funcionalidades preservadas**: Fluxo de prospecção (`ReplyPlaybook` + `AIService::conduzirProspeccao`), envio único por mensagem, bot legado como padrão quando qualquer uma das duas flags estiver desligada.
+- **Evidências de testes**:
+  - `php -d memory_limit=1G vendor/bin/phpunit tests/Feature/AgentEngineTest.php tests/Feature/AIServiceTest.php` -> **32 tests, 175 assertions — OK**.
+  - Suíte completa pós-alterações (`php -d memory_limit=1G vendor/bin/phpunit`): **673 testes, 2369 asserções** (641 passaram, 28 pulados por `receita-db` desligado, 0 regressões; mesmas 4 falhas preexistentes da baseline em `AutonomousFlowTest` e `SimulatorTest`).
+
+## Relatório — Fase 2 (White Label e Domínios Personalizados — P0)
+- **Objetivo**: Suportar múltiplas marcas, temas, módulos e domínios verificados no mesmo deploy com falha segura e isolamento estrito entre tenants.
+- **Arquivos alterados/criados**:
+  - `config/domains.php`, `database/migrations/2026_12_14_000003_create_brands_and_domains.php`
+  - `app/Models/Brand.php`, `app/Models/Domain.php`, `app/Models/Empresa.php`
+  - `app/Services/WhiteLabel/{BrandConfig,BrandContext,ModuleRegistry,DomainService,PhpDnsLookup,ManualTlsProvisioner,CloudflareTlsProvisioner}.php`
+  - `app/Services/WhiteLabel/Contracts/{DnsLookup,TlsProvisioner}.php`
+  - `app/Http/Middleware/{ResolveDomain,EnsureDomainAccess}.php`
+  - `app/Console/Commands/ManageDomains.php`
+  - `app/Providers/AppServiceProvider.php`, `bootstrap/app.php`, `routes/web.php`
+  - `resources/views/layouts/{app,guest}.blade.php`, `resources/views/layouts/partials/nav.blade.php`
+  - `tests/Feature/WhiteLabelDomainsTest.php`
+- **Funcionalidades preservadas**: Com `WHITE_LABEL_ENABLED=false` (padrão), deploy atual mantém marca, rotas, menus e webhooks 100% inalterados.
+- **Evidências de testes**:
+  - `php -d memory_limit=1G vendor/bin/phpunit tests/Feature/WhiteLabelDomainsTest.php` -> **8 tests, 87 assertions — OK**.
+  - `migrate` -> `migrate:rollback --step=3` -> `migrate` em SQLite isolado — **OK**.
+  - Suíte completa pós-Fase 2 (`php -d memory_limit=1G vendor/bin/phpunit`): **681 testes, 2456 asserções** (649 passaram, 28 pulados por `receita-db` desligado, **0 regressões**; mesmas 4 falhas preexistentes da baseline).
+
+## Relatório — Fase 4 (Canais e Integrações — P0)
+- **Objetivo**: Implementar Integration Hub com credenciais criptografadas e `ToolExecutor` seguro reutilizando `SafeHttp`, integrando ferramentas tipadas ao `AgentEngine` sem alterar os canais WhatsApp existentes.
+- **Arquivos alterados/criados**:
+  - `database/migrations/2026_12_14_000004_create_integrations_and_tools.php`
+  - `app/Models/{Integration,Tool,ToolRun,ApprovalRequest}.php`, `app/Models/{Agent,Empresa}.php`
+  - `app/Support/Net/SafeHttp.php` (`request()` com HTTPS, IP pinning, bloqueio SSRF/redirect)
+  - `app/Services/Tools/{IntegrationHub,ToolExecutor,ApprovalService,InternalToolHandler,JsonSchemaValidator,LogRedactor}.php`
+  - `app/Services/Agents/{AgentConfig,AgentService,AgentEngine}.php`
+  - `tests/Feature/ToolExecutorTest.php`
+- **Funcionalidades preservadas**: Provedor WuzAPI, Twilio, webhooks, prospecção e agentes sem ferramentas mantêm comportamento 100% idêntico.
+- **Evidências de testes**:
+  - `php -d memory_limit=1G vendor/bin/phpunit tests/Feature/ToolExecutorTest.php tests/Feature/AgentEngineTest.php` -> **16 tests, 139 assertions — OK**.
+  - `migrate` -> `migrate:rollback --step=4` -> `migrate` em SQLite isolado — **OK**.
+  - Suíte completa pós-Fase 4 (`php -d memory_limit=1G vendor/bin/phpunit`): **687 testes, 2518 asserções** (655 passaram, 28 pulados por `receita-db` desligado, **0 regressões**; mesmas 4 falhas preexistentes da baseline).
+
+## Relatório — Fase 5 (Workflows, Conhecimento e Templates — P1)
+- **Objetivo**: Implementar workflows versionados persistentes, bases de conhecimento isoladas por tenant, campos personalizados tipados e provisionamento por templates clonáveis sem deploy adicional.
+- **Arquivos alterados/criados**:
+  - `database/migrations/2026_12_14_000005_create_workflows_knowledge_and_templates.php`
+  - `app/Models/{Workflow,WorkflowVersion,WorkflowRun,KnowledgeBase,Document,DocumentChunk,SolutionTemplate,CustomFieldDefinition,CustomFieldValue}.php`
+  - `app/Services/Workflows/{WorkflowConfig,WorkflowService,WorkflowEngine}.php`
+  - `app/Services/Knowledge/KnowledgeService.php`
+  - `app/Services/Templates/{CustomFieldService,TemplateCatalog,TenantProvisioner}.php`
+  - `app/Services/Agents/{AgentConfig,AgentService,AgentEngine}.php` (suporte a `base_conhecimento_ids` autorizadas)
+  - `tests/Feature/WorkflowsKnowledgeTemplatesTest.php`
+- **Funcionalidades preservadas**: Prospecção, canais, atendimento legado e agentes sem base de conhecimento mantêm comportamento 100% inalterado.
+- **Evidências de testes**:
+  - `php -d memory_limit=1G vendor/bin/phpunit tests/Feature/WorkflowsKnowledgeTemplatesTest.php tests/Feature/AgentEngineTest.php` -> **15 tests, 130 assertions — OK**.
+  - `migrate` -> `migrate:rollback --step=5` -> `migrate` em SQLite isolado — **OK**.
+  - Suíte completa pós-Fase 5 (`php -d memory_limit=1G vendor/bin/phpunit`): **692 testes, 2571 asserções** (660 passaram, 28 pulados por `receita-db` desligado, **0 regressões**; mesmas 4 falhas preexistentes da baseline).
+
+## Relatório — Fase 6 (Colaboração Multiagente e Operação — P2)
+- **Objetivo**: Implementar delegação estruturada entre agentes do mesmo tenant com guardrails estritos, auditoria imutável com PII redigida, observabilidade, kill switch global/por tenant, recuperação de fila, metering idempotente (separando implantação de assinatura), painéis segregados por papel (RBAC) e runbook de backup/restauração/incidentes.
+- **Arquivos alterados/criados**:
+  - `database/migrations/2026_12_14_000006_create_multiagent_and_operations.php`
+  - `app/Models/{AgentDelegation,BrandUser,AuditLog,UsageRecord,TenantQuota}.php`
+  - `app/Models/{Agent,AgentRun,Brand,Empresa,User}.php`
+  - `app/Services/Agents/{AgentConfig,AgentService,AgentDelegationService,AgentEngine}.php`
+  - `app/Services/Operations/{AuditLogger,KillSwitchService,UsageLedgerService,ObservabilityService,RoleAccessService}.php`
+  - `app/Services/Tools/{LogRedactor,ToolExecutor}.php`, `app/Services/Workflows/WorkflowEngine.php`
+  - `app/Http/Controllers/{Admin/OperationsController,BrandPanelController,TenantOperationsController}.php`
+  - `resources/views/{admin/operations/index,brand/panel,operations/tenant}.blade.php`, `resources/views/layouts/partials/nav.blade.php`
+  - `app/Console/Commands/ManageOperations.php`, `config/agents.php`, `routes/web.php`
+  - `docs/evolution/OPERATIONS_RUNBOOK.md`
+  - `tests/Feature/MultiAgentAndOperationsTest.php`
+- **Funcionalidades preservadas**: Prospecção, canais WhatsApp, Cashier/Stripe, agentes sem delegação, workflows e fluxos legados permanecem 100% intactos por padrão. Nenhuma cobrança externa real foi adicionada.
+- **Evidências de testes**:
+  - `php -d memory_limit=1G vendor/bin/phpunit tests/Feature/MultiAgentAndOperationsTest.php tests/Feature/AgentEngineTest.php tests/Feature/ToolExecutorTest.php tests/Feature/WorkflowsKnowledgeTemplatesTest.php tests/Feature/WhiteLabelDomainsTest.php tests/Feature/TenantIsolationTest.php` -> **43 tests, 390 assertions — OK**.
+  - `migrate` -> `migrate:rollback --step=6` -> `migrate` em SQLite isolado — **OK**.
+  - Suíte completa pós-Fase 6 (`php -d memory_limit=1G vendor/bin/phpunit`): **699 testes, 2656 asserções** (669 passaram, 28 pulados por `receita-db` desligado, **0 regressões**; apenas as 2 falhas preexistentes da baseline em `AutonomousFlowTest` por falta de rede no sandbox).
+
+## Relatório — Painel Livewire CRUD (Plataforma IA & Domínios)
+- **Objetivo**: Entregar gestão visual Livewire com `#[Locked]`, RBAC e auditoria para agentes, integrações/ferramentas/aprovações, workflows, bases de conhecimento e marcas/domínios white label.
+- **Arquivos criados/alterados**:
+  - `app/Livewire/Platform/{AgentsManager,IntegrationsManager,WorkflowsManager,KnowledgeManager,DomainsManager}.php`
+  - `resources/views/livewire/platform/{agents-manager,integrations-manager,workflows-manager,knowledge-manager,domains-manager}.blade.php`
+  - `resources/views/platform/studio.blade.php`, `resources/views/admin/domains/index.blade.php`
+  - `routes/web.php` (`/plataforma`, `/admin/dominios`), `resources/views/layouts/partials/nav.blade.php`
+  - `tests/Feature/PlatformStudioLivewireTest.php`
+- **Evidências de testes**:
+  - `php -d memory_limit=1G vendor/bin/phpunit tests/Feature/PlatformStudioLivewireTest.php tests/Feature/MultiAgentAndOperationsTest.php tests/Feature/AgentEngineTest.php tests/Feature/ToolExecutorTest.php tests/Feature/WorkflowsKnowledgeTemplatesTest.php tests/Feature/WhiteLabelDomainsTest.php tests/Feature/TenantIsolationTest.php` -> **47 tests, 411 assertions — OK**.
+  - Suíte completa (`php -d memory_limit=1G vendor/bin/phpunit`): **703 testes, 2677 asserções** (673 passaram, 28 pulados por `receita-db` desligado, **0 regressões**; mesmas 2 falhas preexistentes em `AutonomousFlowTest`).
+
+## Riscos, Pendências e Próximo Passo
+- **Riscos**: Baixo; todas as 6 fases + telas Livewire CRUD entregues de forma aditiva e reversível (`migrate:rollback --step=6` validado).
+- **Pendências opcionais (somente sob aprovação/demanda)**:
+  1. Integração de pagamento real para implantação/excedentes (somente sob aprovação explícita).
+  2. Adaptador opcional para WhatsApp Cloud API oficial e agendador periódico de renovação/drift DNS (`domains:refresh`).
+- **Próximo passo recomendado**: Revisar/commitar as mudanças e iniciar homologação controlada em tenant piloto seguindo `docs/evolution/MIGRATION.md` e `docs/evolution/OPERATIONS_RUNBOOK.md`.

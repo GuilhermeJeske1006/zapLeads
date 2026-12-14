@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Models\Empresa;
 use App\Services\Prospecting\CommercialContext;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
@@ -14,6 +15,7 @@ class SalesProfile extends Component
 {
     private const MAX_PROVAS = 10;
 
+    #[Locked]
     public Empresa $empresa;
 
     public string $nomeVendedor = '';

@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Models\Empresa;
 use App\Models\SalesMaterial;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -15,6 +16,7 @@ class SalesMaterials extends Component
 
     private const MAX_MATERIALS = 8;
 
+    #[Locked]
     public Empresa $empresa;
 
     public string $titulo = '';

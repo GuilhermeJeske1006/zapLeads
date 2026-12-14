@@ -5,6 +5,8 @@ namespace App\Jobs;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Message;
+use App\Services\Agents\AgentEngine;
+use App\Services\Tenancy\TenantContext;
 use App\Services\Agenda\AvailabilityService;
 use App\Services\Agenda\MeetingService;
 use App\Services\AIService;
@@ -42,7 +44,7 @@ class AutoRespondJob implements ShouldQueue
         private ?int $messageId = null,
     ) {}
 
-    public function handle(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability): void
+    public function handle(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability, TenantContext $tenants): void
     {
         $this->conversation->refresh()->unsetRelation('empresa');
         $empresa = $this->conversation->empresa;
@@ -51,6 +53,12 @@ class AutoRespondJob implements ShouldQueue
         if (!$empresa?->bot_ativo || !$this->conversation->botMayReply()) {
             return;
         }
+
+        $tenants->runAs($empresa, fn () => $this->respond($ai, $whatsApp, $outreach, $meetings, $availability, $empresa));
+    }
+
+    private function respond(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability, Empresa $empresa): void
+    {
 
         // Messages sent in a burst get one answer, from the job of the last one.
         if ($this->messageId !== null && $this->conversation->messages()->where('sender', 'lead')->where('id', '>', $this->messageId)->exists()) {
@@ -153,7 +161,13 @@ class AutoRespondJob implements ShouldQueue
                 $handingOver = true;
             }
         } else {
-            $aiResponse = $ai->gerarMensagem($this->conversation, $this->incomingText);
+            // The empresa's configurable agent when switched on; otherwise (and on failure) the legacy bot.
+            $answer = app(AgentEngine::class)->reply($this->conversation, $this->incomingText, $this->messageId);
+            $aiResponse = $answer['mensagem'];
+            if ($answer['handoff']) {
+                $this->conversation->requestHuman();
+                $handingOver = true;
+            }
         }
 
         $this->conversation->refresh()->unsetRelation('empresa');

@@ -1,21 +1,31 @@
+@php
+    $brand = app(\App\Services\WhiteLabel\BrandContext::class);
+    $brandConfig = $brand->publicConfig();
+@endphp
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="{{ $brandConfig['theme'] }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>{{ config('app.name', 'ZapLeads') }}</title>
+    <title>{{ $brandConfig['name'] }}</title>
 
-    <link rel="icon" type="image/png" href="{{ asset('favicon/favicon-96x96.png') }}" sizes="96x96" />
-    <link rel="icon" type="image/svg+xml" href="{{ asset('favicon/favicon.svg') }}" />
-    <link rel="shortcut icon" href="{{ asset('favicon/favicon.ico') }}" />
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('favicon/apple-touch-icon.png') }}" />
-    <link rel="manifest" href="{{ asset('favicon/site.webmanifest') }}" />
+    @if ($brand->brand()?->favicon_path)
+        <link rel="icon" href="{{ $brandConfig['favicon_url'] }}" />
+    @else
+        <link rel="icon" type="image/png" href="{{ asset('favicon/favicon-96x96.png') }}" sizes="96x96" />
+        <link rel="icon" type="image/svg+xml" href="{{ asset('favicon/favicon.svg') }}" />
+        <link rel="shortcut icon" href="{{ asset('favicon/favicon.ico') }}" />
+        <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('favicon/apple-touch-icon.png') }}" />
+        <link rel="manifest" href="{{ asset('favicon/site.webmanifest') }}" />
+    @endif
 
+    <meta name="theme-color" content="{{ $brandConfig['background_color'] }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
+    <style>:root { --brand-primary: {{ $brandConfig['primary_color'] }}; --brand-bg: {{ $brandConfig['background_color'] }}; }</style>
 </head>
 <body class="bg-gray-950 text-gray-100 font-inter antialiased">
 <div class="min-h-screen flex">
@@ -28,10 +38,10 @@
 
         <div class="relative z-10 max-w-sm w-full">
             <div class="flex items-center gap-4 mb-10">
-                <img src="{{ asset('brand/logo.png') }}" alt="{{ config('app.name') }}" class="h-12  shrink-0">
+                <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class="h-12  shrink-0">
                 <div>
-                    <h1 class="text-2xl font-bold text-white">{{ config('app.name') }}</h1>
-                    <p class="text-gray-500 text-sm">{{ __('messages.whatsapp_automation_slogan') }}</p>
+                    <h1 class="text-2xl font-bold text-white">{{ $brandConfig['login_title'] }}</h1>
+                    <p class="text-gray-500 text-sm">{{ $brandConfig['login_subtitle'] ?: __('messages.whatsapp_automation_slogan') }}</p>
                 </div>
             </div>
 
@@ -90,8 +100,8 @@
 
         {{-- Mobile logo --}}
         <div class="lg:hidden flex items-center gap-3 mb-8">
-            <img src="{{ asset('brand/logo.png') }}" alt="{{ config('app.name') }}" class=" h-10 ">
-            <span class="text-xl font-bold text-white">{{ config('app.name') }}</span>
+            <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class=" h-10 ">
+            <span class="text-xl font-bold text-white">{{ $brandConfig['name'] }}</span>
         </div>
 
         <div class="w-full max-w-sm">

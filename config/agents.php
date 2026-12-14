@@ -1,0 +1,12 @@
+<?php
+
+return [
+    // Global kill switch of the configurable agent engine. Off: every empresa uses the legacy bot,
+    // whatever empresas.agent_engine_ativo says. Both must be on for an empresa to use its agent.
+    'engine_enabled' => (bool) env('AGENT_ENGINE_ENABLED', false),
+
+    // Multi-agent delegation guardrails (hard platform ceilings).
+    'max_delegation_depth' => (int) env('AGENT_MAX_DELEGATION_DEPTH', 2),
+    'max_delegations_per_run' => (int) env('AGENT_MAX_DELEGATIONS_PER_RUN', 3),
+    'delegation_timeout_seconds' => (int) env('AGENT_DELEGATION_TIMEOUT_SECONDS', 30),
+];

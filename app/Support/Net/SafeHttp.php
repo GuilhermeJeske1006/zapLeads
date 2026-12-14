@@ -87,6 +87,101 @@ class SafeHttp
         return $this->target($url) !== null;
     }
 
+    /**
+     * Controlled API egress for tenant integrations: HTTPS only (by default), public IPs pinned via
+     * CURLOPT_RESOLVE (blocks SSRF, metadata endpoints and DNS rebinding), redirects strictly forbidden
+     * so credentials are never forwarded to an unauthorized host.
+     *
+     * @param array<string, string> $headers
+     * @param array<string, mixed> $query
+     * @param array<string, mixed>|null $json
+     * @return array{ok: bool, blocked?: bool, ambiguous?: bool, status: ?int, body: string, content_type: string, error: ?string}
+     */
+    public function request(
+        string $method,
+        string $url,
+        array $headers = [],
+        array $query = [],
+        ?array $json = null,
+        int $timeout = 15,
+        bool $requireHttps = true,
+        int $maxBytes = self::MAX_BYTES,
+    ): array {
+        $method = strtoupper(trim($method));
+        if (!in_array($method, ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+            return ['ok' => false, 'blocked' => true, 'status' => null, 'body' => '', 'content_type' => '', 'error' => 'unsupported_method'];
+        }
+
+        if ($requireHttps && strtolower((string) parse_url($url, PHP_URL_SCHEME)) !== 'https') {
+            return ['ok' => false, 'blocked' => true, 'status' => null, 'body' => '', 'content_type' => '', 'error' => 'https_required'];
+        }
+
+        $target = $this->target($url);
+        if ($target === null) {
+            return ['ok' => false, 'blocked' => true, 'status' => null, 'body' => '', 'content_type' => '', 'error' => 'ssrf_blocked'];
+        }
+
+        if (!Throttle::attempt('host:' . $target['host'], (int) config('services.enrichment.per_host_per_minute', 30))) {
+            return ['ok' => false, 'blocked' => true, 'status' => null, 'body' => '', 'content_type' => '', 'error' => 'rate_limited'];
+        }
+
+        $timeout = max(1, min(30, $timeout));
+
+        try {
+            $pending = Http::timeout($timeout)
+                ->withUserAgent(self::AGENT . '/1.0 (+' . config('app.url') . ')')
+                ->withHeaders($headers)
+                ->withOptions([
+                    'allow_redirects' => false,
+                    'stream' => true,
+                    'curl' => [CURLOPT_RESOLVE => ["{$target['host']}:{$target['port']}:{$target['ip']}"]],
+                ]);
+
+            $sendOptions = [];
+            if ($query !== []) {
+                $sendOptions['query'] = $query;
+            }
+            if ($json !== null && $method !== 'GET') {
+                $sendOptions['json'] = $json;
+            }
+
+            $response = $pending->send($method, $url, $sendOptions);
+        } catch (\Throwable $e) {
+            Log::info('SafeHttp API request failed', ['url' => self::loggable($url), 'method' => $method]);
+
+            return [
+                'ok' => false,
+                'ambiguous' => true,
+                'status' => null,
+                'body' => '',
+                'content_type' => '',
+                'error' => mb_substr(str_replace($url, self::loggable($url), $e->getMessage()), 0, 250),
+            ];
+        }
+
+        // Redirects are strictly rejected on integration calls to prevent credential/SSRF smuggling.
+        if ($response->redirect()) {
+            return [
+                'ok' => false,
+                'blocked' => true,
+                'status' => $response->status(),
+                'body' => '',
+                'content_type' => $response->header('Content-Type'),
+                'error' => 'redirect_blocked',
+            ];
+        }
+
+        $body = self::readLimited($response, $maxBytes);
+
+        return [
+            'ok' => $response->successful(),
+            'status' => $response->status(),
+            'body' => $body,
+            'content_type' => $response->header('Content-Type'),
+            'error' => $response->successful() ? null : 'http_' . $response->status(),
+        ];
+    }
+
     /** @return array{host: string, port: int, ip: string}|null */
     private function target(string $url): ?array
     {
@@ -130,6 +225,9 @@ class SafeHttp
     private static function readLimited(Response $response, int $maxBytes): string
     {
         $stream = $response->toPsrResponse()->getBody();
+        if ($stream->isSeekable()) {
+            $stream->rewind();
+        }
         $body = '';
 
         while (!$stream->eof() && strlen($body) < $maxBytes) {

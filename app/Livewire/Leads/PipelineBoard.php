@@ -6,6 +6,7 @@ use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\Meeting;
 use App\Services\Prospecting\OutreachService;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -21,6 +22,7 @@ class PipelineBoard extends Component
 
     public const ORIGENS = ['prospeccao' => ['internet', 'manual'], 'catalogo' => ['internal']];
 
+    #[Locked]
     public Empresa $empresa;
 
     #[Url(as: 'origem')]

@@ -6,10 +6,12 @@ use App\Models\Empresa;
 use App\Repositories\LeadRepository;
 use App\Services\AIService;
 use App\Services\Costs\UsageMeter;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class DashboardPanel extends Component
 {
+    #[Locked]
     public Empresa $empresa;
     public array $stats = [];
     public int $conversasAtivas = 0;

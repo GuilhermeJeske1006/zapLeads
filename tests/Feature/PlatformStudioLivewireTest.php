@@ -1,0 +1,241 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Livewire\Platform\AgentsManager;
+use App\Livewire\Platform\DomainsManager;
+use App\Livewire\Platform\IntegrationsManager;
+use App\Livewire\Platform\KnowledgeManager;
+use App\Livewire\Platform\WorkflowsManager;
+use App\Models\Agent;
+use App\Models\ApprovalRequest;
+use App\Models\Brand;
+use App\Models\Domain;
+use App\Models\Empresa;
+use App\Models\EmpresaUser;
+use App\Models\Integration;
+use App\Models\KnowledgeBase;
+use App\Models\Tool;
+use App\Models\ToolRun;
+use App\Models\User;
+use App\Models\Workflow;
+use App\Models\WorkflowRun;
+use App\Support\Net\DnsResolver;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class PlatformStudioLivewireTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->app->instance(DnsResolver::class, new class extends DnsResolver {
+            public function resolve(string $host): array
+            {
+                return strtolower($host) === 'erp.cliente.example' ? ['93.184.216.34'] : [];
+            }
+        });
+    }
+
+    public function test_studio_tabs_render_and_agents_manager_handles_draft_publish_rollback_and_rbac(): void
+    {
+        [$owner, $empresa] = $this->userWithEmpresa();
+
+        foreach (['agentes', 'integracoes', 'workflows', 'conhecimento'] as $tab) {
+            $this->actingAs($owner)->get("/plataforma?tab={$tab}")->assertOk();
+        }
+
+        // Owner creates agent, publishes v1, edits & publishes v2, rolls back to v1, and toggles engine.
+        Livewire::actingAs($owner)
+            ->test(AgentsManager::class, ['empresa' => $empresa])
+            ->set('novoNome', 'Consultor IA')
+            ->set('novasInstrucoes', 'Instrução v1')
+            ->call('createAgent')
+            ->call('publish')
+            ->set('instrucoes', 'Instrução v2 atualizada')
+            ->call('saveDraft')
+            ->call('publish')
+            ->call('rollback', 1)
+            ->call('toggleEngine');
+
+        $agent = Agent::where('empresa_id', $empresa->id)->firstOrFail();
+        $this->assertSame('Instrução v1', $agent->publishedVersion()?->config['instrucoes']);
+        $this->assertTrue((bool) $empresa->fresh()->agent_engine_ativo);
+
+        // Operator can view but CANNOT mutate agent config or toggle engine (403).
+        $operator = User::factory()->create(['onboarding_completed_at' => now()]);
+        EmpresaUser::create(['empresa_id' => $empresa->id, 'user_id' => $operator->id, 'role' => EmpresaUser::ROLE_OPERATOR]);
+
+        Livewire::actingAs($operator)
+            ->test(AgentsManager::class, ['empresa' => $empresa])
+            ->call('toggleEngine')
+            ->assertForbidden();
+    }
+
+    public function test_integrations_manager_creates_encrypted_integration_registers_tool_and_handles_approvals(): void
+    {
+        [$owner, $empresa] = $this->userWithEmpresa();
+        $agent = Agent::create(['empresa_id' => $empresa->id, 'nome' => 'Agente 1']);
+
+        Livewire::actingAs($owner)
+            ->test(IntegrationsManager::class, ['empresa' => $empresa])
+            ->set('intNome', 'ERP Principal')
+            ->set('intBaseUrl', 'https://erp.cliente.example')
+            ->set('intAuthType', Integration::AUTH_BEARER)
+            ->set('intSecretToken', 'super-secret-livewire-token')
+            ->call('createIntegration')
+            ->set('toolName', 'buscar_contatos')
+            ->set('toolDescription', 'Busca contatos do tenant')
+            ->set('toolHandlerType', Tool::HANDLER_INTERNAL)
+            ->set('toolInternalAction', 'search_contacts')
+            ->set('toolRisk', Tool::RISK_READ_ONLY)
+            ->call('registerTool');
+
+        $integration = Integration::where('empresa_id', $empresa->id)->firstOrFail();
+        $this->assertStringNotContainsString('super-secret-livewire-token', (string) $integration->getRawOriginal('credentials_encrypted'));
+
+        $tool = Tool::where('empresa_id', $empresa->id)->where('name', 'buscar_contatos')->firstOrFail();
+
+        $toolRun = ToolRun::create([
+            'empresa_id' => $empresa->id,
+            'tool_id' => $tool->id,
+            'agent_id' => $agent->id,
+            'tool_name' => $tool->name,
+            'status' => ToolRun::STATUS_WAITING_APPROVAL,
+            'payload_hash' => hash('sha256', '{}'),
+            'input_redacted' => [],
+        ]);
+
+        $approval = ApprovalRequest::create([
+            'empresa_id' => $empresa->id,
+            'tool_run_id' => $toolRun->id,
+            'tool_id' => $tool->id,
+            'agent_id' => $agent->id,
+            'payload_hash' => hash('sha256', '{}'),
+            'payload_snapshot' => [],
+            'status' => ApprovalRequest::STATUS_PENDING,
+            'expires_at' => now()->addMinutes(30),
+        ]);
+
+        Livewire::actingAs($owner)
+            ->test(IntegrationsManager::class, ['empresa' => $empresa])
+            ->set('attachAgentId', $agent->id)
+            ->set('attachToolId', $tool->id)
+            ->call('attachTool')
+            ->call('approveRequest', $approval->id);
+
+        $this->assertSame(ApprovalRequest::STATUS_APPROVED, $approval->fresh()->status);
+        $this->assertDatabaseHas('agent_tools', ['agent_id' => $agent->id, 'tool_id' => $tool->id, 'empresa_id' => $empresa->id]);
+    }
+
+    public function test_workflows_and_knowledge_managers_perform_crud_and_isolated_search(): void
+    {
+        [$owner, $empresa] = $this->userWithEmpresa();
+
+        // WorkflowsManager
+        Livewire::actingAs($owner)
+            ->test(WorkflowsManager::class, ['empresa' => $empresa])
+            ->set('novoNome', 'Qualificação Web')
+            ->set('novaDefinicaoJson', json_encode(['entry_step' => 'fim', 'steps' => ['fim' => ['type' => 'end']]]))
+            ->call('createWorkflow')
+            ->call('publish');
+
+        $wf = Workflow::where('empresa_id', $empresa->id)->firstOrFail();
+        $this->assertNotNull($wf->published_version_id);
+
+        $waitingRun = WorkflowRun::create([
+            'empresa_id' => $empresa->id,
+            'workflow_id' => $wf->id,
+            'workflow_version_id' => $wf->published_version_id,
+            'correlation_id' => (string) Str::uuid(),
+            'status' => WorkflowRun::STATUS_WAITING,
+            'current_step_id' => 'fim',
+            'state' => [],
+            'checkpoints' => [],
+        ]);
+
+        Livewire::actingAs($owner)
+            ->test(WorkflowsManager::class, ['empresa' => $empresa])
+            ->call('cancelRun', $waitingRun->id);
+
+        $this->assertSame(WorkflowRun::STATUS_CANCELLED, $waitingRun->fresh()->status);
+
+        // KnowledgeManager
+        Livewire::actingAs($owner)
+            ->test(KnowledgeManager::class, ['empresa' => $empresa])
+            ->set('novaBaseNome', 'Políticas')
+            ->call('createBase')
+            ->set('docTitulo', 'Garantia')
+            ->set('docConteudo', 'Garantia estendida de 24 meses para equipamentos industriais.')
+            ->call('ingestDocument')
+            ->set('consultaTeste', 'garantia 24 meses')
+            ->call('testSearch')
+            ->assertSee('Garantia');
+
+        $this->assertSame(1, KnowledgeBase::where('empresa_id', $empresa->id)->count());
+    }
+
+    public function test_domains_manager_restricted_to_superadmin_and_manages_brand_and_domain_lifecycle(): void
+    {
+        [$regularUser] = $this->userWithEmpresa();
+        $superadmin = User::factory()->create(['onboarding_completed_at' => now()]);
+        $superadmin->forceFill(['is_master_admin' => true])->save();
+        Empresa::create([
+            'user_id' => $superadmin->id,
+            'nome' => 'Root',
+            'slug' => 'root-' . Str::lower(Str::random(6)),
+            'whatsapp' => '+5547999990001',
+            'ativo' => true,
+        ]);
+
+        // Regular user forbidden on /admin/dominios and DomainsManager component.
+        $this->actingAs($regularUser)->get('/admin/dominios')->assertForbidden();
+        Livewire::actingAs($regularUser)->test(DomainsManager::class)->assertForbidden();
+
+        // Superadmin renders page and creates brand + registers & disables domain.
+        $this->actingAs($superadmin)->get('/admin/dominios')->assertOk();
+
+        Livewire::actingAs($superadmin)
+            ->test(DomainsManager::class)
+            ->set('brandSlug', 'parceiro-alpha')
+            ->set('brandNome', 'Parceiro Alpha')
+            ->call('createBrand')
+            ->set('domainHostname', 'app.parceiroalpha.example')
+            ->set('domainTipo', Domain::TYPE_PARTNER)
+            ->call('registerDomain');
+
+        $brand = Brand::where('slug', 'parceiro-alpha')->firstOrFail();
+        $domain = Domain::where('hostname', 'app.parceiroalpha.example')->firstOrFail();
+        $this->assertSame($brand->id, (int) $domain->brand_id);
+        $this->assertSame(Domain::STATUS_PENDING, $domain->status);
+
+        $oldToken = $domain->verification_token;
+        Livewire::actingAs($superadmin)
+            ->test(DomainsManager::class)
+            ->call('disableDomain', $domain->id);
+
+        $domain->refresh();
+        $this->assertSame(Domain::STATUS_DISABLED, $domain->status);
+        $this->assertNotSame($oldToken, $domain->verification_token);
+    }
+
+    /** @return array{0: User, 1: Empresa} */
+    private function userWithEmpresa(array $overrides = []): array
+    {
+        $user = User::factory()->create(['onboarding_completed_at' => now()]);
+        $empresa = Empresa::create(array_merge([
+            'user_id' => $user->id,
+            'nome' => 'Empresa ' . Str::random(5),
+            'slug' => 'empresa-' . Str::lower(Str::random(8)),
+            'whatsapp' => '+55479999' . random_int(10000, 99999),
+            'ativo' => true,
+        ], $overrides));
+
+        return [$user, $empresa];
+    }
+}

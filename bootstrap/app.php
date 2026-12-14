@@ -19,9 +19,14 @@ return Application::configure(basePath: dirname(__DIR__))
             'master.admin' => \App\Http\Middleware\EnsureMasterAdmin::class,
             'twilio.signature' => \App\Http\Middleware\ValidateTwilioSignature::class,
             'wuzapi.signature' => \App\Http\Middleware\ValidateWuzapiSignature::class,
+            'domain.access' => \App\Http\Middleware\EnsureDomainAccess::class,
+        ]);
+        $middleware->web(prepend: [
+            \App\Http\Middleware\ResolveDomain::class,
         ]);
         $middleware->web(append: [
             \App\Http\Middleware\SetLocale::class,
+            \App\Http\Middleware\SetTenantContext::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -6,6 +6,7 @@ use App\Models\Empresa;
 use App\Models\WhatsAppTemplate;
 use App\Services\WhatsAppService;
 use Illuminate\Support\Facades\Log;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
@@ -14,6 +15,7 @@ use Livewire\Component;
  */
 class WhatsAppTemplates extends Component
 {
+    #[Locked]
     public Empresa $empresa;
 
     public string $contentSid = '';

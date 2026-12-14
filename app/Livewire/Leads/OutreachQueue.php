@@ -7,6 +7,7 @@ use App\Models\OutreachDraft;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachScheduler;
 use App\Services\Prospecting\OutreachService;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -16,6 +17,7 @@ use Livewire\Component;
  */
 class OutreachQueue extends Component
 {
+    #[Locked]
     public Empresa $empresa;
 
     /** @var array<int, int|string> draft ids ticked for batch approval */

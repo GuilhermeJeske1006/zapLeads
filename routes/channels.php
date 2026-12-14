@@ -13,13 +13,13 @@ Broadcast::channel('loja.{lojaId}.chat', function ($user, $lojaId) {
 Broadcast::channel('conversation.{conversationId}', function ($user, $conversationId) {
     $conversation = \App\Models\Conversation::find($conversationId);
     if (!$conversation) return false;
-    return (bool) ($user->empresa?->id) && (int) $user->empresa->id === (int) $conversation->empresa_id;
+    return $user->belongsToEmpresa((int) $conversation->empresa_id);
 });
 
 Broadcast::channel('empresa.{empresaId}.chat', function ($user, $empresaId) {
-    return (bool) ($user->empresa?->id) && (int) $user->empresa->id === (int) $empresaId;
+    return $user->belongsToEmpresa((int) $empresaId);
 });
 
 Broadcast::channel('empresa.{empresaId}.prospecting', function ($user, $empresaId) {
-    return (bool) ($user->empresa?->id) && (int) $user->empresa->id === (int) $empresaId;
+    return $user->belongsToEmpresa((int) $empresaId);
 });

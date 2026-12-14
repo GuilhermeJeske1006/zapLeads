@@ -4,6 +4,7 @@ namespace App\Livewire\Store;
 
 use App\Models\Empresa;
 use App\Models\Produto;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
@@ -12,6 +13,7 @@ class ProdutoManager extends Component
 {
     use WithFileUploads, WithPagination;
 
+    #[Locked]
     public Empresa $empresa;
     public bool $showModal = false;
     public ?int $editingId = null;

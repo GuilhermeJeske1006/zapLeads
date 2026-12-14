@@ -1,0 +1,111 @@
+<?php
+
+namespace App\Services\Workflows;
+
+use App\Models\Empresa;
+use App\Models\Workflow;
+use App\Models\WorkflowVersion;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+
+/** Manages versioned workflow drafts, immutable publishing and rollback. */
+class WorkflowService
+{
+    public function create(Empresa $empresa, string $nome, array $definition, string $triggerType = 'message.received', ?string $slug = null): Workflow
+    {
+        $nome = trim($nome);
+        if ($nome === '' || mb_strlen($nome) > 100) {
+            throw new InvalidArgumentException('nome do workflow é obrigatório (até 100 caracteres).');
+        }
+        if (!in_array($triggerType, Workflow::TRIGGERS, true)) {
+            throw new InvalidArgumentException("trigger_type inválido: {$triggerType}");
+        }
+        $cleanSlug = Str::slug($slug ?: $nome);
+        if ($cleanSlug === '') {
+            throw new InvalidArgumentException('slug do workflow inválido.');
+        }
+
+        $normalized = WorkflowConfig::normalize($definition);
+
+        return DB::transaction(function () use ($empresa, $nome, $cleanSlug, $triggerType, $normalized) {
+            $workflow = Workflow::create([
+                'empresa_id' => $empresa->id,
+                'nome' => $nome,
+                'slug' => $cleanSlug,
+                'trigger_type' => $triggerType,
+                'ativo' => true,
+            ]);
+            $workflow->versions()->create([
+                'empresa_id' => $empresa->id,
+                'versao' => 1,
+                'status' => WorkflowVersion::DRAFT,
+                'definition' => $normalized,
+            ]);
+
+            return $workflow;
+        });
+    }
+
+    public function saveDraft(Workflow $workflow, array $definition): WorkflowVersion
+    {
+        $normalized = WorkflowConfig::normalize($definition);
+
+        return DB::transaction(function () use ($workflow, $normalized) {
+            $draft = $workflow->versions()->where('status', WorkflowVersion::DRAFT)->lockForUpdate()->latest('versao')->first();
+            if ($draft) {
+                $draft->update(['definition' => $normalized]);
+
+                return $draft;
+            }
+
+            return $workflow->versions()->create([
+                'empresa_id' => $workflow->empresa_id,
+                'versao' => (int) $workflow->versions()->max('versao') + 1,
+                'status' => WorkflowVersion::DRAFT,
+                'definition' => $normalized,
+            ]);
+        });
+    }
+
+    public function publish(Workflow $workflow): WorkflowVersion
+    {
+        return DB::transaction(function () use ($workflow) {
+            $draft = $workflow->versions()->where('status', WorkflowVersion::DRAFT)->lockForUpdate()->latest('versao')->first();
+            if (!$draft) {
+                throw new InvalidArgumentException('Não há rascunho de workflow para publicar.');
+            }
+            WorkflowConfig::normalize($draft->definition);
+
+            $workflow->versions()->where('status', WorkflowVersion::PUBLISHED)->whereKeyNot($draft->id)
+                ->update(['status' => WorkflowVersion::ARCHIVED]);
+            $draft->update(['status' => WorkflowVersion::PUBLISHED, 'published_at' => now()]);
+            $workflow->update(['published_version_id' => $draft->id]);
+
+            return $draft->refresh();
+        });
+    }
+
+    public function rollback(Workflow $workflow, int $versao): WorkflowVersion
+    {
+        return DB::transaction(function () use ($workflow, $versao) {
+            $target = $workflow->versions()
+                ->where('versao', $versao)
+                ->where('empresa_id', $workflow->empresa_id)
+                ->whereIn('status', [WorkflowVersion::PUBLISHED, WorkflowVersion::ARCHIVED])
+                ->lockForUpdate()
+                ->first();
+
+            if (!$target) {
+                throw new InvalidArgumentException("Versão {$versao} não encontrada para rollback.");
+            }
+
+            $workflow->versions()->where('status', WorkflowVersion::PUBLISHED)->whereKeyNot($target->id)
+                ->update(['status' => WorkflowVersion::ARCHIVED]);
+            $target->update(['status' => WorkflowVersion::PUBLISHED, 'published_at' => $target->published_at ?? now()]);
+            $workflow->update(['published_version_id' => $target->id]);
+
+            return $target->refresh();
+        });
+    }
+}

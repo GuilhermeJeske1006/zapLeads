@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use App\Models\WhatsAppChannel;
 
@@ -64,6 +65,9 @@ class Empresa extends Model
         'piloto_atendimento_dia_usd',
         'silencio_cutucar_min',
         'silencio_avisar_min',
+        'agent_engine_ativo',
+        'brand_id',
+        'modulos_habilitados',
     ];
 
     protected $casts = [
@@ -87,6 +91,8 @@ class Empresa extends Model
         'piloto_atendimento_dia_usd' => 'float',
         'silencio_cutucar_min' => 'integer',
         'silencio_avisar_min' => 'integer',
+        'agent_engine_ativo' => 'boolean',
+        'modulos_habilitados' => 'array',
     ];
 
     protected $attributes = [
@@ -109,6 +115,7 @@ class Empresa extends Model
         'piloto_atendimento_dia_usd' => 1,
         'silencio_cutucar_min' => 15,
         'silencio_avisar_min' => 60,
+        'agent_engine_ativo' => false,
     ];
 
     public static array $countryDefaults = [
@@ -127,6 +134,58 @@ class Empresa extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function memberships(): HasMany
+    {
+        return $this->hasMany(EmpresaUser::class);
+    }
+
+    public function users(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'empresa_users')
+            ->withPivot('role')
+            ->withTimestamps();
+    }
+
+    public function brand(): BelongsTo
+    {
+        return $this->belongsTo(Brand::class);
+    }
+
+    public function domains(): HasMany
+    {
+        return $this->hasMany(Domain::class);
+    }
+
+    public function agents(): HasMany
+    {
+        return $this->hasMany(Agent::class);
+    }
+
+    public function integrations(): HasMany
+    {
+        return $this->hasMany(Integration::class);
+    }
+
+    public function tools(): HasMany
+    {
+        return $this->hasMany(Tool::class);
+    }
+
+    public function quota(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(TenantQuota::class);
+    }
+
+    public function usageRecords(): HasMany
+    {
+        return $this->hasMany(UsageRecord::class);
+    }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class);
     }
 
     public function meetings(): HasMany

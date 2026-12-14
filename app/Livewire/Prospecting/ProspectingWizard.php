@@ -12,6 +12,7 @@ use App\Services\Prospecting\OutreachService;
 use App\Support\Endereco;
 use App\Support\NomeNormalizer;
 use Illuminate\Support\Collection;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -38,6 +39,7 @@ class ProspectingWizard extends Component
 
     private const HISTORY = 15;
 
+    #[Locked]
     public Empresa $empresa;
 
     #[Url(as: 'passo')]

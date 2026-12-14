@@ -13,6 +13,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -23,6 +24,7 @@ class LeadsTable extends Component
     /** Origin filter => leads.source values. */
     public const ORIGENS = ['internet' => ['internet'], 'manual' => ['manual'], 'catalogo' => ['internal']];
 
+    #[Locked]
     public Empresa $empresa;
 
     public bool $showSelectChannelModal = false;

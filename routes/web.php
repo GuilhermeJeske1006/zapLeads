@@ -15,7 +15,10 @@ use App\Http\Controllers\BillingController;
 use App\Http\Controllers\ProdutosController;
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Admin\CostsController as AdminCostsController;
+use App\Http\Controllers\Admin\OperationsController as AdminOperationsController;
 use App\Http\Controllers\Admin\SubscriptionsController as AdminSubscriptionsController;
+use App\Http\Controllers\BrandPanelController;
+use App\Http\Controllers\TenantOperationsController;
 use App\Livewire\Onboarding\EmpresaStep;
 use App\Livewire\Onboarding\PlanoStep;
 use Illuminate\Support\Facades\Route;
@@ -23,6 +26,10 @@ use Illuminate\Support\Facades\Route;
 // Language switcher
 Route::get('/operations/health', \App\Http\Controllers\OperationHealthController::class)
     ->middleware('throttle:60,1')->name('operations.health');
+
+// Public minimal white-label configuration for the current verified hostname
+Route::get('/brand-config', fn (\App\Services\WhiteLabel\BrandContext $brand) => response()->json($brand->publicConfig()))
+    ->name('brand.config');
 
 Route::get('/lang/{locale}', [LangController::class, 'switch'])->name('lang.switch');
 
@@ -77,7 +84,7 @@ Route::middleware('auth')->group(function () {
 });
 
 // Authenticated app routes (com middleware onboarding)
-Route::middleware(['auth', 'set.locale', 'onboarding'])->group(function () {
+Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::get('/empresa', [EmpresaController::class, 'edit'])->name('empresa.edit');
@@ -94,6 +101,20 @@ Route::middleware(['auth', 'set.locale', 'onboarding'])->group(function () {
     Route::get('/piloto', [AutopilotController::class, 'index'])->name('piloto.index');
     Route::get('/calendario', fn () => view('agenda.index'))->name('agenda.index');
 
+    Route::get('/operacoes', [TenantOperationsController::class, 'index'])->name('tenant.operations.index');
+    Route::post('/operacoes/kill-switch', [TenantOperationsController::class, 'toggleKillSwitch'])->name('tenant.operations.kill-switch');
+
+    Route::get('/plataforma', function (\Illuminate\Http\Request $request, \App\Services\Tenancy\TenantContext $tenants, \App\Services\Operations\RoleAccessService $access) {
+        $user = $request->user();
+        $empresa = $tenants->empresa() ?? $user?->resolvedEmpresa();
+        abort_unless($empresa && $access->canOperateTenant($user, $empresa), 403);
+        $tab = in_array($request->query('tab'), ['agentes', 'integracoes', 'workflows', 'conhecimento'], true)
+            ? (string) $request->query('tab')
+            : 'agentes';
+
+        return view('platform.studio', ['empresa' => $empresa, 'tab' => $tab]);
+    })->name('platform.studio');
+
     Route::get('/simulador', function () {
         abort_unless(config('simulator.enabled'), 404);
 
@@ -101,8 +122,17 @@ Route::middleware(['auth', 'set.locale', 'onboarding'])->group(function () {
     })->name('simulador.index');
 });
 
+// Brand Admin panel (strictly scoped to the authorized brand)
+Route::middleware(['auth', 'set.locale', 'domain.access'])->prefix('marca')->name('brand.')->group(function () {
+    Route::get('/{brand}/painel', [BrandPanelController::class, 'index'])->name('panel.index');
+});
+
 // Admin (master admin only)
-Route::middleware(['auth', 'set.locale', 'master.admin'])->prefix('admin')->name('admin.')->group(function () {
+Route::middleware(['auth', 'set.locale', 'master.admin', 'domain.access'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/assinaturas', [AdminSubscriptionsController::class, 'index'])->name('subscriptions.index');
     Route::get('/custos', [AdminCostsController::class, 'index'])->name('costs.index');
+    Route::get('/operacoes', [AdminOperationsController::class, 'index'])->name('operations.index');
+    Route::post('/operacoes/kill-switch', [AdminOperationsController::class, 'toggleKillSwitch'])->name('operations.kill-switch');
+    Route::post('/operacoes/fila/recuperar', [AdminOperationsController::class, 'recoverQueue'])->name('operations.queue-recover');
+    Route::get('/dominios', fn () => view('admin.domains.index'))->name('domains.index');
 });
