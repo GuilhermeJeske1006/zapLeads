@@ -3,17 +3,24 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\TenantOperationsController;
 use App\Models\AuditLog;
 use App\Models\Brand;
 use App\Models\Domain;
 use App\Models\Empresa;
+use App\Models\SolutionTemplate;
 use App\Models\TenantQuota;
+use App\Models\User;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\KillSwitchService;
 use App\Services\Operations\ObservabilityService;
+use App\Services\Templates\TemplateCatalog;
+use App\Services\Templates\TenantProvisioner;
+use App\Services\Tenancy\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use InvalidArgumentException;
 
 /**
  * Superadmin operational console: brands, domains, tenants, modules, costs,
@@ -39,14 +46,126 @@ class OperationsController extends Controller
             ipAddress: $request->ip(),
         );
 
+        app(TemplateCatalog::class)->syncDefaults();
+
         return view('admin.operations.index', [
             'days' => $days,
             'metrics' => $this->observability->metrics(null, $days),
             'brands' => Brand::withCount(['empresas', 'domains'])->orderBy('nome')->get(),
             'domains' => Domain::with(['brand:id,nome', 'empresa:id,nome'])->orderBy('hostname')->limit(50)->get(),
-            'empresas' => Empresa::with(['brand:id,nome', 'quota'])->orderBy('nome')->limit(100)->get(),
+            'empresas' => Empresa::with(['brand:id,nome', 'quota'])
+                ->withCount(['agents', 'workflows'])
+                ->orderBy('nome')
+                ->limit(100)
+                ->get(),
+            'templates' => SolutionTemplate::where('ativo', true)->orderBy('id')->get(),
             'auditLogs' => AuditLog::latest('id')->limit(50)->get(),
         ]);
+    }
+
+    /**
+     * Direct Superadmin entry point for managing custom Agents & Workflows per company.
+     * Redirects to the selected (or first) company's studio, or shows an empty state if none exist.
+     */
+    public function agentsHub(Request $request): View|RedirectResponse
+    {
+        $requestedId = (int) $request->query('empresa', 0);
+        $empresa = $requestedId > 0
+            ? Empresa::find($requestedId)
+            : Empresa::orderBy('nome')->first();
+
+        if (!$empresa) {
+            return view('admin.agents.empty');
+        }
+
+        $tab = in_array($request->query('tab'), ['agentes', 'workflows', 'integracoes', 'templates', 'conhecimento', 'operacoes'], true)
+            ? (string) $request->query('tab')
+            : 'agentes';
+
+        return redirect()->route('admin.tenants.studio', ['empresa' => $empresa->id, 'tab' => $tab]);
+    }
+
+    /**
+     * Opens the AI Platform Studio (agents, workflows, integrations, templates, knowledge, operations)
+     * for any Empresa in exclusive Superadmin mode without switching the Superadmin's own tenant session.
+     */
+    public function tenantStudio(Request $request, Empresa $empresa, TenantContext $tenants, TenantOperationsController $operations): View
+    {
+        $tab = in_array($request->query('tab'), ['agentes', 'workflows', 'integracoes', 'templates', 'conhecimento', 'operacoes'], true)
+            ? (string) $request->query('tab')
+            : 'agentes';
+
+        $this->audit->record(
+            action: 'superadmin.tenant_studio_opened',
+            actor: $request->user(),
+            empresa: $empresa,
+            targetType: 'empresa',
+            targetId: $empresa->id,
+            context: ['tab' => $tab],
+            ipAddress: $request->ip(),
+        );
+
+        $operationsData = $tab === 'operacoes'
+            ? $tenants->runAs($empresa, fn () => $operations->viewData($request->user(), $empresa))
+            : null;
+
+        return view('platform.studio', [
+            'empresa' => $empresa,
+            'allEmpresas' => Empresa::orderBy('nome')->get(['id', 'nome']),
+            'tab' => $tab,
+            'operationsData' => $operationsData,
+            'superadminMode' => true,
+            'userRole' => 'superadmin',
+            'canAdmin' => true,
+        ]);
+    }
+
+    /**
+     * Provisions a new independent Empresa (tenant) from a commercial SolutionTemplate.
+     * Exclusively restricted to Superadmin.
+     */
+    public function provisionTenant(Request $request, TenantProvisioner $provisioner, TemplateCatalog $catalog): RedirectResponse
+    {
+        $catalog->syncDefaults();
+
+        $data = $request->validate([
+            'template_slug' => ['required', 'string', 'max:60'],
+            'empresa_nome' => ['required', 'string', 'min:2', 'max:120'],
+            'owner_email' => ['required', 'email'],
+            'create_knowledge_base' => ['nullable', 'boolean'],
+        ]);
+
+        $owner = User::where('email', strtolower(trim((string) $data['owner_email'])))->first();
+        if (!$owner) {
+            return back()
+                ->withErrors(['owner_email' => 'Usuário proprietário não encontrado com este e-mail.'])
+                ->withInput();
+        }
+
+        try {
+            $result = $provisioner->provisionFromTemplate($owner, (string) $data['template_slug'], [
+                'empresa_nome' => (string) $data['empresa_nome'],
+                'create_knowledge_base' => (bool) ($data['create_knowledge_base'] ?? false),
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return back()
+                ->withErrors(['empresa_nome' => $e->getMessage()])
+                ->withInput();
+        }
+
+        $created = $result['empresa'];
+
+        $this->audit->record(
+            action: 'superadmin.tenant_provisioned_from_template',
+            actor: $request->user(),
+            empresa: $created,
+            targetType: 'empresa',
+            targetId: $created->id,
+            context: ['template' => $data['template_slug'], 'owner_id' => $owner->id],
+            ipAddress: $request->ip(),
+        );
+
+        return back()->with('status', "Empresa '{$created->nome}' provisionada a partir do template '{$data['template_slug']}' para {$owner->email}.");
     }
 
     public function toggleKillSwitch(Request $request): RedirectResponse

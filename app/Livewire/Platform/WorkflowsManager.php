@@ -14,7 +14,7 @@ use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
- * Tenant Livewire CRUD for versioned workflows: create, edit JSON draft, publish immutable version,
+ * Superadmin Livewire CRUD for versioned workflows per tenant: create, edit JSON draft, publish immutable version,
  * rollback, and cancel pending/waiting workflow runs.
  */
 class WorkflowsManager extends Component
@@ -36,6 +36,7 @@ class WorkflowsManager extends Component
 
     public function mount(Empresa $empresa): void
     {
+        $this->authorizeAdmin();
         $this->empresa = $empresa;
         $first = Workflow::where('empresa_id', $this->empresa->id)->orderBy('id')->first();
         if ($first) {
@@ -285,16 +286,17 @@ class WorkflowsManager extends Component
 
     private function authorizeAdmin(): void
     {
-        abort_unless(app(RoleAccessService::class)->canAdminTenant(auth()->user(), $this->empresa), 403);
+        abort_unless(app(RoleAccessService::class)->isSuperAdmin(auth()->user()), 403);
     }
 
     public function render()
     {
+        $this->authorizeAdmin();
         $workflows = Workflow::where('empresa_id', $this->empresa->id)->orderBy('id')->get();
         $selected = $this->selectedWorkflow();
 
         return view('livewire.platform.workflows-manager', [
-            'canAdmin' => app(RoleAccessService::class)->canAdminTenant(auth()->user(), $this->empresa),
+            'canAdmin' => true,
             'workflowsEnabled' => (bool) config('agents.workflows_enabled'),
             'workflows' => $workflows,
             'selected' => $selected,

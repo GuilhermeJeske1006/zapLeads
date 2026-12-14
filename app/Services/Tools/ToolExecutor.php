@@ -163,7 +163,7 @@ class ToolExecutor
     public function executeApproved(ApprovalRequest $approval, User $actor): ToolRun
     {
         $approval->refresh();
-        if (!$actor->belongsToEmpresa((int) $approval->empresa_id)) {
+        if (!$actor->isMasterAdmin() && !$actor->belongsToEmpresa((int) $approval->empresa_id)) {
             throw new InvalidArgumentException('Usuário sem permissão para executar aprovações desta empresa.');
         }
 
@@ -217,7 +217,7 @@ class ToolExecutor
     public function reconcileAmbiguous(ToolRun $run, string $outcome, User $actor, ?string $note = null): ToolRun
     {
         $run->refresh();
-        if (!$actor->belongsToEmpresa((int) $run->empresa_id)) {
+        if (!$actor->isMasterAdmin() && !$actor->belongsToEmpresa((int) $run->empresa_id)) {
             throw new InvalidArgumentException('Usuário sem permissão para reconciliar execuções desta empresa.');
         }
 

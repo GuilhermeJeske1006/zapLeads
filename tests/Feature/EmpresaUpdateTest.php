@@ -25,7 +25,7 @@ class EmpresaUpdateTest extends TestCase
         ]);
     }
 
-    public function test_saving_the_ai_persona_keeps_the_slug(): void
+    public function test_tenant_update_ignores_ai_persona_and_keeps_the_slug(): void
     {
         $this->actingAs($this->user)->put(route('empresa.update'), [
             'whatsapp' => '+55 47 99999-8888', 'endereco' => 'Rua XV, 100', 'cidade' => 'Blumenau',
@@ -33,7 +33,7 @@ class EmpresaUpdateTest extends TestCase
         ])->assertRedirect(route('empresa.edit'))->assertSessionHasNoErrors();
 
         $empresa = $this->user->empresa()->first();
-        $this->assertSame(['agenda-facil', 'Agenda Fácil', 'Você é a Ana.'], [$empresa->slug, $empresa->nome, $empresa->ai_persona]);
+        $this->assertSame(['agenda-facil', 'Agenda Fácil', null], [$empresa->slug, $empresa->nome, $empresa->ai_persona]);
     }
 
     public function test_main_form_can_be_saved_with_its_own_slug(): void

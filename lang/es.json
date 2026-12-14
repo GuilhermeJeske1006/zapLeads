@@ -340,5 +340,12 @@
     "Salvar Alterações da Marca": "Guardar cambios de la marca",
     "Subdomínio de Empresa": "Subdominio de empresa",
     "Subdomínio de Produto": "Subdominio de producto",
-    "TRIAL": "PRUEBA"
+    "TRIAL": "PRUEBA",
+    "Conhecimento & Equipe": "Conocimiento y equipo",
+    "Base de Conhecimento": "Base de conocimiento",
+    "Equipe & Permissões": "Equipo y permisos",
+    "Operações": "Operaciones",
+    "Abas de Conhecimento e Equipe": "Pestañas de conocimiento y equipo",
+    "Gerencie a base de conhecimento, a equipe e o status operacional da sua empresa.": "Administra la base de conocimiento, el equipo y el estado operacional de tu empresa.",
+    "Modo Operador: você pode consultar a base de conhecimento e o status operacional. Apenas o Proprietário ou Admin da empresa pode alterar registros.": "Modo Operador: puedes consultar la base de conocimiento y el estado operacional. Solo el Propietario o Admin de la empresa puede modificar registros."
 }

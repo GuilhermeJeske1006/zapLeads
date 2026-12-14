@@ -51,7 +51,7 @@ class ApprovalService
 
     private function assertCanDecide(ApprovalRequest $approval, User $user): void
     {
-        if (!$user->belongsToEmpresa((int) $approval->empresa_id)) {
+        if (!$user->isMasterAdmin() && !$user->belongsToEmpresa((int) $approval->empresa_id)) {
             throw new InvalidArgumentException('Usuário sem permissão para decidir aprovações desta empresa.');
         }
     }

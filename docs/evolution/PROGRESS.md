@@ -227,6 +227,19 @@
   - Suíte completa do repositório (`php -d memory_limit=1G vendor/bin/phpunit`): **716 testes, 2856 asserções** (`686` passaram, `28` pulados por `receita-db` desligado, **0 regressões**; mesmas 2 falhas preexistentes da baseline em `AutonomousFlowTest`).
   - Revalidação Playwright pós-correção em ambiente isolado: `0` erros 5xx/JS, `0` erros de console em rotas públicas, `0` overflow horizontal (desktop e mobile), `0` inputs sem `<label>`, `0` ações destrutivas sem confirmação, `/chat` em `680px` no desktop e responsivo no mobile.
 
+## Relatório — Homologação Completa da Veddi (`empresa_id = 2` — 14/12/2026)
+- **Objetivo**: Provisionar e homologar a **Veddi** como primeiro tenant real na plataforma (sem fork e sem regras de cliente no núcleo), validando marca, domínio de homologação, base de conhecimento verificada, campos personalizados, agentes supervisor/especialista, workflows determinísticos, rollback, kill switch e interface real no Playwright.
+- **Provisionamento executado na `Empresa #2`** (backup prévio verificado em `/tmp/backup-pre-homolog-veddi-20261214.sqlite`):
+  - `Brand #1 (veddi)` + `BrandUser` admin + `Domain #1 (veddi.localhost, pending)`.
+  - `KnowledgeBase #1` (*Veddi — Comercial & Pós-Venda*, 39 chunks de `veddi.json`, `pos-venda-veddi/SKILL.md` e `ROTEIRO_POS_VENDA_VEDDI.md`).
+  - `Agent #1` (*Atendimento Veddi*, v2 publicada, v1 preservada para rollback) + `Agent #2` (*Especialista Pós-Venda Veddi*, v1 publicada) + ferramentas internas `search_contacts` e `handoff`.
+  - `Workflow #1` (*Triagem Crítica Veddi*, `message.received` v1) + `Workflow #2` (*Acompanhamento Pós-Venda Veddi*, `manual` v1) + `5` campos personalizados tipados.
+  - `empresas.agent_prospecting_ativo` ajustado para `false` (prospecção legada 100% preservada).
+- **Evidências**:
+  - Bateria funcional em cópia isolada do banco real: **12/12 cenários aprovados** (KB preços/Keeta/cancelamento, isolamento cross-tenant KB/Shadow, Shadow Mode v2, workflows de crise/cancelamento/pós-venda, rollback v2→v1→v2 e kill switch).
+  - Playwright E2E na cópia isolada da Veddi: **7/7 telas** (`200 OK`, `0` erros, `0` overflow) + busca interativa na KB aprovada.
+  - Relatório completo e pendências reais de go-live (`operacao_pausada_at`, canais WhatsApp desconectados e confirmações comerciais) documentados em `docs/evolution/HOMOLOGACAO_VEDDI.md`.
+
 ## Riscos, Pendências e Próximo Passo
 - **Riscos**: Baixo; todas as entregas são aditivas, isoladas por feature flag (`AGENT_ENGINE_ENABLED`, `AGENT_PROSPECTING_ENABLED`, `AGENT_WORKFLOWS_ENABLED`, `WHITE_LABEL_ENABLED`) e reversíveis sem downtime.
 - **Pendências técnicas**: Nenhuma — todo o escopo técnico de `docs/PLANO_EVOLUCAO_BOT.md` está concluído (cobrança automática externa explicitamente dispensada).

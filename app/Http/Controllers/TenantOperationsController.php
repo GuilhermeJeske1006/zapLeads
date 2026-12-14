@@ -26,10 +26,13 @@ class TenantOperationsController extends Controller
         private readonly KillSwitchService $killSwitch,
     ) {}
 
-    public function index(Request $request): View
+    public function index(Request $request): View|RedirectResponse
     {
         $user = $request->user();
         $empresa = $this->tenants->empresa() ?? $user?->resolvedEmpresa();
+        if (!$empresa && $user?->isMasterAdmin()) {
+            return redirect()->route('admin.operations.index');
+        }
         abort_unless($empresa && $this->access->canOperateTenant($user, $empresa), 403);
 
         return view('operations.tenant', $this->viewData($user, $empresa));

@@ -1,5 +1,5 @@
 <x-app-layout>
-    <x-slot name="title">Admin — Assinaturas</x-slot>
+    <x-slot name="title">Superadmin — Assinaturas</x-slot>
 
     <div class="space-y-6">
         <div class="ui-card">

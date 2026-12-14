@@ -18,7 +18,7 @@ use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
- * Tenant Livewire CRUD for Integration Hub: encrypted HTTP integrations, connection tests,
+ * Superadmin Livewire CRUD for Integration Hub per tenant: encrypted HTTP integrations, connection tests,
  * typed tool registration, agent-tool bindings, and human approval queue for critical writes.
  */
 class IntegrationsManager extends Component
@@ -53,6 +53,7 @@ class IntegrationsManager extends Component
 
     public function mount(Empresa $empresa): void
     {
+        $this->authorizeAdmin();
         $this->empresa = $empresa;
     }
 
@@ -263,13 +264,15 @@ class IntegrationsManager extends Component
 
     private function authorizeAdmin(): void
     {
-        abort_unless(app(RoleAccessService::class)->canAdminTenant(auth()->user(), $this->empresa), 403);
+        abort_unless(app(RoleAccessService::class)->isSuperAdmin(auth()->user()), 403);
     }
 
     public function render()
     {
+        $this->authorizeAdmin();
+
         return view('livewire.platform.integrations-manager', [
-            'canAdmin' => app(RoleAccessService::class)->canAdminTenant(auth()->user(), $this->empresa),
+            'canAdmin' => true,
             'integrations' => $this->empresa->integrations()->orderBy('id')->get(),
             'tools' => $this->empresa->tools()->orderBy('name')->get(),
             'agents' => $this->empresa->agents()->orderBy('nome')->get(),

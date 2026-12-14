@@ -166,6 +166,11 @@ class Empresa extends Model
         return $this->hasMany(Agent::class);
     }
 
+    public function workflows(): HasMany
+    {
+        return $this->hasMany(Workflow::class);
+    }
+
     public function integrations(): HasMany
     {
         return $this->hasMany(Integration::class);

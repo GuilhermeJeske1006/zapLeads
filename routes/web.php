@@ -103,11 +103,25 @@ Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(
     Route::get('/assinatura', [BillingController::class, 'index'])->name('billing.index');
     Route::post('/assinatura/cancelar', [BillingController::class, 'cancel'])->name('billing.cancel');
 
-    Route::get('/chat', fn () => view('chat.index'))->name('chat.index');
+    Route::get('/chat', function (\Illuminate\Http\Request $request, \App\Services\Tenancy\TenantContext $tenants) {
+        $user = $request->user();
+        if (!($tenants->empresa() ?? $user?->resolvedEmpresa()) && $user?->isMasterAdmin()) {
+            return redirect()->route('admin.operations.index');
+        }
+
+        return view('chat.index');
+    })->name('chat.index');
     Route::get('/leads', [LeadController::class, 'index'])->name('leads.index');
     Route::get('/prospeccao', [ProspectingController::class, 'index'])->name('prospeccao.index');
     Route::get('/piloto', [AutopilotController::class, 'index'])->name('piloto.index');
-    Route::get('/calendario', fn () => view('agenda.index'))->name('agenda.index');
+    Route::get('/calendario', function (\Illuminate\Http\Request $request, \App\Services\Tenancy\TenantContext $tenants) {
+        $user = $request->user();
+        if (!($tenants->empresa() ?? $user?->resolvedEmpresa()) && $user?->isMasterAdmin()) {
+            return redirect()->route('admin.operations.index');
+        }
+
+        return view('agenda.index');
+    })->name('agenda.index');
 
     Route::post('/tenant/switch', TenantSwitchController::class)->name('tenant.switch');
 
@@ -117,15 +131,27 @@ Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(
     Route::get('/plataforma', function (\Illuminate\Http\Request $request, \App\Services\Tenancy\TenantContext $tenants, \App\Services\Operations\RoleAccessService $access, TenantOperationsController $operations) {
         $user = $request->user();
         $empresa = $tenants->empresa() ?? $user?->resolvedEmpresa();
+        if (!$empresa && $user?->isMasterAdmin()) {
+            return redirect()->route('admin.operations.index');
+        }
         abort_unless($empresa && $access->canOperateTenant($user, $empresa), 403);
-        $tab = in_array($request->query('tab'), ['agentes', 'integracoes', 'workflows', 'conhecimento', 'templates', 'membros', 'operacoes'], true)
-            ? (string) $request->query('tab')
-            : 'agentes';
+
+        $requestedTab = $request->query('tab');
+        if (in_array($requestedTab, ['agentes', 'workflows', 'integracoes', 'templates'], true)) {
+            abort(403);
+        }
+
+        $tab = in_array($requestedTab, ['conhecimento', 'membros', 'operacoes'], true)
+            ? (string) $requestedTab
+            : 'conhecimento';
 
         return view('platform.studio', [
             'empresa' => $empresa,
             'tab' => $tab,
             'operationsData' => $tab === 'operacoes' ? $operations->viewData($user, $empresa) : null,
+            'superadminMode' => false,
+            'userRole' => $user?->roleIn($empresa) ?? ($user?->isMasterAdmin() ? 'superadmin' : 'operator'),
+            'canAdmin' => $access->canAdminTenant($user, $empresa),
         ]);
     })->name('platform.studio');
 
@@ -141,13 +167,17 @@ Route::middleware(['auth', 'set.locale', 'domain.access'])->prefix('marca')->nam
     Route::get('/{brand}/painel', [BrandPanelController::class, 'index'])->name('panel.index');
 });
 
-// Admin (master admin only)
+// Admin (superadmin / master admin only)
 Route::middleware(['auth', 'set.locale', 'master.admin', 'domain.access'])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('/', fn () => redirect()->route('admin.operations.index'))->name('index');
     Route::get('/assinaturas', [AdminSubscriptionsController::class, 'index'])->name('subscriptions.index');
     Route::get('/custos', [AdminCostsController::class, 'index'])->name('costs.index');
     Route::get('/operacoes', [AdminOperationsController::class, 'index'])->name('operations.index');
+    Route::get('/agentes', [AdminOperationsController::class, 'agentsHub'])->name('agents.index');
     Route::post('/operacoes/kill-switch', [AdminOperationsController::class, 'toggleKillSwitch'])->name('operations.kill-switch');
     Route::post('/operacoes/fila/recuperar', [AdminOperationsController::class, 'recoverQueue'])->name('operations.queue-recover');
     Route::post('/operacoes/quotas', [AdminOperationsController::class, 'updateQuota'])->name('operations.quotas.update');
+    Route::post('/operacoes/empresas/provisionar', [AdminOperationsController::class, 'provisionTenant'])->name('operations.tenants.provision');
+    Route::get('/empresas/{empresa}/plataforma', [AdminOperationsController::class, 'tenantStudio'])->name('tenants.studio');
     Route::get('/dominios', fn () => view('admin.domains.index'))->name('domains.index');
 });

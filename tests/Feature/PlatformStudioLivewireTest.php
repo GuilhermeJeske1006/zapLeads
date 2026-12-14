@@ -45,13 +45,25 @@ class PlatformStudioLivewireTest extends TestCase
     public function test_studio_tabs_render_and_agents_manager_handles_draft_publish_rollback_and_rbac(): void
     {
         [$owner, $empresa] = $this->userWithEmpresa();
+        $superadmin = $this->createSuperadmin();
 
-        foreach (['agentes', 'integracoes', 'workflows', 'conhecimento'] as $tab) {
+        // Tenant user sees only Conhecimento, Membros, and Operações on /plataforma; admin-only tabs return 403.
+        foreach (['conhecimento', 'membros', 'operacoes'] as $tab) {
             $this->actingAs($owner)->get("/plataforma?tab={$tab}")->assertOk();
         }
+        foreach (['agentes', 'integracoes', 'workflows', 'templates'] as $blockedTab) {
+            $this->actingAs($owner)->get("/plataforma?tab={$blockedTab}")->assertForbidden();
+        }
 
-        // Owner creates agent, publishes v1, edits & publishes v2, rolls back to v1, and toggles engine.
-        Livewire::actingAs($owner)
+        // Superadmin accesses all studio tabs for the company via /admin/empresas/{empresa}/plataforma.
+        foreach (['agentes', 'integracoes', 'workflows', 'templates', 'conhecimento', 'operacoes'] as $tab) {
+            $this->actingAs($superadmin)
+                ->get(route('admin.tenants.studio', ['empresa' => $empresa->id, 'tab' => $tab]))
+                ->assertOk();
+        }
+
+        // Superadmin creates agent, publishes v1, edits & publishes v2, rolls back to v1, and toggles engine.
+        Livewire::actingAs($superadmin)
             ->test(AgentsManager::class, ['empresa' => $empresa])
             ->set('novoNome', 'Consultor IA')
             ->set('novasInstrucoes', 'Instrução v1')
@@ -67,22 +79,30 @@ class PlatformStudioLivewireTest extends TestCase
         $this->assertSame('Instrução v1', $agent->publishedVersion()?->config['instrucoes']);
         $this->assertTrue((bool) $empresa->fresh()->agent_engine_ativo);
 
-        // Operator can view but CANNOT mutate agent config or toggle engine (403).
+        // Tenant owner and operator CANNOT access AgentsManager (403).
+        Livewire::actingAs($owner)
+            ->test(AgentsManager::class, ['empresa' => $empresa])
+            ->assertForbidden();
+
         $operator = User::factory()->create(['onboarding_completed_at' => now()]);
         EmpresaUser::create(['empresa_id' => $empresa->id, 'user_id' => $operator->id, 'role' => EmpresaUser::ROLE_OPERATOR]);
 
         Livewire::actingAs($operator)
             ->test(AgentsManager::class, ['empresa' => $empresa])
-            ->call('toggleEngine')
             ->assertForbidden();
     }
 
     public function test_integrations_manager_creates_encrypted_integration_registers_tool_and_handles_approvals(): void
     {
         [$owner, $empresa] = $this->userWithEmpresa();
+        $superadmin = $this->createSuperadmin();
         $agent = Agent::create(['empresa_id' => $empresa->id, 'nome' => 'Agente 1']);
 
         Livewire::actingAs($owner)
+            ->test(IntegrationsManager::class, ['empresa' => $empresa])
+            ->assertForbidden();
+
+        Livewire::actingAs($superadmin)
             ->test(IntegrationsManager::class, ['empresa' => $empresa])
             ->set('intNome', 'ERP Principal')
             ->set('intBaseUrl', 'https://erp.cliente.example')
@@ -122,7 +142,7 @@ class PlatformStudioLivewireTest extends TestCase
             'expires_at' => now()->addMinutes(30),
         ]);
 
-        Livewire::actingAs($owner)
+        Livewire::actingAs($superadmin)
             ->test(IntegrationsManager::class, ['empresa' => $empresa])
             ->set('attachAgentId', $agent->id)
             ->set('attachToolId', $tool->id)
@@ -136,9 +156,14 @@ class PlatformStudioLivewireTest extends TestCase
     public function test_workflows_and_knowledge_managers_perform_crud_and_isolated_search(): void
     {
         [$owner, $empresa] = $this->userWithEmpresa();
+        $superadmin = $this->createSuperadmin();
 
-        // WorkflowsManager
+        // WorkflowsManager (Superadmin only)
         Livewire::actingAs($owner)
+            ->test(WorkflowsManager::class, ['empresa' => $empresa])
+            ->assertForbidden();
+
+        Livewire::actingAs($superadmin)
             ->test(WorkflowsManager::class, ['empresa' => $empresa])
             ->set('novoNome', 'Qualificação Web')
             ->set('novaDefinicaoJson', json_encode(['entry_step' => 'fim', 'steps' => ['fim' => ['type' => 'end']]]))
@@ -159,13 +184,13 @@ class PlatformStudioLivewireTest extends TestCase
             'checkpoints' => [],
         ]);
 
-        Livewire::actingAs($owner)
+        Livewire::actingAs($superadmin)
             ->test(WorkflowsManager::class, ['empresa' => $empresa])
             ->call('cancelRun', $waitingRun->id);
 
         $this->assertSame(WorkflowRun::STATUS_CANCELLED, $waitingRun->fresh()->status);
 
-        // KnowledgeManager
+        // KnowledgeManager (tenant owner retains access)
         Livewire::actingAs($owner)
             ->test(KnowledgeManager::class, ['empresa' => $empresa])
             ->set('novaBaseNome', 'Políticas')
@@ -226,9 +251,10 @@ class PlatformStudioLivewireTest extends TestCase
 
     public function test_integrations_manager_supports_none_and_api_key_auth_without_error(): void
     {
-        [$owner, $empresa] = $this->userWithEmpresa();
+        [, $empresa] = $this->userWithEmpresa();
+        $superadmin = $this->createSuperadmin();
 
-        Livewire::actingAs($owner)
+        Livewire::actingAs($superadmin)
             ->test(IntegrationsManager::class, ['empresa' => $empresa])
             ->set('intNome', 'Webhook Aberto')
             ->set('intBaseUrl', 'https://erp.cliente.example')
@@ -236,7 +262,7 @@ class PlatformStudioLivewireTest extends TestCase
             ->call('createIntegration')
             ->assertHasNoErrors();
 
-        Livewire::actingAs($owner)
+        Livewire::actingAs($superadmin)
             ->test(IntegrationsManager::class, ['empresa' => $empresa])
             ->set('intNome', 'ERP ApiKey')
             ->set('intBaseUrl', 'https://erp.cliente.example')
@@ -276,5 +302,13 @@ class PlatformStudioLivewireTest extends TestCase
         ], $overrides));
 
         return [$user, $empresa];
+    }
+
+    private function createSuperadmin(): User
+    {
+        $user = User::factory()->create(['onboarding_completed_at' => now()]);
+        $user->forceFill(['is_master_admin' => true])->save();
+
+        return $user;
     }
 }

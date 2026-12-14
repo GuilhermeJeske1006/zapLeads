@@ -9,9 +9,10 @@ use App\Models\User;
 
 /**
  * Central RBAC matrix for the four operational roles:
- * - superadmin: global platform (brands, domains, tenants, modules, costs, audit, kill switch)
+ * - superadmin: global platform (brands, domains, tenants, modules, costs, audit, kill switch,
+ *   and exclusive configuration of agents, workflows, integrations/tools, templates/fields, and AI persona per tenant)
  * - brand_admin: ONLY empresas/domains belonging to its explicitly authorized Brand(s)
- * - tenant_admin (owner/admin): configuration and kill switch of its own Empresa
+ * - tenant_admin (owner/admin): knowledge base, team members, company settings, and kill switch of its own Empresa
  * - operator: read-only operational views and day-to-day attendance in its own Empresa
  */
 final class RoleAccessService
@@ -45,7 +46,7 @@ final class RoleAccessService
         return $empresa->brand_id !== null && $user->isBrandAdmin((int) $empresa->brand_id);
     }
 
-    /** Administrative tenant actions (agents, integrations, quotas, tenant kill switch). */
+    /** Administrative tenant actions (knowledge base, members, company operations, tenant kill switch). */
     public function canAdminTenant(?User $user, Empresa $empresa): bool
     {
         if (!$user) {

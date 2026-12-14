@@ -17,8 +17,8 @@ use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
- * Tenant Livewire CRUD for configurable agents: create, edit drafts, publish immutable versions,
- * rollback to archived versions, and toggle the per-tenant engine flag.
+ * Superadmin Livewire CRUD for configurable agents per tenant: create, edit drafts, publish immutable versions,
+ * rollback to archived versions, edit legacy AI persona, and toggle per-tenant engine flags.
  */
 class AgentsManager extends Component
 {
@@ -26,6 +26,9 @@ class AgentsManager extends Component
     public Empresa $empresa;
 
     public ?int $selectedAgentId = null;
+
+    // Legacy AI persona (fallback bot)
+    public string $aiPersona = '';
 
     // Create form
     public string $novoNome = '';
@@ -63,11 +66,36 @@ class AgentsManager extends Component
 
     public function mount(Empresa $empresa): void
     {
+        $this->authorizeAdmin();
         $this->empresa = $empresa;
+        $this->aiPersona = (string) ($empresa->ai_persona ?? '');
         $first = $this->empresa->agents()->orderBy('id')->first();
         if ($first) {
             $this->selectAgent($first->id);
         }
+    }
+
+    public function saveAiPersona(): void
+    {
+        $this->authorizeAdmin();
+        $this->validate([
+            'aiPersona' => 'nullable|string|max:2000',
+        ]);
+
+        $value = trim($this->aiPersona);
+        $this->empresa->update(['ai_persona' => $value !== '' ? $value : null]);
+        $this->empresa->refresh();
+        $this->aiPersona = (string) ($this->empresa->ai_persona ?? '');
+
+        app(AuditLogger::class)->record(
+            action: 'empresa.ai_persona_updated',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'empresa',
+            targetId: $this->empresa->id,
+        );
+
+        $this->feedback = 'Personalidade da IA (bot legado) salva.';
     }
 
     public function selectAgent(int $agentId): void
@@ -273,7 +301,7 @@ class AgentsManager extends Component
 
     public function simulateSelected(): void
     {
-        abort_unless(app(RoleAccessService::class)->canOperateTenant(auth()->user(), $this->empresa), 403);
+        $this->authorizeAdmin();
         $agent = $this->selectedAgent();
         if (!$agent) {
             return;
@@ -301,11 +329,12 @@ class AgentsManager extends Component
 
     private function authorizeAdmin(): void
     {
-        abort_unless(app(RoleAccessService::class)->canAdminTenant(auth()->user(), $this->empresa), 403);
+        abort_unless(app(RoleAccessService::class)->isSuperAdmin(auth()->user()), 403);
     }
 
     public function render()
     {
+        $this->authorizeAdmin();
         $agents = $this->empresa->agents()->orderBy('id')->get();
         $selected = $this->selectedAgent();
         $versions = $selected
@@ -313,7 +342,7 @@ class AgentsManager extends Component
             : collect();
 
         return view('livewire.platform.agents-manager', [
-            'canAdmin' => app(RoleAccessService::class)->canAdminTenant(auth()->user(), $this->empresa),
+            'canAdmin' => true,
             'globalEnabled' => (bool) config('agents.engine_enabled'),
             'prospectingGlobalEnabled' => (bool) config('agents.prospecting_enabled'),
             'agents' => $agents,

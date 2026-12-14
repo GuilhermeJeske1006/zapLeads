@@ -1,10 +1,25 @@
 <x-app-layout>
-    <x-slot name="title">Operações da Plataforma</x-slot>
+    <x-slot name="title">Superadmin — Operações da Plataforma</x-slot>
 
     <div class="space-y-6">
+        <div class="p-4 rounded-xl border border-violet-500/30 bg-violet-500/10 text-xs text-gray-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <p class="font-semibold text-violet-200 uppercase tracking-wider">Área Exclusiva Superadmin</p>
+                <p class="mt-0.5 text-gray-300">
+                    Controle global de empresas (tenants), provisionamento via template, configuração exclusiva de <strong>Agentes IA</strong>, <strong>Fluxos (Workflows)</strong> e integrações por empresa, marcas/domínios, franquias, custos e kill switch.
+                </p>
+            </div>
+        </div>
+
         @if (session('status'))
             <div class="ui-alert ui-alert-success" role="status">
                 {{ session('status') }}
+            </div>
+        @endif
+
+        @if ($errors->any())
+            <div class="ui-alert ui-alert-danger text-xs" role="alert">
+                {{ $errors->first() }}
             </div>
         @endif
 
@@ -56,14 +71,15 @@
             </section>
 
             <section class="ui-card space-y-3">
-                <h2 class="text-sm font-semibold text-white">Tenants ({{ $empresas->count() }})</h2>
+                <h2 class="text-sm font-semibold text-white">Empresas / Tenants ({{ $empresas->count() }})</h2>
                 <ul class="divide-y divide-gray-800 text-sm">
                     @foreach ($empresas as $emp)
-                        <li class="py-2 flex items-center justify-between gap-3">
+                        <li class="py-2.5 flex flex-wrap items-center justify-between gap-3">
                             <div class="min-w-0">
-                                <span class="text-gray-200">{{ $emp->nome }}</span>
+                                <span class="text-gray-200 font-medium">{{ $emp->nome }}</span>
                                 <span class="block text-xs text-gray-400">
                                     {{ $emp->brand?->nome ?? 'Padrão' }} ·
+                                    {{ $emp->agents_count ?? 0 }} agente(s) · {{ $emp->workflows_count ?? 0 }} fluxo(s) ·
                                     {{ $emp->quota?->kill_switch_active ? 'KILL SWITCH ATIVO' : 'Ativo' }}
                                     @if ($emp->quota?->monthly_agent_runs_limit)
                                         · Limite: {{ $emp->quota->monthly_agent_runs_limit }} exec/mês
@@ -73,15 +89,25 @@
                                     @endif
                                 </span>
                             </div>
-                            <form method="POST" action="{{ route('admin.operations.kill-switch') }}" class="shrink-0"
-                                  onsubmit="return confirm('{{ $emp->quota?->kill_switch_active ? 'Retomar automação desta empresa?' : 'Pausar TODA automação (Kill Switch) para esta empresa?' }}')">
-                                @csrf
-                                <input type="hidden" name="empresa_id" value="{{ $emp->id }}">
-                                <input type="hidden" name="action" value="{{ $emp->quota?->kill_switch_active ? 'resume' : 'halt' }}">
-                                <button type="submit" class="px-2.5 py-1.5 rounded-lg text-xs font-medium {{ $emp->quota?->kill_switch_active ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/30' : 'bg-red-600/20 text-red-300 border border-red-500/30' }}">
-                                    {{ $emp->quota?->kill_switch_active ? 'Retomar' : 'Pausar' }}
-                                </button>
-                            </form>
+                            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                                <a href="{{ route('admin.tenants.studio', ['empresa' => $emp->id, 'tab' => 'agentes']) }}"
+                                   class="ui-btn ui-btn-sm ui-btn-secondary">
+                                    Agentes
+                                </a>
+                                <a href="{{ route('admin.tenants.studio', ['empresa' => $emp->id, 'tab' => 'workflows']) }}"
+                                   class="ui-btn ui-btn-sm ui-btn-secondary">
+                                    Fluxos
+                                </a>
+                                <form method="POST" action="{{ route('admin.operations.kill-switch') }}"
+                                      onsubmit="return confirm('{{ $emp->quota?->kill_switch_active ? 'Retomar automação desta empresa?' : 'Pausar TODA automação (Kill Switch) para esta empresa?' }}')">
+                                    @csrf
+                                    <input type="hidden" name="empresa_id" value="{{ $emp->id }}">
+                                    <input type="hidden" name="action" value="{{ $emp->quota?->kill_switch_active ? 'resume' : 'halt' }}">
+                                    <button type="submit" class="px-2.5 py-1.5 rounded-lg text-xs font-medium {{ $emp->quota?->kill_switch_active ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/30' : 'bg-red-600/20 text-red-300 border border-red-500/30' }}">
+                                        {{ $emp->quota?->kill_switch_active ? 'Retomar' : 'Pausar' }}
+                                    </button>
+                                </form>
+                            </div>
                         </li>
                     @endforeach
                 </ul>
@@ -197,6 +223,41 @@
                 </form>
             </section>
         </div>
+
+            <section class="ui-card space-y-4">
+                <div>
+                    <h2 class="text-sm font-semibold text-white">Provisionar Nova Empresa via Template (Exclusivo Superadmin)</h2>
+                    <p class="text-xs text-gray-400 mt-1">Cria um novo tenant independente com agentes, fluxos e campos iniciais clonados do template escolhido.</p>
+                </div>
+                <form method="POST" action="{{ route('admin.operations.tenants.provision') }}" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs items-end">
+                    @csrf
+                    <div>
+                        <label for="sa-prov-template" class="block text-gray-400 mb-1">Template Comercial</label>
+                        <select id="sa-prov-template" name="template_slug" required class="ui-control">
+                            @foreach ($templates as $tpl)
+                                <option value="{{ $tpl->slug }}" @selected(old('template_slug') === $tpl->slug)>{{ $tpl->nome }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label for="sa-prov-nome" class="block text-gray-400 mb-1">Nome da nova empresa</label>
+                        <input id="sa-prov-nome" type="text" name="empresa_nome" value="{{ old('empresa_nome') }}" required placeholder="Ex.: Clínica Saúde Total" class="ui-control">
+                    </div>
+                    <div>
+                        <label for="sa-prov-email" class="block text-gray-400 mb-1">E-mail do proprietário (usuário existente)</label>
+                        <input id="sa-prov-email" type="email" name="owner_email" value="{{ old('owner_email') }}" required placeholder="dono@empresa.com" class="ui-control">
+                    </div>
+                    <div class="md:col-span-2 flex items-center gap-2 text-gray-300">
+                        <input id="sa-prov-kb" type="checkbox" name="create_knowledge_base" value="1" checked>
+                        <label for="sa-prov-kb">Criar base de conhecimento inicial vinculada ao agente</label>
+                    </div>
+                    <div class="flex md:justify-end">
+                        <button type="submit" class="ui-btn ui-btn-sm ui-btn-primary">
+                            Provisionar Nova Empresa
+                        </button>
+                    </div>
+                </form>
+            </section>
 
         <section class="ui-card space-y-3">
             <h2 class="text-sm font-semibold text-white">Auditoria Recente (PII redigida)</h2>

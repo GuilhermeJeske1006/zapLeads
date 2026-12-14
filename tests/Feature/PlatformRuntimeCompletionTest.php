@@ -145,8 +145,15 @@ class PlatformRuntimeCompletionTest extends TestCase
         $this->assertSame(0, ToolRun::count());
         $this->assertSame(0, Lead::count());
 
-        // Livewire UI shadow simulator works for tenant member.
-        $this->actingAs($userA);
+        // Livewire UI shadow simulator works for superadmin (and is blocked for tenant user).
+        $superadmin = User::factory()->create(['onboarding_completed_at' => now()]);
+        $superadmin->forceFill(['is_master_admin' => true])->save();
+
+        Livewire::actingAs($userA)
+            ->test(AgentsManager::class, ['empresa' => $empresaA])
+            ->assertForbidden();
+
+        $this->actingAs($superadmin);
         Livewire::test(AgentsManager::class, ['empresa' => $empresaA])
             ->set('simMensagem', 'Qual o prazo de troca?')
             ->call('simulateSelected')
@@ -259,7 +266,14 @@ class PlatformRuntimeCompletionTest extends TestCase
         ], 'manual');
         app(WorkflowService::class)->publish($wf);
 
-        $this->actingAs($user);
+        $superadmin = User::factory()->create(['onboarding_completed_at' => now()]);
+        $superadmin->forceFill(['is_master_admin' => true])->save();
+
+        Livewire::actingAs($user)
+            ->test(WorkflowsManager::class, ['empresa' => $empresa])
+            ->assertForbidden();
+
+        $this->actingAs($superadmin);
 
         Livewire::test(WorkflowsManager::class, ['empresa' => $empresa])
             ->set('manualStateJson', '{"cliente":"ACME"}')
@@ -298,8 +312,15 @@ class PlatformRuntimeCompletionTest extends TestCase
 
         $agent = app(AgentService::class)->create($empresa, 'Vendedor', ['instrucoes' => 'Ajudar clientes.']);
 
-        // Register HTTP tool via Livewire UI (ensuring HTTP fields work).
-        $this->actingAs($owner);
+        // Register HTTP tool via Livewire UI as superadmin (ensuring HTTP fields work).
+        $superadmin = User::factory()->create(['onboarding_completed_at' => now()]);
+        $superadmin->forceFill(['is_master_admin' => true])->save();
+
+        Livewire::actingAs($owner)
+            ->test(IntegrationsManager::class, ['empresa' => $empresa])
+            ->assertForbidden();
+
+        $this->actingAs($superadmin);
         Livewire::test(IntegrationsManager::class, ['empresa' => $empresa])
             ->set('toolName', 'criar_pedido')
             ->set('toolDescription', 'Cria pedido crítico no ERP')
@@ -469,10 +490,11 @@ class PlatformRuntimeCompletionTest extends TestCase
             ->assertDontSee(route('admin.subscriptions.index'))
             ->assertDontSee(route('billing.index'));
 
-        // 4. Legacy /empresa shows warning banner when AgentEngine is active.
+        // 4. Tenant /empresa page no longer exposes AI persona or AgentEngine configuration links.
         $this->get('/empresa')
             ->assertOk()
-            ->assertSee('Motor de Agentes Configuráveis');
+            ->assertDontSee('Motor de Agentes Configuráveis')
+            ->assertDontSee('ai_persona');
 
         // 5. Brand edit & assignment in DomainsManager.
         Livewire::test(\App\Livewire\Platform\DomainsManager::class)

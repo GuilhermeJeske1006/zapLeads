@@ -308,4 +308,30 @@
             @endif
         </section>
     </div>
+
+    @if ($canAdmin)
+        <section class="ui-card space-y-4">
+            <div>
+                <h3 class="text-sm font-semibold text-white">Personalidade da IA (Bot Legado / Fallback)</h3>
+                <p class="text-xs text-gray-400 mt-1">
+                    Instruções usadas quando o Motor de Agentes Configuráveis está desativado ou entra em fallback para esta empresa.
+                </p>
+            </div>
+            <form wire:submit="saveAiPersona" class="space-y-3">
+                <div>
+                    <label for="admin-ai-persona" class="ui-label">Instruções da persona legada</label>
+                    <textarea id="admin-ai-persona" rows="4" wire:model="aiPersona"
+                              placeholder="Ex.: Você é a Ana, atendente da {{ $empresa->nome }}. Seja objetiva e foque em entender a necessidade do cliente."
+                              class="{{ $input }}" @error('aiPersona') aria-invalid="true" aria-describedby="admin-ai-persona-error" @enderror></textarea>
+                    @error('aiPersona') <p id="admin-ai-persona-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                    <p class="text-xs text-gray-400 mt-1">Máximo de 2000 caracteres.</p>
+                </div>
+                <div class="flex justify-end">
+                    <button type="submit" wire:loading.attr="disabled" wire:target="saveAiPersona" class="ui-btn ui-btn-sm ui-btn-primary">
+                        Salvar Personalidade Legada
+                    </button>
+                </div>
+            </form>
+        </section>
+    @endif
 </div>

@@ -17,7 +17,7 @@ use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
- * Tenant Livewire management for commercial solution templates (clone into current tenant or
+ * Superadmin Livewire management for commercial solution templates (clone into current tenant or
  * provision a new independent tenant without code/deploy) and typed custom field definitions.
  */
 class TemplatesAndFieldsManager extends Component
@@ -43,6 +43,7 @@ class TemplatesAndFieldsManager extends Component
 
     public function mount(Empresa $empresa): void
     {
+        $this->authorizeSuperAdmin();
         $this->empresa = $empresa;
         app(TemplateCatalog::class)->syncDefaults();
     }
@@ -78,7 +79,7 @@ class TemplatesAndFieldsManager extends Component
 
     public function provisionTenant(): void
     {
-        $this->authorizeAdmin();
+        $this->authorizeSuperAdmin();
         $this->validate([
             'templateSlug' => 'required|string|max:60',
             'novaEmpresaNome' => 'required|string|min:2|max:120',
@@ -194,13 +195,21 @@ class TemplatesAndFieldsManager extends Component
 
     private function authorizeAdmin(): void
     {
-        abort_unless(app(RoleAccessService::class)->canAdminTenant(auth()->user(), $this->empresa), 403);
+        $this->authorizeSuperAdmin();
+    }
+
+    private function authorizeSuperAdmin(): void
+    {
+        abort_unless(app(RoleAccessService::class)->isSuperAdmin(auth()->user()), 403);
     }
 
     public function render()
     {
+        $this->authorizeSuperAdmin();
+
         return view('livewire.platform.templates-and-fields-manager', [
-            'canAdmin' => app(RoleAccessService::class)->canAdminTenant(auth()->user(), $this->empresa),
+            'canAdmin' => true,
+            'isSuperAdmin' => true,
             'templates' => SolutionTemplate::where('ativo', true)->orderBy('id')->get(),
             'fields' => CustomFieldDefinition::where('empresa_id', $this->empresa->id)
                 ->orderBy('entity_type')

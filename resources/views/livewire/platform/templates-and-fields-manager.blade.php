@@ -35,9 +35,9 @@
                 @endforeach
             </div>
 
-            @if ($canAdmin)
+            @if ($isSuperAdmin)
                 <form wire:submit="provisionTenant" class="pt-4 border-t border-gray-800 space-y-3">
-                    <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Provisionar Nova Empresa via Template') }}</h3>
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-violet-300">{{ __('Provisionar Nova Empresa via Template (Exclusivo Superadmin)') }}</h3>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
                             <label for="prov-tpl" class="ui-label">{{ __('Template') }}</label>

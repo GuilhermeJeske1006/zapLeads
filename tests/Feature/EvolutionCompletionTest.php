@@ -380,15 +380,30 @@ class EvolutionCompletionTest extends TestCase
             'ativo' => true,
         ]);
 
-        // Owner accesses /plataforma?tab=templates and applies template without overwriting existing field
+        $newClientOwner = User::factory()->create(['onboarding_completed_at' => now()]);
+        $superadmin = User::factory()->create(['onboarding_completed_at' => now()]);
+        $superadmin->forceFill(['is_master_admin' => true])->save();
+
+        // Tenant owner and operator are forbidden from templates/custom-fields configuration (superadmin only)
         $this->actingAs($owner)
             ->get('/plataforma?tab=templates')
+            ->assertForbidden();
+
+        Livewire::actingAs($owner)
+            ->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])
+            ->assertForbidden();
+
+        Livewire::actingAs($operator)
+            ->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])
+            ->assertForbidden();
+
+        // Superadmin accesses /admin/empresas/{empresa}/plataforma?tab=templates and applies template without overwriting existing field
+        $this->actingAs($superadmin)
+            ->get(route('admin.tenants.studio', ['empresa' => $empresa->id, 'tab' => 'templates']))
             ->assertOk()
             ->assertSee('Templates Comerciais Clonáveis');
 
-        $newClientOwner = User::factory()->create(['onboarding_completed_at' => now()]);
-
-        Livewire::actingAs($owner)
+        Livewire::actingAs($superadmin)
             ->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])
             ->call('applyTemplate', 'atendimento')
             ->assertSee('sem sobrescrever customizações')
@@ -398,7 +413,11 @@ class EvolutionCompletionTest extends TestCase
             ->set('fieldType', 'enum')
             ->set('optionsCsv', 'compra, locacao')
             ->call('saveCustomField')
-            ->assertHasNoErrors()
+            ->assertHasNoErrors();
+
+        // Superadmin can provision new companies from templates
+        Livewire::actingAs($superadmin)
+            ->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])
             ->set('templateSlug', 'qualificacao_imobiliaria')
             ->set('novaEmpresaNome', 'Imobiliária Piloto')
             ->set('ownerEmail', $newClientOwner->email)
@@ -416,13 +435,7 @@ class EvolutionCompletionTest extends TestCase
         $this->assertDatabaseHas('empresas', ['nome' => 'Imobiliária Piloto']);
         $this->assertTrue(AuditLog::where('action', 'template.applied')->where('empresa_id', $empresa->id)->exists());
 
-        // Operator cannot mutate
-        Livewire::actingAs($operator)
-            ->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])
-            ->call('applyTemplate', 'atendimento')
-            ->assertForbidden();
-
-        // Cross-tenant field toggle blocked
+        // Cross-tenant field toggle blocked even for superadmin targeting another empresa's field id
         $otherField = CustomFieldDefinition::create([
             'empresa_id' => $otherEmpresa->id,
             'entity_type' => 'lead',
@@ -432,7 +445,7 @@ class EvolutionCompletionTest extends TestCase
             'ativo' => true,
         ]);
 
-        Livewire::actingAs($owner)
+        Livewire::actingAs($superadmin)
             ->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])
             ->call('toggleField', $otherField->id)
             ->assertNotFound();
