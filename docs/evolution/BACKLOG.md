@@ -37,7 +37,7 @@
 - [x] Comando operacional `php artisan agents:manage`.
 - [x] Suíte de testes `tests/Feature/AgentEngineTest.php`.
 - [x] Tela Livewire `AgentsManager` de configuração/publicação/rollback de agentes em `/plataforma`.
-- [ ] (Futuro P1) Adaptador opcional para roteamento de prospecção controlado por feature flag dedicada.
+- [x] Adaptador opcional para roteamento de prospecção controlado por feature flag dedicada (`ProspectingAgentAdapter`, `AGENT_PROSPECTING_ENABLED` + `empresas.agent_prospecting_ativo`, ambos `false` por padrão, com fallback automático para `AIService::conduzirProspeccao()`).
 
 ## Fase 4 — Canais e Integrações (Concluída — P0)
 - [x] Preservar `WhatsAppProvider` (WuzAPI) e `WhatsAppService` (Twilio) sem migração automática de números.
@@ -47,7 +47,7 @@
 - [x] Implementar `ToolExecutor` + `JsonSchemaValidator` + `LogRedactor` + `ApprovalService` + `InternalToolHandler` (`search_contacts`, `create_lead`, `handoff`) com idempotência em escritas, tratamento de falha ambígua e aprovação humana vinculada ao hash exato do payload + TTL.
 - [x] Integrar loop limitado de chamadas de ferramentas no `AgentEngine` (`max_steps`, `max_tool_calls`).
 - [x] Cobrir tudo em `tests/Feature/ToolExecutorTest.php`.
-- [x] Adaptador independente para WhatsApp Cloud API oficial (`WhatsAppCloudProvider` + `WhatsAppChannel::PROVIDER_CLOUD`, sem migrar números) e tela Livewire `IntegrationsManager` em `/plataforma?tab=integracoes`.
+- [x] Adaptador independente para WhatsApp Cloud API oficial conectado ponta a ponta (`WhatsAppCloudProvider`, `WhatsAppChannel::PROVIDER_CLOUD`, roteamento em `WhatsAppService::providerFor()`, webhook `GET/POST /webhook/whatsapp-cloud` com verificação Meta + HMAC `X-Hub-Signature-256` + deduplicação + isolamento de tenant, sem migrar números WuzAPI/Twilio) e tela Livewire `IntegrationsManager` em `/plataforma?tab=integracoes`.
 
 ## Fase 5 — Workflows, Conhecimento e Templates (Concluída — P1)
 - [x] Workflows versionados (`workflows`, `workflow_versions` imutáveis, `workflow_runs`) com condição determinística, ação, decisão estruturada por IA, espera com `resume_at`, aprovação, handoff, término, cancelamento e limites de loops/duração (`WorkflowConfig`, `WorkflowService`, `WorkflowEngine`).
@@ -56,6 +56,7 @@
 - [x] Templates clonáveis (`prospeccao`, `atendimento`, `qualificacao_imobiliaria`, `comercial_integrado`) em `TemplateCatalog` + `TenantProvisioner` sem sobrescrever customizações em produção.
 - [x] Campos personalizados tipados por tenant (`CustomFieldService`, `custom_field_definitions`, `custom_field_values`) evitando migrations por cliente.
 - [x] Cobertura completa em `tests/Feature/WorkflowsKnowledgeTemplatesTest.php`.
+- [x] Comandos agendados `workflows:resume-due` (a cada minuto em `TenantContext`) e `knowledge:purge-expired` (diário às 04:40) em `routes/console.php`, + aba Livewire `TemplatesAndFieldsManager` (`/plataforma?tab=templates`) para aplicar templates sem sobrescrever customizações, provisionar empresas e gerenciar campos personalizados.
 
 ## Fase 6 — Colaboração Multiagente e Operação (Concluída — P2)
 - [x] Delegação estruturada entre agentes do mesmo tenant (`AgentDelegationService`, `agent_delegations`, `delegados_permitidos`) com prevenção de ciclos, limite de profundidade/passos/tempo/quota, resposta ao canal exclusiva do supervisor e bloqueio de escalada de privilégios (`ferramentas_supervisor ∩ ferramentas_especialista`).
@@ -66,4 +67,4 @@
 - [x] Runbook de backup, teste de restauração (`operations:manage backup-verify`) e incidentes em `docs/evolution/OPERATIONS_RUNBOOK.md`.
 - [x] Cobertura completa em `tests/Feature/MultiAgentAndOperationsTest.php`.
 - [x] Telas Livewire CRUD com `#[Locked]` e RBAC (`/plataforma` para agentes, integrações/ferramentas/aprovações, workflows e conhecimento; `/admin/dominios` para superadmin de marcas/domínios) cobertas em `tests/Feature/PlatformStudioLivewireTest.php`.
-- [ ] (Futuro / sob aprovação comercial) Integração de cobrança automática de excedentes/implantação com gateway real e adaptador opcional de roteamento de prospecção por feature flag.
+- [ ] (Futuro / sob aprovação comercial) Integração de cobrança automática de excedentes/implantação com gateway real.

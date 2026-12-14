@@ -74,3 +74,12 @@
   3. `UsageLedgerService` usa chave única `(empresa_id, idempotency_key)` e separa `billing_type = implantation` de `subscription`/`overage` sem acionar cobranças externas reais.
   4. Painéis segregados por papel via `RoleAccessService`: superadmin (`/admin/operacoes`), admin de marca (`/marca/{brand}/painel` restrito à marca) e tenant/operador (`/operacoes`, com kill switch bloqueado para `operator`).
 - **Consequência**: Operação controlada, auditável e pronta para homologação sem alterações incompatíveis no faturamento Cashier/Stripe existente.
+
+## ADR-011: Roteamento opt-in de prospecção e WhatsApp Cloud API sem migração forçada
+- **Contexto**: Concluir os itens P1 pendentes (adaptador de prospecção versionado, Cloud API ponta a ponta, agendamento de workflows/conhecimento e gestão de templates/campos) preservando 100% do fluxo comercial atual.
+- **Decisão**:
+  1. `ProspectingAgentAdapter` exige dupla flag dedicada (`AGENT_PROSPECTING_ENABLED=true` e `empresas.agent_prospecting_ativo=true`) além de agente `tipo = prospeccao` publicado; envolve `AIService::conduzirProspeccao()` preservando contrato de retorno, registro em `AgentRun`/`UsageRecord`, injeção opcional de conhecimento pré-filtrado (`<conhecimento_nao_confiavel>`) e fallback automático ao legado em qualquer falha, quota ou kill switch.
+  2. `WhatsAppService::providerFor()` seleciona `WhatsAppCloudProvider` apenas para canais `provider = whatsapp_cloud`, mantendo `WuzapiProvider` intacto para os demais; `/webhook/whatsapp-cloud` autentica via `X-Hub-Signature-256`, deduplica mensagens e isola updates de status pelo `empresa_id` do `phone_number_id`.
+  3. `workflows:resume-due` (minuto a minuto, dentro de `TenantContext`) e `knowledge:purge-expired` (diário) operacionalizam automaticamente checkpoints de espera e retenção.
+  4. `TenantProvisioner::applyToExistingTenant()` clona apenas campos/agentes/workflows inexistentes (rascunhos), preservando customizações ativas em produção.
+- **Consequência**: Zero impacto na operação legada por padrão e fechamento completo de todas as entregas técnicas P0–P2 do plano.

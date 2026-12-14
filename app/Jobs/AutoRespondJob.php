@@ -6,6 +6,7 @@ use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Message;
 use App\Services\Agents\AgentEngine;
+use App\Services\Agents\ProspectingAgentAdapter;
 use App\Services\Tenancy\TenantContext;
 use App\Services\Agenda\AvailabilityService;
 use App\Services\Agenda\MeetingService;
@@ -101,7 +102,7 @@ class AutoRespondJob implements ShouldQueue
 
         // A prospect: the conversation skill leads, and may tell us a meeting was agreed.
         } elseif ($playbook) {
-            $reply = $ai->conduzirProspeccao($this->conversation, $playbook);
+            $reply = app(ProspectingAgentAdapter::class)->conduct($this->conversation, $playbook, $this->messageId);
             $this->conversation->refresh()->unsetRelation('empresa');
             if (!$this->conversation->botMayReply() || !$this->conversation->empresa?->bot_ativo) {
                 return;

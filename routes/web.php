@@ -56,6 +56,13 @@ Route::post('/webhook/wuzapi', [WebhookController::class, 'wuzapi'])
     ->middleware('wuzapi.signature')
     ->name('webhook.wuzapi');
 
+// Official Meta WhatsApp Cloud API (opt-in adapter, no CSRF, HMAC X-Hub-Signature-256 verified)
+Route::get('/webhook/whatsapp-cloud', [WebhookController::class, 'whatsappCloudVerify'])
+    ->name('webhook.whatsapp_cloud.verify');
+Route::post('/webhook/whatsapp-cloud', [WebhookController::class, 'whatsappCloud'])
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
+    ->name('webhook.whatsapp_cloud');
+
 Route::post('/webhook/stripe', '\Laravel\Cashier\Http\Controllers\WebhookController@handleWebhook')
     ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
     ->name('webhook.stripe');
@@ -111,7 +118,7 @@ Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(
         $user = $request->user();
         $empresa = $tenants->empresa() ?? $user?->resolvedEmpresa();
         abort_unless($empresa && $access->canOperateTenant($user, $empresa), 403);
-        $tab = in_array($request->query('tab'), ['agentes', 'integracoes', 'workflows', 'conhecimento', 'membros'], true)
+        $tab = in_array($request->query('tab'), ['agentes', 'integracoes', 'workflows', 'conhecimento', 'templates', 'membros'], true)
             ? (string) $request->query('tab')
             : 'agentes';
 

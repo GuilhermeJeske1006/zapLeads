@@ -105,6 +105,26 @@ class AgentsManager extends Component
         $this->feedback = $next ? 'Motor de agentes ativado para esta empresa.' : 'Motor de agentes desativado (bot legado ativo).';
     }
 
+    public function toggleProspectingAdapter(): void
+    {
+        $this->authorizeAdmin();
+        $next = !(bool) $this->empresa->agent_prospecting_ativo;
+        $this->empresa->update(['agent_prospecting_ativo' => $next]);
+        $this->empresa->refresh();
+
+        app(AuditLogger::class)->record(
+            action: $next ? 'agent_prospecting.tenant_enabled' : 'agent_prospecting.tenant_disabled',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'empresa',
+            targetId: $this->empresa->id,
+        );
+
+        $this->feedback = $next
+            ? 'Adaptador de prospecção ativado para esta empresa (requer AGENT_PROSPECTING_ENABLED=true).'
+            : 'Adaptador de prospecção desativado (fluxo legado ativo).';
+    }
+
     public function createFromLegacy(): void
     {
         $this->authorizeAdmin();
@@ -118,7 +138,7 @@ class AgentsManager extends Component
         $this->authorizeAdmin();
         $this->validate([
             'novoNome' => 'required|string|max:80',
-            'novoTipo' => 'required|in:' . Agent::TIPO_ATENDIMENTO . ',' . Agent::TIPO_ESPECIALISTA,
+            'novoTipo' => 'required|in:' . Agent::TIPO_ATENDIMENTO . ',' . Agent::TIPO_PROSPECCAO . ',' . Agent::TIPO_ESPECIALISTA,
             'novasInstrucoes' => 'required|string|max:4000',
         ]);
 
@@ -264,6 +284,7 @@ class AgentsManager extends Component
         return view('livewire.platform.agents-manager', [
             'canAdmin' => app(RoleAccessService::class)->canAdminTenant(auth()->user(), $this->empresa),
             'globalEnabled' => (bool) config('agents.engine_enabled'),
+            'prospectingGlobalEnabled' => (bool) config('agents.prospecting_enabled'),
             'agents' => $agents,
             'selected' => $selected,
             'versions' => $versions,

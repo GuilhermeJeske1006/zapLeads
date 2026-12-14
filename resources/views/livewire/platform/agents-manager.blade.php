@@ -13,8 +13,11 @@
         <div>
             <h2 class="text-sm font-semibold text-white">Motor de Agentes Configuráveis</h2>
             <p class="text-xs text-gray-400 mt-1">
-                Flag global: <strong class="text-gray-200">{{ $globalEnabled ? 'ATIVA' : 'DESLIGADA' }}</strong> ·
+                Atendimento — Global: <strong class="text-gray-200">{{ $globalEnabled ? 'ATIVA' : 'DESLIGADA' }}</strong> ·
                 Tenant: <strong class="text-gray-200">{{ $empresa->agent_engine_ativo ? 'ATIVO' : 'LEGADO' }}</strong>
+                <span class="mx-2 text-gray-600">|</span>
+                Prospecção — Global: <strong class="text-gray-200">{{ $prospectingGlobalEnabled ? 'ATIVA' : 'DESLIGADA' }}</strong> ·
+                Tenant: <strong class="text-gray-200">{{ $empresa->agent_prospecting_ativo ? 'ADAPTADOR' : 'LEGADO' }}</strong>
             </p>
         </div>
         @if ($canAdmin)
@@ -26,6 +29,10 @@
                 <button type="button" wire:click="toggleEngine"
                         class="px-4 py-2 rounded-xl text-xs font-medium {{ $empresa->agent_engine_ativo ? 'bg-amber-600 hover:bg-amber-500' : 'bg-green-600 hover:bg-green-500' }} text-white">
                     {{ $empresa->agent_engine_ativo ? 'Voltar para Bot Legado' : 'Ativar Motor de Agentes' }}
+                </button>
+                <button type="button" wire:click="toggleProspectingAdapter"
+                        class="px-4 py-2 rounded-xl text-xs font-medium {{ $empresa->agent_prospecting_ativo ? 'bg-amber-600 hover:bg-amber-500' : 'bg-gray-800 hover:bg-gray-700 border border-gray-700' }} text-white">
+                    {{ $empresa->agent_prospecting_ativo ? 'Prospecção: Voltar ao Legado' : 'Ativar Adaptador Prospecção' }}
                 </button>
             </div>
         @endif
@@ -64,6 +71,7 @@
                     <div>
                         <select wire:model="novoTipo" class="{{ $input }}">
                             <option value="atendimento">Atendimento (Supervisor)</option>
+                            <option value="prospeccao">Prospecção (Adaptador)</option>
                             <option value="especialista">Especialista (Delegável)</option>
                         </select>
                     </div>

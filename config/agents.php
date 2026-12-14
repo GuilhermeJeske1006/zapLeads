@@ -5,6 +5,10 @@ return [
     // whatever empresas.agent_engine_ativo says. Both must be on for an empresa to use its agent.
     'engine_enabled' => (bool) env('AGENT_ENGINE_ENABLED', false),
 
+    // Dedicated opt-in feature flag for routing prospecting replies through a published "prospeccao"
+    // agent adapter (requires both this flag AND empresas.agent_prospecting_ativo = true).
+    'prospecting_enabled' => (bool) env('AGENT_PROSPECTING_ENABLED', false),
+
     // Multi-agent delegation guardrails (hard platform ceilings).
     'max_delegation_depth' => (int) env('AGENT_MAX_DELEGATION_DEPTH', 2),
     'max_delegations_per_run' => (int) env('AGENT_MAX_DELEGATIONS_PER_RUN', 3),

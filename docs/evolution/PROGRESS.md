@@ -147,9 +147,25 @@
   - `npm run build` (Vite) -> **OK** (1.25s).
   - Suíte completa (`php -d memory_limit=1G vendor/bin/phpunit`): **707 testes, 2717 asserções** (677 passaram, 28 pulados por `receita-db` desligado, **0 regressões**; mesmas 2 falhas preexistentes em `AutonomousFlowTest`).
 
+## Relatório — Fechamento Técnico (Cloud API E2E, Adaptador de Prospecção, Agendamentos e Templates/Campos UI)
+- **Objetivo**: Concluir os itens técnicos P1 restantes do backlog e fechar o ciclo operacional sem alterar o comportamento legado padrão: conectar WhatsApp Cloud API de ponta a ponta, entregar adaptador opcional de prospecção sob feature flag dedicada, agendar retomada de workflows e expurgo de conhecimento, e disponibilizar gestão Livewire de Templates & Campos Personalizados no `/plataforma`.
+- **Arquivos criados/alterados**:
+  - `app/Models/WhatsAppChannel.php`, `app/Services/WhatsAppService.php`, `app/Http/Controllers/WebhookController.php`, `routes/web.php` (WhatsApp Cloud API E2E: envio por provedor do canal + `GET/POST /webhook/whatsapp-cloud` com verificação Meta, HMAC `X-Hub-Signature-256`, deduplicação e isolamento de tenant em status)
+  - `database/migrations/2026_12_14_000007_add_agent_prospecting_flag.php`, `config/agents.php`, `app/Models/{Agent,AgentRun,Empresa}.php`, `app/Services/Agents/ProspectingAgentAdapter.php`, `app/Jobs/AutoRespondJob.php`, `app/Console/Commands/ManageAgents.php`, `app/Livewire/Platform/AgentsManager.php`, `resources/views/livewire/platform/agents-manager.blade.php`
+  - `app/Models/WorkflowRun.php` (relação `empresa()` corrigida), `app/Services/Workflows/WorkflowEngine.php` (`TenantContext::runAs`), `app/Console/Commands/{ResumeDueWorkflows,PurgeExpiredKnowledge}.php`, `routes/console.php`
+  - `app/Services/Templates/TenantProvisioner.php` (`applyToExistingTenant()` não destrutivo + guarda contra violação de `empresas.user_id` único), `app/Livewire/Platform/TemplatesAndFieldsManager.php`, `resources/views/livewire/platform/templates-and-fields-manager.blade.php`, `resources/views/platform/studio.blade.php`
+  - `tests/Feature/EvolutionCompletionTest.php`
+  - `docs/evolution/{BACKLOG,MIGRATION,DECISIONS,PROGRESS}.md`
+- **Funcionalidades preservadas**: Prospecção legada 100% ativa por padrão (`AGENT_PROSPECTING_ENABLED=false` e `empresas.agent_prospecting_ativo=false`), WuzAPI permanece como provedor padrão sem migração de números, templates nunca sobrescrevem customizações existentes em produção.
+- **Evidências de testes**:
+  - `php -d memory_limit=1G vendor/bin/phpunit tests/Feature/EvolutionCompletionTest.php tests/Feature/P1PlatformExtensionsTest.php tests/Feature/PlatformStudioLivewireTest.php tests/Feature/MultiAgentAndOperationsTest.php tests/Feature/AgentEngineTest.php tests/Feature/ToolExecutorTest.php tests/Feature/WorkflowsKnowledgeTemplatesTest.php tests/Feature/WhiteLabelDomainsTest.php tests/Feature/TenantIsolationTest.php` -> **56 tests, 508 assertions — OK**.
+  - `migrate` -> `migrate:rollback --step=7` -> `migrate` em SQLite isolado — **OK**.
+  - Homologação isolada em cópia a quente de `database/database.sqlite` (`/tmp/pilot-homolog.sqlite`): `backup-sqlite.php` + `operations:manage backup-verify` (`PRAGMA integrity_check = ok`, 45 tabelas) + `migrate --force` (7/7 migrations aditivas OK) + `tenancy:backfill-memberships --dry-run` e execução real (`Empresas: 1 | Criados: 1 | Já existentes: 0 | Bloqueados: 0`) + `operations:manage status` — **OK**.
+  - `npm run build` (Vite) -> **OK** (1.16s).
+  - Suíte completa (`php -d memory_limit=1G vendor/bin/phpunit`): **712 testes, 2774 asserções** (682 passaram, 28 pulados por `receita-db` desligado, **0 regressões**; mesmas 2 falhas preexistentes em `AutonomousFlowTest` por falta de rede no sandbox).
+
 ## Riscos, Pendências e Próximo Passo
-- **Riscos**: Baixo; todas as entregas P0, P1 e P2 são aditivas e reversíveis.
-- **Pendências somente sob aprovação externa/comercial**:
-  1. Integração de pagamento real para implantação/excedentes (exige aprovação explícita antes de acionar gateway).
-  2. Adaptador opcional para roteamento de prospecção via `AgentEngine` sob feature flag dedicada (prospecção legada preservada 100%).
-- **Próximo passo recomendado**: Iniciar homologação controlada em tenant piloto seguindo `docs/evolution/MIGRATION.md` e `docs/evolution/OPERATIONS_RUNBOOK.md` (ou enviar `main` para `origin` quando autorizado).
+- **Riscos**: Baixo; todas as entregas P0, P1 e P2 são aditivas, isoladas por feature flag e reversíveis.
+- **Pendência única sob aprovação comercial**:
+  1. Integração de cobrança automática real (excedentes/implantação) com gateway de pagamento (proibida sem aprovação explícita).
+- **Próximo passo recomendado**: Iniciar homologação controlada em tenant piloto seguindo `docs/evolution/MIGRATION.md` e `docs/evolution/OPERATIONS_RUNBOOK.md` (ou commitar/enviar `main` para `origin` quando autorizado).

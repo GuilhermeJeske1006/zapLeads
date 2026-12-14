@@ -7,6 +7,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\WhatsAppChannel;
 use App\Services\InboundMessageService;
+use App\Services\WhatsApp\WhatsAppCloudProvider;
 use App\Services\WhatsApp\WuzapiEventHandler;
 use App\Support\Phone;
 use Illuminate\Http\Request;
@@ -62,6 +63,99 @@ class WebhookController extends Controller
 
         if (isset($payload['Body'])) {
             $this->handleIncomingMessage($payload);
+        }
+
+        return response('', 204);
+    }
+
+    /**
+     * Meta WhatsApp Cloud API webhook verification challenge (GET).
+     */
+    public function whatsappCloudVerify(Request $request): Response
+    {
+        $expectedToken = trim((string) config('services.whatsapp_cloud.verify_token'));
+        $mode = (string) ($request->query('hub_mode') ?? $request->query('hub.mode') ?? '');
+        $token = (string) ($request->query('hub_verify_token') ?? $request->query('hub.verify_token') ?? '');
+        $challenge = (string) ($request->query('hub_challenge') ?? $request->query('hub.challenge') ?? '');
+
+        if ($expectedToken === '' || $mode !== 'subscribe' || !hash_equals($expectedToken, $token)) {
+            return response('Forbidden', 403);
+        }
+
+        return response($challenge, 200)->header('Content-Type', 'text/plain');
+    }
+
+    /**
+     * Meta WhatsApp Cloud API inbound messages and delivery receipts (POST).
+     * Authenticated via X-Hub-Signature-256 HMAC and tenant-resolved strictly by phone_number_id.
+     */
+    public function whatsappCloud(Request $request): Response
+    {
+        $appSecret = (string) config('services.whatsapp_cloud.app_secret', '');
+        $rawBody = (string) $request->getContent();
+        $signature = $request->header('X-Hub-Signature-256');
+
+        if (!WhatsAppCloudProvider::verifyWebhookSignature($rawBody, $signature, $appSecret)) {
+            return response('', 403);
+        }
+
+        $payload = json_decode($rawBody, true);
+        if (!is_array($payload)) {
+            return response('', 400);
+        }
+
+        $normalized = WhatsAppCloudProvider::normalizeWebhook($payload);
+
+        foreach ($normalized['messages'] as $msg) {
+            $phoneNumberId = $msg['phone_number_id'];
+            $providerMsgId = $msg['provider_message_id'];
+
+            if ($providerMsgId !== '') {
+                $dedupeKey = "wacloud:msg:{$phoneNumberId}:{$providerMsgId}";
+                if (!Cache::add($dedupeKey, 1, now()->addWeek())) {
+                    continue;
+                }
+            }
+
+            $channel = WhatsAppChannel::where('provider', WhatsAppChannel::PROVIDER_CLOUD)
+                ->where('provider_account_id', $phoneNumberId)
+                ->where('ativo', true)
+                ->with('empresa')
+                ->first();
+
+            if (!$channel) {
+                Log::warning('WhatsApp Cloud inbound for unknown phone_number_id, dropping', ['phone_number_id' => $phoneNumberId]);
+                continue;
+            }
+
+            $phone = Phone::canonical($msg['from'], $channel->empresa?->country ?? 'BR');
+            if ($phone === null || $msg['text'] === null || trim($msg['text']) === '') {
+                continue;
+            }
+
+            $this->inbound->store(
+                $channel,
+                $phone,
+                $msg['text'],
+                $providerMsgId !== '' ? $providerMsgId : null,
+                $msg['profile_name'],
+            );
+        }
+
+        foreach ($normalized['statuses'] as $st) {
+            if ($st['provider_message_id'] === '') {
+                continue;
+            }
+
+            $channel = WhatsAppChannel::where('provider', WhatsAppChannel::PROVIDER_CLOUD)
+                ->where('provider_account_id', $st['phone_number_id'])
+                ->first();
+
+            if (!$channel) {
+                continue;
+            }
+
+            $this->handleStatusCallback($st['provider_message_id'], $st['status'], $st['error_code'], (int) $channel->empresa_id);
         }
 
         return response('', 204);
@@ -123,7 +217,7 @@ class WebhookController extends Controller
         return $empresaId ? $channels->firstWhere('empresa_id', $empresaId) : null;
     }
 
-    private function handleStatusCallback(string $messageSid, string $status, ?string $errorCode): void
+    private function handleStatusCallback(string $messageSid, string $status, ?string $errorCode, ?int $empresaId = null): void
     {
         $normalized = strtolower($status);
         if (!in_array($normalized, ['sent', 'delivered', 'read', 'failed', 'undelivered'])) {
@@ -132,7 +226,11 @@ class WebhookController extends Controller
 
         $finalStatus = $normalized === 'undelivered' ? 'failed' : $normalized;
 
-        $message = Message::where('provider_message_id', $messageSid)->first();
+        $query = Message::where('provider_message_id', $messageSid);
+        if ($empresaId !== null) {
+            $query->whereHas('conversation', fn ($q) => $q->where('empresa_id', $empresaId));
+        }
+        $message = $query->first();
         if (!$message) return;
 
         // E.g. 63016: free text outside the 24h session, which needs a template.

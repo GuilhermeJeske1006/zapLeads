@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Agent extends Model
 {
     public const TIPO_ATENDIMENTO = 'atendimento';
+    public const TIPO_PROSPECCAO = 'prospeccao';
     public const TIPO_ESPECIALISTA = 'especialista';
 
     protected $fillable = ['empresa_id', 'nome', 'tipo', 'ativo', 'published_version_id'];

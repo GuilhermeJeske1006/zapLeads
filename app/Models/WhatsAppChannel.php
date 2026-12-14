@@ -42,16 +42,16 @@ class WhatsAppChannel extends Model
     public function scopeSendable(Builder $query): void
     {
         $query->where('ativo', true)
-            ->where('provider', self::PROVIDER_WUZAPI)
+            ->whereIn('provider', [self::PROVIDER_WUZAPI, self::PROVIDER_CLOUD])
             ->whereNotNull('provider_account_id')
             ->whereNotNull('provider_token');
     }
 
-    /** Active and with a WuzAPI instance. Whether the phone is linked right now is WuzAPI's to say. */
+    /** Active and with a sendable provider (WuzAPI or official WhatsApp Cloud API). */
     public function canSend(): bool
     {
         return $this->ativo
-            && $this->provider === self::PROVIDER_WUZAPI
+            && in_array($this->provider, [self::PROVIDER_WUZAPI, self::PROVIDER_CLOUD], true)
             && $this->provider_account_id !== null
             && $this->provider_token !== null;
     }

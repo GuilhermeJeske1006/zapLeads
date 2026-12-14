@@ -23,6 +23,9 @@
 6. `database/migrations/2026_12_14_000006_create_multiagent_and_operations.php`
    - Estende `agent_runs` (`parent_run_id`, `depth`, `root_correlation_id`, `modelo`, `custo_usd`) e cria `agent_delegations`, `brand_users`, `audit_logs`, `usage_records` e `tenant_quotas`.
    - Reversível via `down()`.
+7. `database/migrations/2026_12_14_000007_add_agent_prospecting_flag.php`
+   - Adiciona coluna `empresas.agent_prospecting_ativo` (`boolean`, default `false`) para habilitar de forma opt-in o `ProspectingAgentAdapter`.
+   - Reversível via `down()`.
 
 Nenhuma migration destrutiva ou fase `contract` foi executada.
 
@@ -73,5 +76,5 @@ php artisan agents:manage ativar <empresa_id>
   - Agentes (por empresa): `php artisan agents:manage desativar <empresa_id>`.
   - Agentes (por versão): `php artisan agents:manage rollback <empresa_id> --versao=<N>`.
 - **Rollback de schema (somente se necessário e sem dependência em produção)**:
-  - `php artisan migrate:rollback --step=6` (validado em banco SQLite isolado).
+  - `php artisan migrate:rollback --step=7` (validado em banco SQLite isolado).
 - Desativar a flag não perde eventos nem duplica envios: mensagens recebidas continuam entrando pelo `InboundMessageService` e sendo enviadas uma única vez pelo `AutoRespondJob`.

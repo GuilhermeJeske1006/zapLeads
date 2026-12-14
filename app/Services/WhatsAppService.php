@@ -8,6 +8,7 @@ use App\Models\Message;
 use App\Models\MessageLog;
 use App\Models\WhatsAppChannel;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
+use App\Services\WhatsApp\WhatsAppCloudProvider;
 use App\Services\WhatsApp\WuzapiException;
 use App\Support\Phone;
 use Closure;
@@ -30,13 +31,13 @@ class WhatsAppService
     public function sendTextMessage(string $phone, string $message, ?int $empresaId = null, ?WhatsAppChannel $channel = null, ?Message $outbound = null): array
     {
         return $this->deliver($phone, $empresaId, $channel, $outbound, 'text', $message,
-            fn (WhatsAppChannel $from, string $to, string $id) => $this->provider()->sendText($from, $to, $message, $id));
+            fn (WhatsAppChannel $from, string $to, string $id) => $this->providerFor($from)->sendText($from, $to, $message, $id));
     }
 
     public function sendImageMessage(string $phone, string $imageUrl, string $caption = '', ?int $empresaId = null, ?WhatsAppChannel $channel = null, ?Message $outbound = null): array
     {
         return $this->deliver($phone, $empresaId, $channel, $outbound, 'image', $caption,
-            fn (WhatsAppChannel $from, string $to, string $id) => $this->provider()->sendMedia($from, $to, 'image', $imageUrl, $caption, $id));
+            fn (WhatsAppChannel $from, string $to, string $id) => $this->providerFor($from)->sendMedia($from, $to, 'image', $imageUrl, $caption, $id));
     }
 
     /**
@@ -53,7 +54,7 @@ class WhatsAppService
         }
 
         try {
-            return $this->provider()->typing($channel, $to, $on);
+            return $this->providerFor($channel)->typing($channel, $to, $on);
         } catch (\Throwable $e) {
             Log::debug('WhatsApp typing indicator failed', ['whatsapp_channel_id' => $channel->id, 'error' => $e->getMessage()]);
 
@@ -211,6 +212,15 @@ class WhatsAppService
     private function provider(): WhatsAppProvider
     {
         return $this->provider ??= app(WhatsAppProvider::class);
+    }
+
+    private function providerFor(WhatsAppChannel $channel): WhatsAppProvider
+    {
+        if ($channel->provider === WhatsAppChannel::PROVIDER_CLOUD) {
+            return app(WhatsAppCloudProvider::class);
+        }
+
+        return $this->provider();
     }
 
     /** Legacy Twilio client, only for template sync until templates go. */

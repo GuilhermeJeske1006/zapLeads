@@ -29,6 +29,11 @@ class WorkflowRun extends Model
         'expires_at' => 'datetime',
     ];
 
+    public function empresa(): BelongsTo
+    {
+        return $this->belongsTo(Empresa::class);
+    }
+
     public function workflow(): BelongsTo
     {
         return $this->belongsTo(Workflow::class);

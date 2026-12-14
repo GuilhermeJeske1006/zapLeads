@@ -42,3 +42,7 @@ Schedule::command('operations:prune')->dailyAt('04:45')->withoutOverlapping();
 // White-label custom domains: checks DNS ownership drift and TLS renewal without takeover risk.
 Schedule::command('domains:refresh')->hourly()->withoutOverlapping()
     ->when(fn () => (bool) config('domains.enabled'));
+
+// Versioned workflows (waiting resume_at) and knowledge document retention policy.
+Schedule::command('workflows:resume-due')->everyMinute()->withoutOverlapping();
+Schedule::command('knowledge:purge-expired')->dailyAt('04:40')->withoutOverlapping();

@@ -15,8 +15,9 @@ use InvalidArgumentException;
 class ManageAgents extends Command
 {
     protected $signature = 'agents:manage
-                            {acao : listar | criar | rascunho | publicar | rollback | ativar | desativar}
+                            {acao : listar | criar | rascunho | publicar | rollback | ativar | desativar | ativar-prospeccao | desativar-prospeccao}
                             {empresa : id da empresa}
+                            {--tipo=atendimento : tipo do agente (atendimento | prospeccao)}
                             {--arquivo= : JSON com a configuração, para o rascunho}
                             {--versao= : versão para o rollback}';
 
@@ -30,7 +31,14 @@ class ManageAgents extends Command
 
             return self::FAILURE;
         }
-        $agent = Agent::where('empresa_id', $empresa->id)->where('tipo', Agent::TIPO_ATENDIMENTO)->oldest('id')->first();
+        $tipo = (string) $this->option('tipo');
+        if (!in_array($tipo, [Agent::TIPO_ATENDIMENTO, Agent::TIPO_PROSPECCAO], true)) {
+            $this->error('--tipo deve ser atendimento ou prospeccao.');
+
+            return self::FAILURE;
+        }
+
+        $agent = Agent::where('empresa_id', $empresa->id)->where('tipo', $tipo)->oldest('id')->first();
 
         try {
             switch ($this->argument('acao')) {
@@ -38,12 +46,17 @@ class ManageAgents extends Command
                     break;
                 case 'criar':
                     if ($agent) {
-                        $this->error("A empresa já tem o agente #{$agent->id}.");
+                        $this->error("A empresa já tem o agente #{$agent->id} ({$tipo}).");
 
                         return self::FAILURE;
                     }
-                    $agent = $agents->createFromLegacy($empresa);
-                    $this->info("Agente #{$agent->id} criado com a versão 1 em rascunho (a partir do bot atual).");
+                    $agent = $tipo === Agent::TIPO_PROSPECCAO
+                        ? $agents->create($empresa, 'Prospecção', [
+                            'objetivo' => 'Conduzir respostas de prospecção respeitando o playbook e agenda da empresa.',
+                            'instrucoes' => trim((string) $empresa->ai_persona) !== '' ? mb_substr(trim((string) $empresa->ai_persona), 0, 4000) : 'Seja consultivo, breve e objetivo.',
+                        ], Agent::TIPO_PROSPECCAO)
+                        : $agents->createFromLegacy($empresa);
+                    $this->info("Agente #{$agent->id} ({$tipo}) criado com a versão 1 em rascunho.");
                     break;
                 case 'rascunho':
                     $file = (string) $this->option('arquivo');
@@ -67,6 +80,12 @@ class ManageAgents extends Command
                     $empresa->update(['agent_engine_ativo' => $this->argument('acao') === 'ativar']);
                     $this->info('Motor de agentes ' . ($empresa->agent_engine_ativo ? 'ligado' : 'desligado') . ' para a empresa.'
                         . (config('agents.engine_enabled') ? '' : ' Atenção: AGENT_ENGINE_ENABLED está desligado; o bot atual continua respondendo.'));
+                    break;
+                case 'ativar-prospeccao':
+                case 'desativar-prospeccao':
+                    $empresa->update(['agent_prospecting_ativo' => $this->argument('acao') === 'ativar-prospeccao']);
+                    $this->info('Adaptador de prospecção ' . ($empresa->agent_prospecting_ativo ? 'ligado' : 'desligado') . ' para a empresa.'
+                        . (config('agents.prospecting_enabled') ? '' : ' Atenção: AGENT_PROSPECTING_ENABLED está desligado; a prospecção legada continua ativa.'));
                     break;
                 default:
                     $this->error('Ação desconhecida.');

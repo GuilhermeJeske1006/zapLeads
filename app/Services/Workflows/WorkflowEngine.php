@@ -10,6 +10,7 @@ use App\Models\WorkflowRun;
 use App\Services\AIService;
 use App\Services\Costs\UsageMeter;
 use App\Services\Operations\KillSwitchService;
+use App\Services\Tenancy\TenantContext;
 use App\Services\Templates\CustomFieldService;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -115,14 +116,18 @@ class WorkflowEngine
     public function resumeDueRuns(?Empresa $empresa = null): int
     {
         $count = 0;
-        WorkflowRun::where('status', WorkflowRun::STATUS_WAITING)
+        WorkflowRun::with('empresa')
+            ->where('status', WorkflowRun::STATUS_WAITING)
             ->whereNotNull('resume_at')
             ->where('resume_at', '<=', now())
             ->when($empresa !== null, fn ($q) => $q->where('empresa_id', $empresa->id))
             ->orderBy('id')
             ->get()
             ->each(function (WorkflowRun $run) use (&$count) {
-                $this->resume($run);
+                if (!$run->empresa) {
+                    return;
+                }
+                app(TenantContext::class)->runAs($run->empresa, fn () => $this->resume($run));
                 $count++;
             });
 

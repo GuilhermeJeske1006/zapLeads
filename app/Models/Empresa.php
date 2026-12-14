@@ -66,6 +66,7 @@ class Empresa extends Model
         'silencio_cutucar_min',
         'silencio_avisar_min',
         'agent_engine_ativo',
+        'agent_prospecting_ativo',
         'brand_id',
         'modulos_habilitados',
     ];
@@ -92,6 +93,7 @@ class Empresa extends Model
         'silencio_cutucar_min' => 'integer',
         'silencio_avisar_min' => 'integer',
         'agent_engine_ativo' => 'boolean',
+        'agent_prospecting_ativo' => 'boolean',
         'modulos_habilitados' => 'array',
     ];
 
@@ -116,6 +118,7 @@ class Empresa extends Model
         'silencio_cutucar_min' => 15,
         'silencio_avisar_min' => 60,
         'agent_engine_ativo' => false,
+        'agent_prospecting_ativo' => false,
     ];
 
     public static array $countryDefaults = [
