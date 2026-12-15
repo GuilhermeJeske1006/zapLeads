@@ -37,6 +37,7 @@ class IncidentService
 
         try {
             $empresa->user->notifyNow((new OperationAlert($incident))->locale($empresa->locale ?: 'pt_BR'));
+            app(OwnerWhatsAppNotifier::class)->notifyIncident($empresa, $incident);
             $incident->update(['last_alerted_at' => now()]);
         } catch (\Throwable $e) {
             Log::error('Operation alert failed', ['incident_id' => $incident->id, 'error_class' => $e::class]);

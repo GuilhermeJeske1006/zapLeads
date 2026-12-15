@@ -4,6 +4,7 @@ namespace App\Services\WhatsApp;
 
 use App\Models\Empresa;
 use App\Models\WhatsAppChannel;
+use App\Services\Autopilot\IncidentService;
 use App\Services\ChannelHealthService;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
 use App\Support\Phone;
@@ -139,6 +140,20 @@ class ChannelLinker
         if ($reason === 'temporary_ban') {
             $this->health->pause($channel, 'temporary_ban');
         }
+
+        $empresa = $channel->empresa;
+        if ($empresa) {
+            $incidents = app(IncidentService::class);
+            if ($status === 'ready') {
+                $incidents->resolve($empresa, "channel:{$channel->id}");
+            } elseif ($status === 'disconnected' && in_array($channel->disconnect_reason, self::NEEDS_RECONNECT, true) && $empresa->piloto_ativo) {
+                $incident = $incidents->open($empresa, "channel:{$channel->id}", [
+                    'channel_id' => $channel->id,
+                    'reason' => $channel->disconnect_reason,
+                ], 'critical');
+                $incidents->alert($empresa, $incident);
+            }
+        }
     }
 
     /** Starts the session again: a lost link gets a new QR code. */
@@ -197,6 +212,16 @@ class ChannelLinker
                 try {
                     $this->refresh($channel);
                     $read++;
+                    if ($channel->ativo
+                        && $channel->last_connected_at !== null
+                        && $channel->status === 'disconnected'
+                        && !in_array($channel->disconnect_reason, self::NEEDS_RECONNECT, true)) {
+                        try {
+                            $this->reconnect($channel);
+                        } catch (WuzapiException $e) {
+                            Log::warning('WuzAPI auto-reconnect failed', ['whatsapp_channel_id' => $channel->id, 'code' => $e->errorCode]);
+                        }
+                    }
                 } catch (WuzapiException $e) {
                     Log::warning('WuzAPI instance not read', ['whatsapp_channel_id' => $channel->id, 'code' => $e->errorCode]);
                 }

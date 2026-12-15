@@ -98,6 +98,10 @@ class AutopilotPanel extends Component
         $this->silencioAvisar = $e->silencio_avisar_min;
         $this->atendimentoDia = (string) $e->piloto_atendimento_dia_usd;
         $this->resumoFrequencia = $e->piloto_resumo_frequencia;
+        $this->retornoBotHoras = (int) $e->piloto_retorno_bot_horas;
+        $this->autoEncerrarReuniaoHoras = (int) $e->reuniao_auto_encerrar_horas;
+        $this->notificarDonoWhatsapp = (bool) $e->notificar_dono_whatsapp;
+        $this->notificarDonoTelefone = (string) ($e->notificar_dono_telefone ?? '');
         $this->agendaAtiva = $e->agenda_ativa;
         $this->agendaDias = array_map('strval', $e->agenda_dias ?? AvailabilityService::DEFAULT_DAYS);
         $this->agendaInicio = $e->agenda_inicio;
@@ -109,11 +113,25 @@ class AutopilotPanel extends Component
 
     public string $atendimentoDia = '1';
     public string $resumoFrequencia = 'daily';
+    public int $retornoBotHoras = 0;
+    public int $autoEncerrarReuniaoHoras = 0;
+    public bool $notificarDonoWhatsapp = false;
+    public string $notificarDonoTelefone = '';
 
     public function ativarOperacao(\App\Services\Autopilot\OperationControl $control): void
     {
         $control->activate($this->empresa);
         $this->empresa->refresh();
+    }
+
+    public function ativarModoAutonomoTotal(\App\Services\Autopilot\OperationControl $control): void
+    {
+        $control->activate($this->empresa, fullAuto: true);
+        $this->empresa->refresh();
+        $this->retornoBotHoras = (int) $this->empresa->piloto_retorno_bot_horas;
+        $this->autoEncerrarReuniaoHoras = (int) $this->empresa->reuniao_auto_encerrar_horas;
+        $this->notificarDonoWhatsapp = (bool) $this->empresa->notificar_dono_whatsapp;
+        $this->dispatch('toast', type: 'success', message: __('operations.full_auto_activated'));
     }
 
     public function pausarOperacao(\App\Services\Autopilot\OperationControl $control): void
@@ -124,8 +142,24 @@ class AutopilotPanel extends Component
 
     public function salvarSupervisao(): void
     {
-        $this->validate(['atendimentoDia' => 'required|numeric|min:0.1|max:100', 'resumoFrequencia' => 'required|in:daily,weekly']);
-        $this->empresa->update(['piloto_atendimento_dia_usd' => $this->atendimentoDia, 'piloto_resumo_frequencia' => $this->resumoFrequencia]);
+        $this->validate([
+            'atendimentoDia' => 'required|numeric|min:0.1|max:100',
+            'resumoFrequencia' => 'required|in:daily,weekly',
+            'retornoBotHoras' => 'required|integer|min:0|max:720',
+            'autoEncerrarReuniaoHoras' => 'required|integer|min:0|max:168',
+            'notificarDonoWhatsapp' => 'boolean',
+            'notificarDonoTelefone' => 'nullable|string|max:32',
+        ]);
+        $telefone = trim($this->notificarDonoTelefone);
+        $this->empresa->update([
+            'piloto_atendimento_dia_usd' => $this->atendimentoDia,
+            'piloto_resumo_frequencia' => $this->resumoFrequencia,
+            'piloto_retorno_bot_horas' => $this->retornoBotHoras,
+            'reuniao_auto_encerrar_horas' => $this->autoEncerrarReuniaoHoras,
+            'notificar_dono_whatsapp' => $this->notificarDonoWhatsapp,
+            'notificar_dono_telefone' => $telefone !== '' ? $telefone : null,
+        ]);
+        $this->dispatch('toast', type: 'success', message: __('messages.saved'));
     }
 
     public function alternarPiloto(AutopilotService $autopilot): void
@@ -163,6 +197,12 @@ class AutopilotPanel extends Component
         if (!$this->empresa->prospeccao_envio_automatico) {
             $this->warnAboutScheduled();
         }
+    }
+
+    /** Only the first message to a contact the lead's team passed on leaves unreviewed. */
+    public function alternarIndicacaoAutomatica(): void
+    {
+        $this->empresa->update(['indicacao_envio_automatico' => !$this->empresa->indicacao_envio_automatico]);
     }
 
     public function alternarBot(): void

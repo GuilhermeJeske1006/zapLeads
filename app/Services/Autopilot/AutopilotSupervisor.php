@@ -8,11 +8,16 @@ use App\Jobs\GenerateOutreachDraftJob;
 use App\Jobs\SendOutreachDraftJob;
 use App\Models\AutomationIncident;
 use App\Models\AutopilotRun;
+use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
+use App\Models\Meeting;
 use App\Models\Message;
 use App\Models\OutreachDraft;
 use App\Models\ProspectingSearch;
+use App\Services\Agenda\MeetingService;
+use App\Services\Prospecting\OutreachException;
+use App\Services\Prospecting\OutreachService;
 use Illuminate\Support\Facades\Cache;
 
 class AutopilotSupervisor
@@ -26,6 +31,9 @@ class AutopilotSupervisor
             if (!$empresa->piloto_ativo || $empresa->operacao_pausada_at) {
                 return;
             }
+
+            $this->autoClosePastMeetings($empresa);
+            $this->returnStaleHumanConversations($empresa);
 
             app(\App\Services\Prospecting\OpportunityFollowUp::class)->reconcile($empresa);
             $overdue = \App\Models\OpportunityTask::where('empresa_id', $empresa->id)->where('status', 'open')->where('due_at', '<', now())->count();
@@ -126,6 +134,108 @@ class AutopilotSupervisor
                 $this->recover($empresa, "scheduled:{$draft->id}", fn () => SendOutreachDraftJob::dispatch($draft->id),
                     fn () => $draft->update(['status' => 'failed', 'erro' => 'send_failed']));
             });
+
+        $this->recoverUnapprovedDrafts($empresa);
+        $this->recoverFailedDrafts($empresa);
+    }
+
+    /**
+     * When auto-send is enabled, a draft that couldn't be approved earlier (e.g. temporary channel
+     * disconnect) is retried automatically once conditions recover.
+     */
+    private function recoverUnapprovedDrafts(Empresa $empresa): void
+    {
+        if (!$empresa->prospeccao_envio_automatico && !$empresa->indicacao_envio_automatico) {
+            return;
+        }
+
+        $cutoff = now()->subMinutes(max(1, (int) config('operations.draft_auto_approve_retry_minutes', 5)));
+        $outreach = app(OutreachService::class);
+
+        $empresa->outreachDrafts()
+            ->where('status', 'draft')
+            ->where('updated_at', '<=', $cutoff)
+            ->when(!$empresa->prospeccao_envio_automatico, fn ($q) => $q->where('indicacao', true))
+            ->each(function (OutreachDraft $draft) use ($outreach) {
+                try {
+                    $outreach->approve($draft);
+                } catch (OutreachException) {
+                    // Still blocked (e.g. channel unlinked/paused); will try again next cycle.
+                }
+            });
+    }
+
+    /**
+     * Automatically retries drafts that failed cleanly (generation error, or a confirmed
+     * non-delivery with no live outbound message) within the bounded recovery limit.
+     */
+    private function recoverFailedDrafts(Empresa $empresa): void
+    {
+        $outreach = app(OutreachService::class);
+
+        $empresa->outreachDrafts()
+            ->where('status', 'failed')
+            ->whereIn('erro', ['generation_failed', 'send_failed'])
+            ->each(function (OutreachDraft $draft) use ($empresa, $outreach) {
+                if ($draft->erro === 'send_failed' && Message::where('outreach_draft_id', $draft->id)
+                    ->whereIn('status', ['sending', 'sent', 'delivered', 'read'])->exists()) {
+                    return;
+                }
+
+                $this->recover($empresa, "draft-failed:{$draft->id}", function () use ($draft, $empresa, $outreach) {
+                    $outreach->retry($draft);
+                    $fresh = $draft->fresh();
+                    if ($fresh && $fresh->status === 'draft'
+                        && ($empresa->prospeccao_envio_automatico || ($fresh->indicacao && $empresa->indicacao_envio_automatico))) {
+                        try {
+                            $outreach->approve($fresh);
+                        } catch (OutreachException) {
+                        }
+                    }
+                }, fn () => null);
+            });
+    }
+
+    /** Hands-free option: closes past scheduled meetings after the configured grace period. */
+    private function autoClosePastMeetings(Empresa $empresa): void
+    {
+        $hours = (int) $empresa->reuniao_auto_encerrar_horas;
+        if ($hours <= 0) {
+            return;
+        }
+
+        $meetings = app(MeetingService::class);
+        $empresa->meetings()
+            ->where('status', Meeting::SCHEDULED)
+            ->where('ends_at', '<=', now()->subHours($hours))
+            ->each(fn (Meeting $meeting) => $meetings->close($meeting, Meeting::DONE));
+    }
+
+    /** Hands-free option: returns idle human/awaiting_human conversations back to the bot. */
+    private function returnStaleHumanConversations(Empresa $empresa): void
+    {
+        $hours = (int) $empresa->piloto_retorno_bot_horas;
+        if ($hours <= 0) {
+            return;
+        }
+
+        $cutoff = now()->subHours($hours);
+        $empresa->conversations()
+            ->whereIn('automation_mode', ['human', 'awaiting_human'])
+            ->where('status', '!=', 'blocked')
+            ->each(function (Conversation $conversation) use ($empresa, $cutoff) {
+                $lastActivity = collect([
+                    $conversation->human_taken_at,
+                    $conversation->human_requested_at,
+                    $conversation->last_message_at,
+                    $conversation->updated_at,
+                ])->filter()->max();
+
+                if ($lastActivity && $lastActivity->lte($cutoff)) {
+                    $conversation->returnToBot();
+                    $this->incidents->resolve($empresa, "human:{$conversation->id}");
+                }
+            });
     }
 
     private function recover(Empresa $empresa, string $key, callable $retry, callable $exhausted): void
@@ -153,6 +263,8 @@ class AutopilotSupervisor
                 'search' => ($s = $empresa->prospectingSearches()->find($id)) === null || $s->status === 'done',
                 'enrichment' => ($l = $empresa->leads()->find($id)) === null || !in_array($l->enrichment_status, ['pending', 'running', 'failed']),
                 'draft', 'scheduled' => ($d = $empresa->outreachDrafts()->find($id)) === null || in_array($d->status, ['sent', 'skipped', 'draft']),
+                'draft-failed' => ($d = $empresa->outreachDrafts()->find($id)) === null || in_array($d->status, ['sent', 'skipped']),
+                'channel' => ($ch = $empresa->whatsappChannels()->find($id)) === null || $ch->status === 'ready',
                 'human' => ($c = $empresa->conversations()->find($id)) === null || $c->automation_mode !== 'awaiting_human',
                 'delivery' => !Message::whereKey($id)->whereHas('conversation', fn ($q) => $q->where('empresa_id', $empresa->id))->where('status', 'sending')->exists(),
                 default => false,

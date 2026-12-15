@@ -11,6 +11,21 @@ namespace App\Support;
 final class VCard
 {
     /**
+     * The card as the chat shows it, "Cartão de contato: Carla Souza — (47) 99691-8841"; null when it
+     * has neither name nor phone.
+     *
+     * @param list<string> $telefones
+     */
+    public static function line(?string $nome, array $telefones, string $region, string $locale): ?string
+    {
+        $phones = implode(', ', array_map(fn (string $raw) => Phone::display($raw, $region) ?? $raw, $telefones));
+
+        return $nome === null && $phones === ''
+            ? null
+            : __('messages.inbound_contact_card', ['contato' => implode(' — ', array_filter([$nome, $phones]))], $locale);
+    }
+
+    /**
      * @return array{nome: ?string, telefones: list<string>} phones as written; "+<waid>" when the
      *         card carries the WhatsApp id, which always has the country code
      */

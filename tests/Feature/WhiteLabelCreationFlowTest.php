@@ -99,8 +99,12 @@ class WhiteLabelCreationFlowTest extends TestCase
         $brand = Brand::create(array_merge($settings, ['slug' => 'cliente', 'nome' => 'Cliente']));
         Livewire::actingAs($admin)->test(DomainsManager::class)
             ->call('editBrand', $brand->id)->set('brandNome', 'Cliente Editado')
+            ->set('brandCorPrimaria', '#dc2626')->set('brandCorFundo', '#fff7ed')->set('brandTema', 'light')
             ->call('createBrand')->assertHasNoErrors();
         $brand->refresh();
         $this->assertSame($settings, $brand->only(array_keys($settings)));
+        $this->assertSame('#dc2626', $brand->cor_primaria);
+        $this->assertSame('#fff7ed', $brand->cor_fundo);
+        $this->assertSame('light', $brand->tema);
     }
 }

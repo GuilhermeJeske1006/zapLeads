@@ -43,10 +43,10 @@ class CnpjMatcherTest extends TestCase
     public function test_by_phone_registered_with_or_without_the_ninth_digit(): void
     {
         // Registered before the ninth digit: 47 9691-8841.
-        $this->receitaEstabelecimento('22333444000181', ['telefone2' => '4796918841'], ['razao_social' => '22.333.444 JULIA BRANDAO']);
-        $this->receitaEstabelecimento('33444555000181', ['telefone1' => '4733551111']);
+        $this->receitaEstabelecimento('22333444000181', ['telefone2' => '4796918841', 'nome_fantasia' => 'JULIA BRANDAO BEAUTY STUDIO'], ['razao_social' => '22.333.444 JULIA BRANDAO']);
+        $this->receitaEstabelecimento('33444555000181', ['telefone1' => '4733551111', 'nome_fantasia' => 'MAISON CABELEIREIROS']);
 
-        $mobile = $this->match(['nome' => 'Júlia Brandão Beauty Studio', 'telefone' => '+55 47 99691-8841']);
+        $mobile = $this->match(['nome' => 'Júlia Brandão Beauty Studio', 'cidade' => 'Brusque', 'telefone' => '+55 47 99691-8841']);
         $landline = $this->match(['nome' => 'Maison Cabeleireiros', 'telefone' => '(47) 3355-1111', 'endereco' => self::BRUSQUE]);
         // The same phone registered in another city under another name: an accountant's, probably.
         $elsewhere = $this->match(['nome' => 'Maison Cabeleireiros', 'telefone' => '(47) 3355-1111', 'endereco' => 'R. XV de Novembro, 10 - Centro, Blumenau - SC, 89010-000, Brasil']);
@@ -56,6 +56,14 @@ class CnpjMatcherTest extends TestCase
         $this->assertNotSame('encontrado', $elsewhere->status);
     }
 
+    public function test_same_city_and_unique_phone_do_not_confirm_an_unrelated_company(): void
+    {
+        $this->receitaEstabelecimento('22333444000181', ['telefone1' => '4733551111'], ['razao_social' => 'CONTABILIDADE EXEMPLO LTDA']);
+        $result = $this->match(['nome' => 'Maison Cabeleireiros', 'telefone' => '(47) 3355-1111', 'endereco' => self::BRUSQUE]);
+        $this->assertNotSame('encontrado', $result->status);
+        $this->assertNull($result->cnpj);
+    }
+
     public function test_a_phone_shared_by_several_companies_needs_the_name(): void
     {
         // A salon's phone used by the professionals renting chairs there (or an accountant's).
@@ -63,7 +71,7 @@ class CnpjMatcherTest extends TestCase
         $this->receitaEstabelecimento('33444555000181', ['telefone1' => '4730441996'], ['razao_social' => '33.444.555 ANA FLAVIA LIMA']);
         $this->receitaEstabelecimento('44555666000181', ['telefone1' => '4730441996'], ['razao_social' => '44.555.666 CARLA SOUZA']);
 
-        $salon = $this->match(['nome' => 'W/A Concept Hair', 'telefone' => '+55 47 3044-1996']);
+        $salon = $this->match(['nome' => 'W/A Concept Hair', 'cidade' => 'Brusque', 'telefone' => '+55 47 3044-1996']);
         $other = $this->match(['nome' => 'Studio Bella', 'telefone' => '+55 47 3044-1996']);
 
         $this->assertSame(['encontrado', '22333444000181'], [$salon->status, $salon->cnpj]);

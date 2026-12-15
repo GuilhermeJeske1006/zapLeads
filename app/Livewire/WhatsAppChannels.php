@@ -6,7 +6,9 @@ use App\Models\Empresa;
 use App\Models\WhatsAppChannel;
 use App\Services\ChannelHealthService;
 use App\Services\WhatsApp\ChannelLinker;
+use App\Services\WhatsApp\WhatsAppCloudProvider;
 use App\Services\WhatsApp\WuzapiException;
+use App\Support\Phone;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
@@ -74,38 +76,63 @@ class WhatsAppChannels extends Component
         $this->showCloudForm = true;
     }
 
-    public function conectarCloud(): void
+    /** The number is only saved once Meta accepts the token for it. */
+    public function conectarCloud(WhatsAppCloudProvider $cloud): void
     {
+        $this->cloudPhoneNumberId = trim($this->cloudPhoneNumberId);
         $this->validate([
             'nome'               => 'required|string|max:100',
-            'cloudPhoneNumberId' => 'required|string|max:80',
+            'cloudPhoneNumberId' => ['required', 'string', 'max:80', 'regex:/^\d+$/'],
             'cloudAccessToken'   => 'required|string|max:500',
             'cloudNumero'        => 'required|string|max:32',
             'limiteDiario'       => 'required|integer|min:1|max:1000',
             'isDefault'          => 'boolean',
         ]);
 
-        DB::transaction(function () {
-            if ($this->isDefault) {
-                WhatsAppChannel::where('empresa_id', $this->empresaId)->update(['is_default' => false]);
-            }
+        // Inbound messages are routed by this id alone: it can't belong to two channels.
+        if (WhatsAppChannel::where('provider', WhatsAppChannel::PROVIDER_CLOUD)->where('provider_account_id', $this->cloudPhoneNumberId)->exists()) {
+            $this->addError('cloudPhoneNumberId', __('messages.whatsapp_cloud_duplicate'));
+            return;
+        }
 
-            WhatsAppChannel::create([
-                'empresa_id'               => $this->empresaId,
-                'provider'                 => WhatsAppChannel::PROVIDER_CLOUD,
-                'provider_account_id'      => trim($this->cloudPhoneNumberId),
-                'provider_token'           => trim($this->cloudAccessToken),
-                'nome'                     => trim($this->nome),
-                'numero'                   => trim($this->cloudNumero),
-                'status'                   => 'ready',
-                'ativo'                    => true,
-                'is_default'               => $this->isDefault,
-                'limite_diario_prospeccao' => $this->limiteDiario,
-            ]);
+        $empresa = Empresa::findOrFail($this->empresaId);
+        $channel = new WhatsAppChannel([
+            'empresa_id'               => $this->empresaId,
+            'provider'                 => WhatsAppChannel::PROVIDER_CLOUD,
+            'provider_account_id'      => $this->cloudPhoneNumberId,
+            'provider_token'           => trim($this->cloudAccessToken),
+            'nome'                     => trim($this->nome),
+            'status'                   => 'ready',
+            'ativo'                    => true,
+            'last_connected_at'        => now(),
+            'limite_diario_prospeccao' => $this->limiteDiario,
+        ]);
+
+        try {
+            $account = $cloud->getAccount($channel);
+        } catch (WuzapiException $e) {
+            Log::warning('WhatsApp Cloud credentials refused', ['empresa_id' => $this->empresaId, 'code' => $e->errorCode, 'status' => $e->status]);
+            $this->addError('cloudAccessToken', __('messages.whatsapp_cloud_invalid', ['code' => $e->errorCode]));
+            return;
+        }
+
+        $channel->numero = Phone::canonical($account['phone'] ?? null, $empresa->country ?: 'BR')
+            ?? Phone::canonical($this->cloudNumero, $empresa->country ?: 'BR');
+        if ($channel->numero === null) {
+            $this->addError('cloudNumero', __('messages.whatsapp_cloud_number_invalid'));
+            return;
+        }
+
+        DB::transaction(function () use ($empresa, $channel) {
+            $channel->is_default = $this->isDefault || !$empresa->whatsappChannels()->sendable()->exists();
+            if ($channel->is_default) {
+                $empresa->whatsappChannels()->update(['is_default' => false]);
+            }
+            $channel->save();
         });
 
         $this->resetForm();
-        session()->flash('success', 'Canal oficial WhatsApp Cloud API cadastrado com sucesso.');
+        session()->flash('success', __('messages.whatsapp_cloud_connected'));
     }
 
     public function cancelar(): void

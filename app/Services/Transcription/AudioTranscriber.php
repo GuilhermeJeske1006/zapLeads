@@ -22,6 +22,20 @@ class AudioTranscriber
         private readonly UsageMeter $meter,
     ) {}
 
+    /**
+     * The length of an Ogg/Opus file (WhatsApp's voice notes), from the position of its last page,
+     * counted at 48 kHz; 0 when it is something else.
+     */
+    public static function oggSeconds(string $audio): int
+    {
+        $page = strrpos($audio, 'OggS');
+        if (!str_starts_with($audio, 'OggS') || !str_contains($audio, 'OpusHead') || strlen($audio) < $page + 14) {
+            return 0;
+        }
+
+        return (int) ceil(max(0, unpack('P', substr($audio, $page + 6, 8))[1]) / 48000);
+    }
+
     public function isConfigured(?string $provider = null): bool
     {
         return (string) ($this->settings($provider)['key'] ?? '') !== '';

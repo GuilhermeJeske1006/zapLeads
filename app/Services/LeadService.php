@@ -8,6 +8,7 @@ use App\Models\Lead;
 use App\Models\Empresa;
 use App\Models\Sequence;
 use App\Models\SequenceEnrollment;
+use App\Services\Workflows\WorkflowEngine;
 use App\Support\Phone;
 
 class LeadService
@@ -82,6 +83,10 @@ class LeadService
         FollowUpWhatsAppJob::dispatch($lead)->delay(now()->addHours(24));
 
         $this->enrollInSequences($empresa, $lead);
+
+        if ($lead->wasRecentlyCreated) {
+            app(WorkflowEngine::class)->dispatchForLeadCreated($empresa, $lead);
+        }
 
         return $lead;
     }

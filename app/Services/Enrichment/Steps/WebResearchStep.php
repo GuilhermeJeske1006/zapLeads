@@ -16,22 +16,25 @@ use App\Services\Enrichment\WebsiteContactExtractor;
  */
 class WebResearchStep implements EnrichmentStep
 {
-
     public function __construct(
         private readonly AIService $ai,
     ) {}
 
     public function run(Lead $lead, EnrichmentContext $ctx): void
     {
-        if (!config('services.enrichment.web_research')
+        if (! config('services.enrichment.web_research')
             || $lead->fitScore() < (int) config('services.enrichment.paid_min_score', 70)
             // A number already good enough to write to the owner needs no research.
             || ContactScorer::best($ctx, $lead->porte) >= (int) config('enrichment.direto', 70)) {
+            $ctx->recordStep('skipped', 'research_not_required');
+
             return;
         }
 
         $research = $this->ai->pesquisarContatosNaWeb($lead->nome, $lead->municipio(), $lead->website);
         if ($research === null) {
+            $ctx->recordStep('unavailable', 'research_unavailable', 'web_research');
+
             return;
         }
 
@@ -39,18 +42,18 @@ class WebResearchStep implements EnrichmentStep
 
         foreach ($this->ai->extrairContatosDaPesquisa($research['texto'], $research['urls']) as $item) {
             $url = rtrim(trim($item['evidencia_url']), '/');
-            if (!in_array($url, $sources, true)) {
+            if (! in_array($url, $sources, true)) {
                 continue; // a source the search never returned
             }
 
             $valor = trim($item['valor']);
             match ($item['tipo']) {
-                'whatsapp'     => $ctx->addPhone($valor, 'web_research', whatsapp: true, evidencia: mb_substr($url, 0, 255)),
-                'telefone'     => $ctx->addPhone($valor, 'web_research', evidencia: mb_substr($url, 0, 255)),
-                'email'        => filter_var($valor, FILTER_VALIDATE_EMAIL) ? $ctx->add('email', strtolower($valor), 'web_research', $url) : null,
-                'instagram'    => ($handle = WebsiteContactExtractor::instagramHandle($valor)) ? $ctx->add('instagram', $handle, 'web_research', $url) : null,
+                'whatsapp' => $ctx->addPhone($valor, 'web_research', whatsapp: true, evidencia: mb_substr($url, 0, 255)),
+                'telefone' => $ctx->addPhone($valor, 'web_research', evidencia: mb_substr($url, 0, 255)),
+                'email' => filter_var($valor, FILTER_VALIDATE_EMAIL) ? $ctx->add('email', strtolower($valor), 'web_research', $url) : null,
+                'instagram' => ($handle = WebsiteContactExtractor::instagramHandle($valor)) ? $ctx->add('instagram', $handle, 'web_research', $url) : null,
                 'proprietario' => $this->owner($lead, $valor, $url),
-                default        => null,
+                default => null,
             };
         }
 
@@ -62,7 +65,7 @@ class WebResearchStep implements EnrichmentStep
     /** The registry (CnpjStep) is a better source; the web only fills the gap. */
     private function owner(Lead $lead, string $nome, string $url): void
     {
-        if (!$lead->decisor_nome) {
+        if (! $lead->decisor_nome) {
             $lead->decisor_nome = mb_substr($nome, 0, 120);
             $lead->decisor_cargo = 'Proprietário (fonte: web)';
             $lead->dossie = array_merge($lead->dossie ?? [], ['decisor_fonte' => $url]);

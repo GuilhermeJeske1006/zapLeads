@@ -6,6 +6,7 @@
     $ghost = 'ui-btn ui-btn-sm ui-btn-secondary';
     $toggles = [
         ['action' => 'alternarEnvioAutomatico', 'on' => $empresa->prospeccao_envio_automatico, 'title' => 'autopilot_auto_send', 'hint' => 'autopilot_auto_send_hint', 'confirm' => 'autopilot_auto_send_confirm'],
+        ['action' => 'alternarIndicacaoAutomatica', 'on' => (bool) $empresa->indicacao_envio_automatico, 'title' => 'autopilot_referral_auto', 'hint' => 'autopilot_referral_auto_hint', 'confirm' => 'autopilot_referral_auto_confirm'],
         ['action' => 'alternarBot', 'on' => (bool) $empresa->bot_ativo, 'title' => 'autopilot_bot', 'hint' => 'autopilot_bot_hint', 'confirm' => null],
     ];
 @endphp
@@ -131,19 +132,50 @@
         <h2 class="text-base font-semibold text-white">{{ __('operations.title') }}</h2>
         <p class="text-sm text-gray-400">{{ $empresa->operacao_pausada_at ? __('operations.paused') : __('operations.policy') }}</p>
         <div class="flex flex-wrap gap-3">
-            <button type="button" wire:click="ativarOperacao" wire:confirm="{{ __($empresa->prospeccao_envio_automatico ? 'operations.activate_confirm_auto' : 'operations.activate_confirm') }}" class="{{ $primary }}">{{ __('operations.activate') }}</button>
+            <button type="button" wire:click="ativarModoAutonomoTotal" wire:confirm="{{ __('operations.activate_full_auto_confirm') }}" class="{{ $primary }}">{{ __('operations.activate_full_auto') }}</button>
+            <button type="button" wire:click="ativarOperacao" wire:confirm="{{ __($empresa->prospeccao_envio_automatico ? 'operations.activate_confirm_auto' : 'operations.activate_confirm') }}" class="{{ $ghost }}">{{ __('operations.activate') }}</button>
             <button type="button" wire:click="pausarOperacao" class="{{ $ghost }}">{{ __('operations.pause') }}</button>
         </div>
         @error('operation') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
         <form wire:submit="salvarSupervisao" class="space-y-3">
-            <label class="{{ $label }}" for="service-budget">{{ __('operations.service_budget') }}</label>
-            <input id="service-budget" type="number" step="0.1" min="0.1" max="100" wire:model="atendimentoDia" class="{{ $input }}" @error('atendimentoDia') aria-invalid="true" aria-describedby="service-budget-error" @enderror>
-            @error('atendimentoDia') <p id="service-budget-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
-            <label class="{{ $label }}" for="digest-frequency">{{ __('operations.digest_frequency') }}</label>
-            <select id="digest-frequency" wire:model="resumoFrequencia" class="{{ $input }}">
-                <option value="daily">{{ __('operations.daily') }}</option>
-                <option value="weekly">{{ __('operations.weekly') }}</option>
-            </select>
+            <div class="grid sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="{{ $label }}" for="service-budget">{{ __('operations.service_budget') }}</label>
+                    <input id="service-budget" type="number" step="0.1" min="0.1" max="100" wire:model="atendimentoDia" class="{{ $input }}" @error('atendimentoDia') aria-invalid="true" aria-describedby="service-budget-error" @enderror>
+                    @error('atendimentoDia') <p id="service-budget-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label class="{{ $label }}" for="digest-frequency">{{ __('operations.digest_frequency') }}</label>
+                    <select id="digest-frequency" wire:model="resumoFrequencia" class="{{ $input }}">
+                        <option value="daily">{{ __('operations.daily') }}</option>
+                        <option value="weekly">{{ __('operations.weekly') }}</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="{{ $label }}" for="bot-return-hours">{{ __('operations.bot_return_hours') }}</label>
+                    <input id="bot-return-hours" type="number" min="0" max="720" wire:model="retornoBotHoras" class="{{ $input }}" @error('retornoBotHoras') aria-invalid="true" aria-describedby="bot-return-hours-error" @enderror>
+                    <p class="text-xs text-gray-500 mt-1">{{ __('operations.bot_return_hours_hint') }}</p>
+                    @error('retornoBotHoras') <p id="bot-return-hours-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label class="{{ $label }}" for="meeting-auto-close-hours">{{ __('operations.meeting_auto_close_hours') }}</label>
+                    <input id="meeting-auto-close-hours" type="number" min="0" max="168" wire:model="autoEncerrarReuniaoHoras" class="{{ $input }}" @error('autoEncerrarReuniaoHoras') aria-invalid="true" aria-describedby="meeting-auto-close-hours-error" @enderror>
+                    <p class="text-xs text-gray-500 mt-1">{{ __('operations.meeting_auto_close_hours_hint') }}</p>
+                    @error('autoEncerrarReuniaoHoras') <p id="meeting-auto-close-hours-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                </div>
+            </div>
+            <label class="flex items-start gap-3 cursor-pointer" for="notify-owner-whatsapp">
+                <input id="notify-owner-whatsapp" type="checkbox" wire:model="notificarDonoWhatsapp" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-green-600">
+                <span>
+                    <span class="block text-sm text-gray-200">{{ __('operations.notify_owner_whatsapp') }}</span>
+                    <span class="block text-xs text-gray-500">{{ __('operations.notify_owner_whatsapp_hint') }}</span>
+                </span>
+            </label>
+            <div>
+                <label class="{{ $label }}" for="notify-owner-phone">{{ __('operations.notify_owner_phone') }}</label>
+                <input id="notify-owner-phone" type="text" maxlength="32" wire:model="notificarDonoTelefone" placeholder="{{ __('operations.notify_owner_phone_placeholder') }}" class="{{ $input }}" @error('notificarDonoTelefone') aria-invalid="true" aria-describedby="notify-owner-phone-error" @enderror>
+                @error('notificarDonoTelefone') <p id="notify-owner-phone-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+            </div>
             <button class="{{ $ghost }}">{{ __('messages.save') }}</button>
         </form>
         @foreach ($incidents as $incident)
@@ -233,8 +265,8 @@
                 <legend class="{{ $label }}">{{ __('messages.agenda_days') }}</legend>
                 <div class="flex flex-wrap gap-x-4 gap-y-2">
                     @foreach (range(1, 7) as $day)
-                        <label class="flex items-center gap-1.5 text-sm text-gray-300" for="f-autopilot-panel-agendaDias">
-                            <input type="checkbox" value="{{ $day }}" wire:model="agendaDias" class="rounded bg-gray-800 border-gray-600 text-green-600">
+                        <label class="flex items-center gap-1.5 text-sm text-gray-300" for="piloto-agenda-dia-{{ $day }}">
+                            <input id="piloto-agenda-dia-{{ $day }}" type="checkbox" value="{{ $day }}" wire:model="agendaDias" class="rounded bg-gray-800 border-gray-600 text-green-600">
                             {{ __("messages.weekday_{$day}") }}
                         </label>
                     @endforeach

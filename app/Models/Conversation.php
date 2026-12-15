@@ -14,9 +14,9 @@ class Conversation extends Model
     use HasFactory;
 
     protected $fillable = [
-        'empresa_id', 'whatsapp_channel_id', 'lead_id', 'telefone', 'telefone_e164', 'nome_contato',
+        'empresa_id', 'whatsapp_channel_id', 'agent_id', 'lead_id', 'telefone', 'telefone_e164', 'provider_user_id', 'nome_contato',
         'last_message', 'last_message_at', 'last_inbound_at', 'unread_count', 'status', 'perfil_nome',
-        'automation_mode', 'human_requested_at',
+        'papel_contato', 'papel_declarado', 'automation_mode', 'human_requested_at', 'human_taken_at',
         'silencio_message_id', 'silencio_desde', 'silencio_cutucado_em', 'silencio_avisado_em',
     ];
 
@@ -24,6 +24,7 @@ class Conversation extends Model
         'last_message_at' => 'datetime',
         'last_inbound_at' => 'datetime',
         'human_requested_at' => 'datetime',
+        'human_taken_at' => 'datetime',
         'silencio_desde' => 'datetime',
         'silencio_cutucado_em' => 'datetime',
         'silencio_avisado_em' => 'datetime',
@@ -50,13 +51,13 @@ class Conversation extends Model
 
     public function takeOver(): void
     {
-        $this->update(['automation_mode' => 'human']);
+        $this->update(['automation_mode' => 'human', 'human_taken_at' => now()]);
     }
 
     public function returnToBot(): void
     {
         if ($this->status !== 'blocked') {
-            $this->update(['automation_mode' => 'bot', 'human_requested_at' => null]);
+            $this->update(['automation_mode' => 'bot', 'human_requested_at' => null, 'human_taken_at' => null]);
         }
     }
 

@@ -29,6 +29,7 @@ class CnpjMatcher
 {
     /** Name candidates kept per lead, out of a short list ranked by the cheap similarity. */
     private const CANDIDATES = 5;
+
     private const SHORT_LIST = 15;
 
     /**
@@ -36,9 +37,13 @@ class CnpjMatcher
      * address evidence (the same door); a CEP often covers a whole street, or a small town.
      */
     private const PESO_NOME = 60;
+
     private const PESO_CEP = 10;
+
     private const PESO_RUA = 10;
+
     private const PESO_NUMERO = 15;
+
     private const PESO_TELEFONE = 20;
 
     /**
@@ -47,6 +52,7 @@ class CnpjMatcher
      * companies to 40-50.
      */
     private const MIN_CANDIDATO = 55;
+
     private const MIN_CANDIDATO_COM_ENDERECO = 45;
 
     /**
@@ -56,10 +62,12 @@ class CnpjMatcher
      * estabelecimentos.
      */
     private const COLUMNS = 'e.cnpj, e.cnpj_basico, e.nome_fantasia, em.razao_social, e.logradouro, e.numero, e.bairro, e.cep, e.municipio, e.uf, '
-        . 'greatest(similarity(e.nome_busca, :nome1), similarity(coalesce(em.razao_busca, \'\'), :nome2)) as sim_nome';
+        .'greatest(similarity(e.nome_busca, :nome1), similarity(coalesce(em.razao_busca, \'\'), :nome2)) as sim_nome';
 
     /** @var list<string>|null */
     private ?array $covered = null;
+
+    public bool $unavailable = false;
 
     public function __construct(
         private readonly CnpjLookup $lookup,
@@ -80,7 +88,7 @@ class CnpjMatcher
         // 1. Phone
         if ($inCopy) {
             $hits = $this->local(fn () => $this->byPhone(array_filter([$lead->telefone_e164, ...$phones]), $endereco->uf, $nome), collect());
-            if ($found = self::phoneWinner($hits, $municipio)) {
+            if ($found = self::phoneWinner($hits, $municipio, $endereco)) {
                 return CnpjMatchResult::found($found->cnpj, 'telefone', 100);
             }
             foreach ($hits as $hit) {
@@ -99,6 +107,7 @@ class CnpjMatcher
         if ($this->covers($endereco->uf) && $municipio !== null && $endereco->uf !== null && $nome !== '') {
             $rows = $this->local(function () use ($endereco, $municipio, $nome) {
                 $city = $this->resolveCity($endereco->uf, $municipio);
+
                 return $city !== null ? $this->byName($nome, $endereco->uf, $city) : [];
             }, []);
             foreach ($rows as $row) {
@@ -111,7 +120,7 @@ class CnpjMatcher
             ->sortByDesc('pontos')
             ->values();
 
-        return $this->decide($candidatos);
+        return $this->decide($candidatos, $municipio);
     }
 
     /**
@@ -119,7 +128,7 @@ class CnpjMatcher
      * company don't make it unclear (same partners and size): it is measured against the best
      * candidate of another company.
      */
-    private function decide(Collection $candidatos): CnpjMatchResult
+    private function decide(Collection $candidatos, ?string $municipio): CnpjMatchResult
     {
         $best = $candidatos->first();
         if ($best === null) {
@@ -130,7 +139,7 @@ class CnpjMatcher
         $min = (int) config('services.receita.match_min', 70);
         $gap = (int) config('services.receita.match_gap', 15);
 
-        if ($best['score'] >= $min && ($rival === null || $best['pontos'] - $rival['pontos'] >= $gap)) {
+        if (($municipio === null || $best['municipio'] === $municipio) && $best['score'] >= $min && ($rival === null || $gap <= $best['pontos'] - $rival['pontos'])) {
             return CnpjMatchResult::found($best['cnpj'], $best['telefone'] ? 'telefone' : 'nome', $best['score']);
         }
 
@@ -158,10 +167,10 @@ class CnpjMatcher
         foreach (array_values($forms) as $i => $form) {
             $named["tel{$i}"] = $form;
         }
-        $in = ':' . implode(', :', array_keys($named));
+        $in = ':'.implode(', :', array_keys($named));
 
-        $sql = 'select ' . self::COLUMNS . ' from atual.estabelecimentos e left join atual.empresas em on em.cnpj_basico = e.cnpj_basico'
-            . " where (e.telefone1 in ({$in}) or e.telefone2 in ({$in}))" . ($uf !== null ? ' and e.uf = :uf' : '') . ' limit 20';
+        $sql = 'select '.self::COLUMNS.' from atual.estabelecimentos e left join atual.empresas em on em.cnpj_basico = e.cnpj_basico'
+            ." where (e.telefone1 in ({$in}) or e.telefone2 in ({$in}))".($uf !== null ? ' and e.uf = :uf' : '').' limit 20';
 
         return collect($this->select($sql, ['nome1' => $nome, 'nome2' => $nome, 'uf' => $uf, ...$named]))->unique('cnpj')->values();
     }
@@ -171,15 +180,20 @@ class CnpjMatcher
      * (an accountant's phone). Several (an accountant, or professionals renting chairs at a salon
      * under the salon's phone): only the one whose name clearly matches.
      */
-    private static function phoneWinner(Collection $hits, ?string $municipio): ?object
+    private static function phoneWinner(Collection $hits, ?string $municipio, Endereco $endereco): ?object
     {
         if ($hits->count() === 1) {
             $hit = $hits->first();
 
-            return $municipio === null || $hit->municipio === $municipio || $hit->sim_nome >= 0.3 ? $hit : null;
+            // A unique registry phone can still be an accountant's. City alone is not identity evidence.
+            $evidence = self::candidate($hit, $endereco, true)['evidencias'];
+            $sameDoor = count(array_intersect($evidence, ['rua', 'numero'])) === 2;
+            $compatibleCity = $municipio === null || $hit->municipio === $municipio;
+
+            return $compatibleCity && ($hit->sim_nome >= 0.5 || $sameDoor) ? $hit : null;
         }
 
-        $ranked = $hits->sortByDesc('sim_nome')->values();
+        $ranked = $hits->filter(fn ($hit) => $municipio === null || $hit->municipio === $municipio)->sortByDesc('sim_nome')->values();
         if ($ranked->isNotEmpty() && $ranked[0]->sim_nome >= 0.5 && $ranked[0]->sim_nome - ($ranked[1]->sim_nome ?? 0) >= 0.2) {
             return $ranked[0];
         }
@@ -229,16 +243,16 @@ class CnpjMatcher
     private function byName(string $nome, string $uf, string $municipio): array
     {
         $sql = 'select c.*, greatest(c.sim, word_similarity(:n4, c.nome_busca), word_similarity(:n5, c.razao_busca),'
-            . ' case when c.nome_busca like \'% %\' and length(c.nome_busca) >= 8 then word_similarity(c.nome_busca, :n6) else 0 end,'
-            . ' case when c.razao_busca like \'% %\' and length(c.razao_busca) >= 8 then word_similarity(c.razao_busca, :n7) else 0 end) as sim_nome'
-            . ' from (select e.cnpj, e.cnpj_basico, e.nome_fantasia, e.nome_busca, em.razao_social, em.razao_busca,'
-            . ' e.logradouro, e.numero, e.bairro, e.cep, e.municipio, e.uf,'
-            . ' greatest(similarity(e.nome_busca, :n1), similarity(em.razao_busca, :n2)) as sim'
-            . ' from atual.estabelecimentos e'
-            . ' join lateral (select x.razao_social, coalesce(x.razao_busca, \'\') as razao_busca from atual.empresas x where x.cnpj_basico = e.cnpj_basico) em on true'
-            . ' where e.uf = :uf and e.municipio = :municipio and greatest(similarity(e.nome_busca, :n3), similarity(em.razao_busca, :n8)) > 0.2'
-            . ' order by sim desc limit ' . self::SHORT_LIST . ') c'
-            . ' order by sim_nome desc limit ' . self::CANDIDATES;
+            .' case when c.nome_busca like \'% %\' and length(c.nome_busca) >= 8 then word_similarity(c.nome_busca, :n6) else 0 end,'
+            .' case when c.razao_busca like \'% %\' and length(c.razao_busca) >= 8 then word_similarity(c.razao_busca, :n7) else 0 end) as sim_nome'
+            .' from (select e.cnpj, e.cnpj_basico, e.nome_fantasia, e.nome_busca, em.razao_social, em.razao_busca,'
+            .' e.logradouro, e.numero, e.bairro, e.cep, e.municipio, e.uf,'
+            .' greatest(similarity(e.nome_busca, :n1), similarity(em.razao_busca, :n2)) as sim'
+            .' from atual.estabelecimentos e'
+            .' join lateral (select x.razao_social, coalesce(x.razao_busca, \'\') as razao_busca from atual.empresas x where x.cnpj_basico = e.cnpj_basico) em on true'
+            .' where e.uf = :uf and e.municipio = :municipio and greatest(similarity(e.nome_busca, :n3), similarity(em.razao_busca, :n8)) > 0.2'
+            .' order by sim desc limit '.self::SHORT_LIST.') c'
+            .' order by sim_nome desc limit '.self::CANDIDATES;
 
         $names = array_fill_keys(['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8'], $nome);
 
@@ -247,7 +261,7 @@ class CnpjMatcher
 
     private function rowsWhere(string $where, array $bindings, string $nome): Collection
     {
-        $sql = 'select ' . self::COLUMNS . ' from atual.estabelecimentos e left join atual.empresas em on em.cnpj_basico = e.cnpj_basico where ' . $where . ' limit 1';
+        $sql = 'select '.self::COLUMNS.' from atual.estabelecimentos e left join atual.empresas em on em.cnpj_basico = e.cnpj_basico where '.$where.' limit 1';
 
         return collect($this->select($sql, ['nome1' => $nome, 'nome2' => $nome, ...$bindings]));
     }
@@ -281,6 +295,7 @@ class CnpjMatcher
             try {
                 $this->covered = explode(',', (string) $this->importer->current()?->ufs);
             } catch (\Throwable $e) {
+                $this->unavailable = true;
                 Log::warning('Receita copy unavailable for CNPJ matching', ['error' => $e->getMessage()]);
                 $this->covered = [];
             }
@@ -299,6 +314,7 @@ class CnpjMatcher
         try {
             return $query();
         } catch (QueryException $e) {
+            $this->unavailable = true;
             Log::warning('Receita copy query failed during CNPJ matching', ['error' => $e->getMessage()]);
             $this->covered = [];
 
@@ -338,16 +354,16 @@ class CnpjMatcher
         }
 
         return [
-            'pontos'        => $score,   // uncapped, to rank
-            'telefone'      => $telefone,
-            'cnpj'          => $row->cnpj,
+            'pontos' => $score,   // uncapped, to rank
+            'telefone' => $telefone,
+            'cnpj' => $row->cnpj,
             'nome_fantasia' => $row->nome_fantasia,
-            'razao_social'  => $row->razao_social,
-            'endereco'      => trim(implode(', ', array_filter([$row->logradouro, $row->numero])) . ($row->bairro ? " - {$row->bairro}" : '')) ?: null,
-            'municipio'     => $row->municipio,
-            'uf'            => $row->uf,
-            'score'         => (int) min(100, round($score)),
-            'evidencias'    => $evidencias,
+            'razao_social' => $row->razao_social,
+            'endereco' => trim(implode(', ', array_filter([$row->logradouro, $row->numero])).($row->bairro ? " - {$row->bairro}" : '')) ?: null,
+            'municipio' => $row->municipio,
+            'uf' => $row->uf,
+            'score' => (int) min(100, round($score)),
+            'evidencias' => $evidencias,
         ];
     }
 
@@ -359,8 +375,8 @@ class CnpjMatcher
     {
         $nome = NomeNormalizer::nome($name);
         $without = trim(preg_replace('/\s+/', ' ', preg_replace(array_filter([
-            $municipio !== null ? '/\b' . preg_quote($municipio, '/') . '\b/' : null,
-            $uf !== null ? '/\b' . strtolower($uf) . '\b/' : null,
+            $municipio !== null ? '/\b'.preg_quote($municipio, '/').'\b/' : null,
+            $uf !== null ? '/\b'.strtolower($uf).'\b/' : null,
         ]), ' ', $nome)));
 
         return $without !== '' ? $without : $nome;
@@ -376,16 +392,16 @@ class CnpjMatcher
     {
         $forms = [];
         foreach ($phones as $phone) {
-            if (!is_string($phone) || !preg_match('/^\+55(\d{10,11})$/', $phone, $m)) {
+            if (! is_string($phone) || ! preg_match('/^\+55(\d{10,11})$/', $phone, $m)) {
                 continue;
             }
             $national = $m[1];
             $forms[] = $national;
 
             if (strlen($national) === 11 && $national[2] === '9') {
-                $forms[] = substr($national, 0, 2) . substr($national, 3);
+                $forms[] = substr($national, 0, 2).substr($national, 3);
             } elseif (strlen($national) === 10 && in_array($national[2], ['6', '7', '8', '9'], true)) {
-                $forms[] = substr($national, 0, 2) . '9' . substr($national, 2);
+                $forms[] = substr($national, 0, 2).'9'.substr($national, 2);
             }
         }
 
@@ -411,6 +427,7 @@ class CnpjMatcher
         $values = [];
         $sql = preg_replace_callback('/:(\w+)/', function (array $m) use ($named, &$values) {
             $values[] = $named[$m[1]];
+
             return '?';
         }, $sql);
 

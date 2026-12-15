@@ -63,10 +63,43 @@
         @endif
     </section>
 
+    <section class="ui-card space-y-3" aria-labelledby="segments-title">
+        <h3 id="segments-title" class="text-sm font-semibold text-white">{{ __('prospecting.segments_title') }}</h3>
+        <label for="metric-segment" class="sr-only">{{ __('prospecting.segments_title') }}</label>
+        <select id="metric-segment" wire:model.live="segmento" class="ui-control">
+            @foreach (['source', 'city', 'cnae', 'size'] as $dimension)
+                <option value="{{ $dimension }}">{{ __('prospecting.segment_' . $dimension) }}</option>
+            @endforeach
+        </select>
+        <p class="text-xs text-gray-400">{{ __('prospecting.segment_cost_hint') }}</p>
+        <div class="overflow-x-auto">
+            <table class="ui-table">
+                <thead><tr>
+                    @foreach (['segment', 'leads', 'attended', 'won', 'cost_per_attended', 'cost_per_won'] as $column)
+                        <th scope="col">{{ __('prospecting.metric_' . $column) }}</th>
+                    @endforeach
+                </tr></thead>
+                <tbody>
+                    @forelse ($segments as $row)
+                        <tr>
+                            <th scope="row">{{ $row['segment'] }}</th>
+                            <td>{{ $row['leads'] }}</td><td>{{ $row['attended'] }}</td><td>{{ $row['won'] }}</td>
+                            @foreach (['cost_per_attended', 'cost_per_won'] as $cost)
+                                <td>{{ $row[$cost] === null ? '—' : 'US$ ' . number_format($row[$cost], 4) }}</td>
+                            @endforeach
+                        </tr>
+                    @empty
+                        <tr><td colspan="6">{{ __('messages.ab_no_sends') }}</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </section>
+
     {{-- A/B --}}
     <section aria-labelledby="ab-title" class="ui-card">
         <h3 id="ab-title" class="text-sm font-semibold text-white">{{ __('messages.ab_title') }}</h3>
-        <p class="text-xs text-gray-400 mt-0.5 mb-4">{{ __('messages.ab_subtitle', ['min' => \App\Services\Prospecting\AngleExperiment::MIN_SENDS, 'explore' => \App\Services\Prospecting\AngleExperiment::EXPLORATION]) }}</p>
+        <p class="text-xs text-gray-400 mt-0.5 mb-4">{{ __('prospecting.commercial_ab_hint') }}</p>
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div class="lg:col-span-2 overflow-x-auto">
@@ -76,7 +109,7 @@
                         <tr>
                             <th scope="col">{{ __('messages.outreach_angles') }}</th>
                             <th scope="col" class="text-right">{{ __('messages.ab_sent') }}</th>
-                            <th scope="col" class="text-right">{{ __('messages.ab_replies') }}</th>
+                            <th scope="col" class="text-right">{{ __('prospecting.commercial_positive') }}</th>
                             <th scope="col" class="text-right">{{ __('messages.ab_rate') }}</th>
                         </tr>
                     </thead>

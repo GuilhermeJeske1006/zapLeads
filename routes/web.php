@@ -172,6 +172,7 @@ Route::middleware(['auth', 'set.locale', 'master.admin', 'domain.access'])->pref
     Route::get('/', fn () => redirect()->route('admin.operations.index'))->name('index');
     Route::get('/assinaturas', [AdminSubscriptionsController::class, 'index'])->name('subscriptions.index');
     Route::get('/custos', [AdminCostsController::class, 'index'])->name('costs.index');
+    Route::get('/custos/exportar', [AdminCostsController::class, 'exportCsv'])->name('costs.export');
     Route::get('/operacoes', [AdminOperationsController::class, 'index'])->name('operations.index');
     Route::get('/agentes', [AdminOperationsController::class, 'agentsHub'])->name('agents.index');
     Route::post('/operacoes/kill-switch', [AdminOperationsController::class, 'toggleKillSwitch'])->name('operations.kill-switch');

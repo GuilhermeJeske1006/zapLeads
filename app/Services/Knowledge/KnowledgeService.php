@@ -17,8 +17,36 @@ use InvalidArgumentException;
  */
 class KnowledgeService
 {
-    private const CHUNK_SIZE = 500;
-    private const CHUNK_OVERLAP = 80;
+    private const CHUNK_SIZE = 700;
+    private const CHUNK_OVERLAP = 100;
+
+    /** Common PT-BR / ES stopwords that dilute token-overlap scoring when kept in queries. */
+    private const STOPWORDS = [
+        'de', 'da', 'do', 'das', 'dos', 'em', 'no', 'na', 'nos', 'nas', 'um', 'uma', 'uns', 'umas',
+        'ao', 'aos', 'as', 'os', 'eu', 'tu', 'ele', 'ela', 'nos', 'vcs', 'voce', 'voces', 'que',
+        'com', 'sem', 'por', 'para', 'pra', 'pro', 'se', 'ou', 'mas', 'como', 'qual', 'quais',
+        'onde', 'quando', 'quem', 'isso', 'isto', 'esse', 'essa', 'este', 'esta', 'aqui', 'ali',
+        'oi', 'ola', 'bom', 'dia', 'boa', 'tarde', 'noite', 'tudo', 'bem', 'sim', 'nao', 'tem',
+        'ter', 'ser', 'esta', 'estao', 'estou', 'foi', 'sao', 'meu', 'minha', 'seu', 'sua',
+        'del', 'la', 'el', 'los', 'las', 'un', 'una', 'en', 'con', 'sin', 'sobre', 'mais', 'muito',
+    ];
+
+    /** Domain synonym groups (normalized ASCII) to bridge colloquial WhatsApp queries to formal KB docs. */
+    private const SYNONYM_GROUPS = [
+        ['maquininha', 'maquina', 'pos', 'smartpos', 'connecttef', 'tef', 'cartao'],
+        ['nota', 'nfce', 'nfe', 'fiscal', 'sefaz', 'imposto', 'tributacao', 'certificado'],
+        ['impressora', 'imprimir', 'impressao', 'qz', 'qztray', 'comanda', 'cupom', 'termica'],
+        ['taxa', 'taxas', 'comissao', 'comissoes', 'tarifa', 'mensalidade', 'preco', 'valor', 'quanto', 'custa', 'plano', 'planos'],
+        ['cancelar', 'cancelamento', 'estorno', 'reembolso', 'arrependimento', 'encerrar', 'desistir'],
+        ['garcom', 'mesa', 'mesas', 'salao', 'balcao', 'pdv', 'caixa', 'comandas'],
+        ['entrega', 'delivery', 'frete', 'entregador', 'motoboy', 'retirada'],
+        ['cardapio', 'menu', 'catalogo', 'link', 'adicionais', 'sabores'],
+        ['estoque', 'insumo', 'insumos', 'ficha', 'fichas', 'cmv', 'xml'],
+        ['integracao', 'integracoes', 'ifood', '99food', 'keeta', 'marketplace', 'marketplaces'],
+        ['pix', 'pagamento', 'pagamentos', 'carteira', 'comprovante', 'cobranca', 'fatura'],
+        ['totem', 'autoatendimento', 'senha', 'senhas'],
+        ['teste', 'testar', 'trial', 'gratis', 'gratuito', 'demonstracao', 'demo'],
+    ];
 
     public function createBase(Empresa $empresa, string $nome, ?string $descricao = null, ?int $retentionDays = null): KnowledgeBase
     {
@@ -133,11 +161,15 @@ class KnowledgeService
             return [];
         }
 
-        $queryTokens = $this->tokenize($query);
+        $queryTokens = $this->tokenize($query, dropStopwords: true);
+        if ($queryTokens === []) {
+            $queryTokens = $this->tokenize($query, dropStopwords: false);
+        }
         if ($queryTokens === []) {
             return [];
         }
         $normalizedQuery = implode(' ', $queryTokens);
+        $expandedTokens = $this->expandSynonyms($queryTokens);
 
         $chunks = DocumentChunk::query()
             ->join('documents', 'documents.id', '=', 'document_chunks.document_id')
@@ -160,17 +192,38 @@ class KnowledgeService
         foreach ($chunks as $chunk) {
             $haystack = (string) $chunk->tokens_normalized;
             $chunkTokens = array_flip(explode(' ', $haystack));
-            $matches = 0;
+            $titleTokens = array_flip($this->tokenize((string) $chunk->titulo, dropStopwords: true));
+            $matches = 0.0;
+            $titleHits = 0;
+
             foreach ($queryTokens as $token) {
-                if (isset($chunkTokens[$token]) || (strlen($token) >= 4 && str_contains($haystack, $token))) {
-                    $matches++;
+                if (isset($chunkTokens[$token])) {
+                    $matches += 1.0;
+                } elseif (strlen($token) >= 5 && str_contains($haystack, $token)) {
+                    $matches += 0.6;
+                }
+                if (isset($titleTokens[$token])) {
+                    $titleHits++;
                 }
             }
-            if ($matches === 0) {
+
+            // Secondary credit for domain synonyms that weren't literal words in the query.
+            foreach ($expandedTokens as $syn) {
+                if (isset($chunkTokens[$syn])) {
+                    $matches += 0.45;
+                } elseif (isset($titleTokens[$syn])) {
+                    $matches += 0.3;
+                }
+            }
+
+            if ($matches <= 0.0) {
                 continue;
             }
 
             $score = $matches / count($queryTokens);
+            if ($titleHits > 0) {
+                $score += 0.35 * ($titleHits / count($queryTokens));
+            }
             if (strlen($normalizedQuery) >= 5 && str_contains($haystack, $normalizedQuery)) {
                 $score += 0.5;
             }
@@ -242,14 +295,64 @@ class KnowledgeService
         return $document->refresh();
     }
 
-    /** @return list<string> */
+    /**
+     * Splits text preferentially on Markdown sections and blank-line paragraph boundaries so Q&As,
+     * pricing rows and troubleshooting steps stay intact. Falls back to sliding window only for
+     * single paragraphs larger than CHUNK_SIZE.
+     *
+     * @return list<string>
+     */
     private function splitIntoChunks(string $text): array
     {
-        $len = mb_strlen($text);
-        if ($len <= self::CHUNK_SIZE) {
-            return [$text];
+        $text = trim($text);
+        if (mb_strlen($text) <= self::CHUNK_SIZE) {
+            return $text === '' ? [] : [$text];
         }
 
+        // Split into logical blocks on Markdown headings (## / ###) or double newlines.
+        $blocks = preg_split('/(?=\n#{1,3}\s+)|\n{2,}/u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [$text];
+        $chunks = [];
+        $buffer = '';
+
+        foreach ($blocks as $block) {
+            $block = trim($block);
+            if ($block === '') {
+                continue;
+            }
+
+            if (mb_strlen($block) > self::CHUNK_SIZE) {
+                if ($buffer !== '') {
+                    $chunks[] = $buffer;
+                    $buffer = '';
+                }
+                foreach ($this->sliceLargeBlock($block) as $piece) {
+                    $chunks[] = $piece;
+                }
+                continue;
+            }
+
+            $candidate = $buffer === '' ? $block : "{$buffer}\n\n{$block}";
+            if (mb_strlen($candidate) <= self::CHUNK_SIZE) {
+                $buffer = $candidate;
+            } else {
+                if ($buffer !== '') {
+                    $chunks[] = $buffer;
+                }
+                $buffer = $block;
+            }
+        }
+
+        if ($buffer !== '') {
+            $chunks[] = $buffer;
+        }
+
+        return array_values(array_filter($chunks, fn (string $c) => $c !== ''));
+    }
+
+    /** @return list<string> */
+    private function sliceLargeBlock(string $text): array
+    {
+        $len = mb_strlen($text);
         $chunks = [];
         $offset = 0;
         while ($offset < $len) {
@@ -265,11 +368,45 @@ class KnowledgeService
     }
 
     /** @return list<string> */
-    private function tokenize(string $text): array
+    private function tokenize(string $text, bool $dropStopwords = false): array
     {
         $ascii = Str::lower(Str::ascii($text));
         $tokens = preg_split('/[^a-z0-9]+/', $ascii, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $tokens = array_filter($tokens, fn (string $t) => strlen($t) >= 2);
 
-        return array_values(array_unique(array_filter($tokens, fn (string $t) => strlen($t) >= 2)));
+        if ($dropStopwords) {
+            $stop = array_flip(self::STOPWORDS);
+            $tokens = array_filter($tokens, fn (string $t) => !isset($stop[$t]));
+        }
+
+        return array_values(array_unique($tokens));
+    }
+
+    /**
+     * @param list<string> $queryTokens
+     * @return list<string> additional synonym tokens not already present in $queryTokens
+     */
+    private function expandSynonyms(array $queryTokens): array
+    {
+        $present = array_flip($queryTokens);
+        $extra = [];
+        foreach (self::SYNONYM_GROUPS as $group) {
+            $hit = false;
+            foreach ($group as $term) {
+                if (isset($present[$term])) {
+                    $hit = true;
+                    break;
+                }
+            }
+            if ($hit) {
+                foreach ($group as $term) {
+                    if (!isset($present[$term])) {
+                        $extra[$term] = true;
+                    }
+                }
+            }
+        }
+
+        return array_keys($extra);
     }
 }

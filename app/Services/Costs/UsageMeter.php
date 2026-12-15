@@ -18,6 +18,45 @@ class UsageMeter
 
     private ?string $reservation = null;
 
+    /** @var list<array{anthropic_usd: float, total_usd: float}> */
+    private array $costTrackers = [];
+
+    /**
+     * Tracks API spend recorded directly inside $callback (excluding nested trackCost scopes to prevent double-counting).
+     *
+     * @template T
+     * @param  callable(): T  $callback
+     * @return array{result: T, anthropic_usd: float, total_usd: float}
+     */
+    public function trackCost(callable $callback): array
+    {
+        $this->costTrackers[] = ['anthropic_usd' => 0.0, 'total_usd' => 0.0];
+
+        try {
+            $result = $callback();
+        } finally {
+            $tracked = array_pop($this->costTrackers) ?? ['anthropic_usd' => 0.0, 'total_usd' => 0.0];
+        }
+
+        return [
+            'result' => $result,
+            'anthropic_usd' => round($tracked['anthropic_usd'], 6),
+            'total_usd' => round($tracked['total_usd'], 6),
+        ];
+    }
+
+    /** Estimated USD saved by reading prompt cache tokens instead of paying full input price. */
+    public static function cacheSavingsUsd(string $model, int $cacheReadTokens): float
+    {
+        if ($cacheReadTokens <= 0) {
+            return 0.0;
+        }
+        $prices = self::modelPrices($model);
+        $diff = max(0.0, $prices['input'] - $prices['cache_read']);
+
+        return round(($cacheReadTokens * $diff) / 1_000_000, 6);
+    }
+
     /** Uncertain failures keep their reservation for 24h instead of risking overspend on a retry. */
     public function paid(float $upperBound, callable $callback): mixed
     {
@@ -150,6 +189,15 @@ class UsageMeter
     /** Metering must never fail the work it measures. */
     private function record(array $row): void
     {
+        $cost = (float) ($row['custo_usd'] ?? 0.0);
+        if ($this->costTrackers !== [] && $cost > 0) {
+            $top = count($this->costTrackers) - 1;
+            $this->costTrackers[$top]['total_usd'] += $cost;
+            if (($row['servico'] ?? null) === 'anthropic') {
+                $this->costTrackers[$top]['anthropic_usd'] += $cost;
+            }
+        }
+
         try {
             DB::transaction(function () use ($row) {
                 ApiUsage::create($this->context + $row);

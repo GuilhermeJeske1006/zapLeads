@@ -6,7 +6,7 @@
     <div class="grid grid-cols-1 lg:grid-cols-2 shadow-2xl rounded-2xl overflow-hidden">
 
         {{-- Left: plan summary --}}
-        <div class="flex flex-col bg-gray-800/40 border border-gray-800 lg:border-r-0 lg:rounded-r-none rounded-2xl p-10">
+        <div class="flex flex-col bg-gray-800/40 border border-gray-800 lg:border-r-0 lg:rounded-r-none rounded-2xl p-5 sm:p-10">
             <div class="mb-8">
                 <span class="inline-block bg-green-500/15 text-green-400 text-xs font-semibold px-3 py-1.5 rounded-full uppercase tracking-wider mb-5">
                     {{ __('messages.free_for_x_days', ['days' => $plan['trial_days']]) }}
@@ -32,7 +32,7 @@
             </ul>
 
             <div class="mt-10 pt-6 border-t border-gray-700/50">
-                <div class="flex items-center gap-6 text-xs text-gray-500">
+                <div class="flex flex-wrap items-center gap-3 sm:gap-6 text-xs text-gray-500">
                     <div class="flex items-center gap-1.5">
                         <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
@@ -51,7 +51,7 @@
         </div>
 
         {{-- Right: payment form --}}
-        <div class="bg-gray-900 border border-gray-800 rounded-r-2xl p-10">
+        <div class="bg-gray-900 border border-gray-800 rounded-b-2xl lg:rounded-bl-none lg:rounded-r-2xl p-5 sm:p-10">
             <div class="mb-8">
                 <h2 class="text-2xl font-bold text-white mb-2">{{ __('messages.payment_data') }}</h2>
                 <p class="text-gray-400 text-sm">
@@ -73,6 +73,7 @@
                     <label class="ui-label">{{ __('messages.card_data') }}</label>
                     <div
                         id="card-element"
+                        role="group" aria-label="{{ __('messages.card_data') }}"
                         class="bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 min-h-11"
                     ></div>
                     <div id="payment-errors" class="text-red-400 text-xs mt-2 hidden"></div>
@@ -112,34 +113,33 @@
 
         try {
             stripe = Stripe('{{ $stripeKey }}');
-            const elements = stripe.elements({
-                appearance: {
-                    theme: 'night',
-                    variables: {
-                        colorPrimary: '#22c55e',
-                        colorBackground: '#1f2937',
-                        colorText: '#f3f4f6',
-                        colorDanger: '#ef4444',
-                        fontFamily: 'Inter, sans-serif',
-                        borderRadius: '8px',
-                    },
-                },
-            });
+            const theme = getComputedStyle(document.documentElement);
+            const colorCanvas = document.createElement('canvas');
+            colorCanvas.width = colorCanvas.height = 1;
+            const colorContext = colorCanvas.getContext('2d');
+            const themeColor = (token, fallback) => {
+                colorContext.fillStyle = theme.getPropertyValue(token).trim() || fallback;
+                colorContext.fillRect(0, 0, 1, 1);
+                return '#' + [...colorContext.getImageData(0, 0, 1, 1).data]
+                    .slice(0, 3).map(channel => channel.toString(16).padStart(2, '0')).join('');
+            };
+            const elements = stripe.elements();
 
             cardElement = elements.create('card', {
                 hidePostalCode: true,
                 style: {
                     base: {
-                        color: '#f3f4f6',
+                        color: themeColor('--color-gray-100', '#f3f4f6'),
+                        iconColor: themeColor('--brand-solid', '#15803d'),
                         fontFamily: 'Inter, sans-serif',
                         fontSize: '16px',
                         '::placeholder': {
-                            color: '#9ca3af',
+                            color: themeColor('--color-gray-400', '#9ca3af'),
                         },
                     },
                     invalid: {
-                        color: '#f87171',
-                        iconColor: '#f87171',
+                        color: themeColor('--color-red-400', '#f87171'),
+                        iconColor: themeColor('--color-red-400', '#f87171'),
                     },
                 },
             });
@@ -154,14 +154,14 @@
             });
         } catch (error) {
             submitBtn.disabled = true;
-            showPaymentError(__('Não foi possível carregar os campos do cartão. Verifique a chave pública do Stripe e tente novamente.'));
+            showPaymentError({{ Illuminate\Support\Js::from(__('Não foi possível carregar os campos do cartão. Verifique a chave pública do Stripe e tente novamente.')) }});
         }
 
         form.addEventListener('submit', async (e) => {
             e.preventDefault();
 
             if (!stripe || !cardElement) {
-                showPaymentError(__('Os campos do cartão ainda não foram carregados.'));
+                showPaymentError({{ Illuminate\Support\Js::from(__('Os campos do cartão ainda não foram carregados.')) }});
                 return;
             }
 

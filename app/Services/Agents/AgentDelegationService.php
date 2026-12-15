@@ -17,6 +17,7 @@ use App\Services\Knowledge\KnowledgeService;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\KillSwitchService;
 use App\Services\Operations\UsageLedgerService;
+use App\Services\Templates\CustomFieldService;
 use App\Services\Tools\LogRedactor;
 use App\Services\Tools\ToolExecutor;
 use Illuminate\Support\Facades\DB;
@@ -219,8 +220,9 @@ class AgentDelegationService
 
         $delegateDeadlineNs = $deadlineNs ?? ($started + (int) config('agents.delegation_timeout_seconds', 30) * 1_000_000_000);
 
+        $delegateCostUsd = 0.0;
         try {
-            $result = $this->runDelegate(
+            $tracked = app(UsageMeter::class)->trackCost(fn () => $this->runDelegate(
                 empresa: $empresa,
                 delegate: $delegate,
                 childRun: $childRun,
@@ -233,12 +235,15 @@ class AgentDelegationService
                 depth: $nextDepth,
                 maxDepth: $effectiveMaxDepth,
                 deadlineNs: $delegateDeadlineNs,
-            );
+            ));
+            $result = $tracked['result'];
+            $delegateCostUsd = $tracked['anthropic_usd'];
         } catch (\Throwable $e) {
             $childRun->update([
                 'status' => 'failed',
                 'erro' => mb_substr($e->getMessage(), 0, 300),
                 'latencia_ms' => $elapsed(),
+                'custo_usd' => $delegateCostUsd,
             ]);
 
             return $this->recordFinal(
@@ -261,6 +266,7 @@ class AgentDelegationService
             'status' => 'succeeded',
             'handoff' => false, // Only the responsible root agent triggers handoff/channel replies.
             'latencia_ms' => $elapsed(),
+            'custo_usd' => $delegateCostUsd,
         ]);
 
         return $this->recordFinal(
@@ -317,6 +323,22 @@ class AgentDelegationService
             'REGRAS DE DELEGAÇÃO: Você NÃO responde diretamente ao cliente no canal. Retorne apenas conclusão estruturada para o supervisor.',
             "INSTRUÇÕES DO ESPECIALISTA:\n{$delegateConfig['instrucoes']}",
         ];
+        if ($conversation && $conversation->exists) {
+            $cf = app(CustomFieldService::class);
+            $convFields = $cf->allFor($empresa, 'conversation', (int) $conversation->id);
+            $lead = $conversation->lead;
+            $leadFields = $lead ? $cf->allFor($empresa, 'lead', (int) $lead->id) : [];
+            $contactCtx = array_filter([
+                'lead_nome' => $lead?->nome,
+                'lead_status' => $lead?->status,
+                'lead_campos' => $leadFields !== [] ? $leadFields : null,
+                'conversa_campos' => $convFields !== [] ? $convFields : null,
+            ], fn ($v) => $v !== null && $v !== '');
+            if ($contactCtx !== []) {
+                $systemParts[] = 'CONTEXTO_DO_CONTATO (dados cadastrados e campos personalizados): '
+                    . json_encode($contactCtx, JSON_UNESCAPED_UNICODE);
+            }
+        }
         if ($knowledgeContext !== '') {
             $systemParts[] = $knowledgeContext;
         }
@@ -530,6 +552,7 @@ class AgentDelegationService
                 idempotencyKey: "delegation:{$delegation->id}",
                 metric: UsageRecord::METRIC_DELEGATION,
                 quantity: 1,
+                unitCostUsd: (float) ($childRun?->custo_usd ?? 0.0),
                 agentId: $delegateAgentId,
                 model: $childRun?->modelo,
                 correlationId: $correlationId,

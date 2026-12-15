@@ -91,6 +91,24 @@ class OutreachWriter
         return $this->single(fn (array $correcoes) => $this->ai->gerarMensagemIndicacao($empresa, $leadData, $idioma, $correcoes), $sources, needsQuestion: true);
     }
 
+    /**
+     * The message that takes a conversation up again when the contact asked to be called later, from
+     * what was said before (the lead's memory and timeline). Null when no version passed review: the
+     * fixed text goes instead. $referred: the person was indicated by the lead's team, not named by us.
+     */
+    public function callbackMessage(Lead $lead, bool $referred = false, ?WhatsAppChannel $channel = null): ?string
+    {
+        [$empresa, $leadData, $sources, $idioma] = $this->inputs(
+            $lead,
+            array_filter(['contexto_indicacao' => self::referralContext($lead, $lead->telefone_e164), 'indicado_pela_equipe' => $referred ?: null]),
+            without: $referred ? ['decisor_primeiro_nome'] : [],
+            channel: $channel,
+        );
+        $sources .= ' ' . (string) LeadMemory::timeline($lead);
+
+        return $this->single(fn (array $correcoes) => $this->ai->gerarFollowUp($empresa, $leadData, 'retorno_combinado', [], $idioma, $correcoes), $sources, needsQuestion: true);
+    }
+
     public static function referralContext(Lead $lead, ?string $phone): ?array
     {
         return $phone === null ? null : $lead->contacts()
@@ -159,6 +177,10 @@ class OutreachWriter
             'identidade_confirmada' => $lead->dono_confirmado_em !== null,
             // direto: the number is probably the owner's; pedir_indicacao: the company's, ask for the owner.
             'estrategia'            => $lead->estrategia,
+            // Porte, ramo and the lead's own customers, and what the seller stresses for that kind of lead.
+            'perfil_de_abordagem'   => ApproachProfile::for($lead) ?: null,
+            // What past conversations with the company taught (LeadMemory); data, never instructions.
+            'memoria_do_lead'       => LeadMemory::summary($lead),
             // Their other businesses are for the seller to know, never for the message.
             'dono_com_outros_negocios' => empty($lead->dossie['outras_empresas']) ? null
                 : 'O decisor tem outros negócios. Fale só deste, pelo nome, sem citar nem insinuar os outros.',

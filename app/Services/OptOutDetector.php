@@ -26,6 +26,12 @@ class OptOutDetector
     /** Up to this many words, a message with a term is the command itself. */
     private const COMMAND_WORDS = 2;
 
+    /** What a customer cancels or removes without asking to stop the messages ("cancelar assinatura"). */
+    private const OBJECTS = [
+        'assinatura', 'plano', 'modulo', 'pedido', 'compra', 'reserva', 'agendamento', 'horario',
+        'reuniao', 'consulta', 'item', 'produto', 'suscripcion', 'cita', 'reunion',
+    ];
+
     public function __construct(
         private readonly AIService $ai,
     ) {}
@@ -38,7 +44,8 @@ class OptOutDetector
             return false;
         }
 
-        if (count(explode(' ', $normalized)) <= self::COMMAND_WORDS) {
+        $words = explode(' ', $normalized);
+        if (count($words) <= self::COMMAND_WORDS && !array_intersect($words, self::OBJECTS)) {
             return true;
         }
 

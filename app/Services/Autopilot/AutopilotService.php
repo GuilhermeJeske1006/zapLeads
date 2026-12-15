@@ -312,7 +312,7 @@ class AutopilotService
         }
 
         $own = $empresa->prospectingSearches()
-            ->where('created_at', '>=', now()->subDays(self::EXHAUSTED_DAYS))
+            ->where('created_at', '>=', now()->subDays((int) config('prospecting.autopilot_exhausted_days', self::EXHAUSTED_DAYS)))
             ->latest('id')
             ->get()
             ->filter(fn (ProspectingSearch $s) => !empty($s->filtros['piloto']));
@@ -364,7 +364,8 @@ class AutopilotService
     private function nextTarget(Empresa $empresa, Collection $own): ?array
     {
         $base = (float) ($empresa->raio_atendimento ?: 5);
-        $radii = array_values(array_unique(array_map(fn (float $r) => (float) min(self::MAX_RADIUS_KM, $r), [$base, $base * 2, $base * 4])));
+        $maxRadius = (float) config('prospecting.autopilot_max_radius_km', self::MAX_RADIUS_KM);
+        $radii = array_values(array_unique(array_map(fn (float $r) => (float) min($maxRadius, $r), [$base, $base * 2, $base * 4])));
 
         foreach ($radii as $radius) {
             $open = [];

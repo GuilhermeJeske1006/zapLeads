@@ -93,6 +93,26 @@ class CalendarTest extends TestCase
         $this->assertSame(1, $panel->viewData('count'));
     }
 
+    public function test_month_grid_covers_complete_monday_to_sunday_weeks(): void
+    {
+        $empresa = $this->empresa();
+        $this->actingAs($empresa->user);
+
+        foreach ([
+            ['2026-12', '2026-11-30', '2027-01-03', 35],
+            ['2026-08', '2026-07-27', '2026-09-06', 42],
+            ['2021-02', '2021-02-01', '2021-02-28', 28],
+        ] as [$month, $first, $last, $count]) {
+            $days = Livewire::test(CalendarPanel::class)->set('month', $month)->viewData('days');
+
+            $this->assertCount($count, $days);
+            $this->assertSame($first, $days[0]->format('Y-m-d'));
+            $this->assertSame($last, $days[$count - 1]->format('Y-m-d'));
+            $this->assertTrue($days[0]->isMonday());
+            $this->assertTrue($days[$count - 1]->isSunday());
+        }
+    }
+
     public function test_owner_can_cancel_but_cannot_change_another_companys_meeting(): void
     {
         $empresa = $this->empresa(['agenda_ativa' => true]);

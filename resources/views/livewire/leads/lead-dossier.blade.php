@@ -112,6 +112,20 @@
                     @endif
                 </details>
 
+                @if (!empty($dossie['enrichment']['steps']))
+                    <details class="bg-gray-800/60 rounded-xl p-4 space-y-3">
+                        <summary class="cursor-pointer text-sm font-semibold text-white">{{ __('prospecting.enrichment_diagnostics') }}</summary>
+                        @foreach ($dossie['enrichment']['steps'] as $step => $result)
+                            <p class="text-xs text-gray-300">
+                                {{ __('prospecting.step_' . $step) }}:
+                                {{ __('prospecting.step_status_' . $result['status']) }}
+                                @if (!empty($result['reason'])) · {{ __('prospecting.step_reason_' . $result['reason']) }} @endif
+                                @if (!empty($result['checked_at'])) · {{ $result['checked_at'] }} @endif
+                            </p>
+                        @endforeach
+                    </details>
+                @endif
+
                 {{-- Empresa (CNPJ) --}}
                 <section aria-labelledby="dossier-empresa" class="bg-gray-800/60 rounded-xl p-4 space-y-3">
                     <h3 id="dossier-empresa" class="text-xs font-semibold text-gray-300">{{ __('messages.company_registry') }}</h3>

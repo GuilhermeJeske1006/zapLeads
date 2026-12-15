@@ -27,7 +27,7 @@ class PurgeDiscardedLeads extends Command
         $purged = 0;
         Lead::where('status', 'descartado')
             ->where('descartado_em', '<', now()->subDays($days))
-            ->where(fn ($q) => $q->has('socios')->orHas('contacts')->orWhereNotNull('decisor_nome')->orWhereNotNull('cnpj_candidatos'))
+            ->where(fn ($q) => $q->has('socios')->orHas('contacts')->orWhereNotNull('decisor_nome')->orWhereNotNull('cnpj_candidatos')->orWhereNotNull('memoria'))
             ->chunkById(200, function ($leads) use (&$purged) {
                 foreach ($leads as $lead) {
                     $lead->socios()->delete();
@@ -35,6 +35,8 @@ class PurgeDiscardedLeads extends Command
                     $lead->forceFill([
                         'decisor_nome' => null, 'decisor_cargo' => null, 'cnpj_candidatos' => null, 'email' => null, 'instagram' => null,
                         'dono_confirmado_em' => null,
+                        // What the contacts said about themselves and their business.
+                        'memoria' => null, 'memoria_atualizada_em' => null,
                         // The owners' names are in their other companies.
                         'dossie' => array_diff_key($lead->dossie ?? [], ['outras_empresas' => true]) ?: null,
                     ])->save();

@@ -4,6 +4,7 @@ namespace App\Services\Prospecting;
 
 use App\Models\Message;
 use App\Models\ScheduledCallback;
+use App\Support\Phone;
 
 /** Final guard at the provider boundary, including messages already waiting in a queue. */
 class OutboundMessagePolicy
@@ -12,7 +13,10 @@ class OutboundMessagePolicy
     {
         $message = $message->fresh();
         $conversation = $message->conversation;
-        if ((int) $conversation->empresa_id !== $empresaId || $conversation->telefone_e164 !== $phone) {
+        // A hidden number (LID, business-scoped id) has no E.164: the conversation's own id is its address.
+        $address = $conversation->telefone_e164
+            ?? (Phone::isLid($conversation->telefone) ? $conversation->telefone : null);
+        if ((int) $conversation->empresa_id !== $empresaId || $address !== $phone) {
             return 'recipient_mismatch';
         }
         if ($conversation->empresa?->operacao_pausada_at || $conversation->status === 'blocked') {

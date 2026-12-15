@@ -63,8 +63,8 @@ class CalendarPanel extends Component
     {
         $empresa = $this->empresa();
         $start = $this->monthStart();
-        $from = $start->startOfWeek();
-        $until = $start->endOfMonth()->endOfWeek();
+        $from = $start->startOfWeek(CarbonImmutable::MONDAY);
+        $until = $start->endOfMonth()->endOfWeek(CarbonImmutable::SUNDAY);
         $simulation = $this->source === 'simulation';
         abort_unless(in_array($this->source, ['real', 'simulation'], true), 404);
         abort_if($simulation && !config('simulator.enabled'), 404);

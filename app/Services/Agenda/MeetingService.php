@@ -185,5 +185,8 @@ class MeetingService
         $this->cadence->stop($lead, 'stopped');
         $empresa = $lead->empresa;
         $empresa?->user?->notify((new ProspectNeedsYou($lead, $motivo, $meeting->id, $antes))->locale($empresa->locale ?: 'pt_BR'));
+        if ($empresa) {
+            app(\App\Services\Autopilot\OwnerWhatsAppNotifier::class)->notifyMeeting($empresa, $lead, $motivo, $meeting, $antes);
+        }
     }
 }

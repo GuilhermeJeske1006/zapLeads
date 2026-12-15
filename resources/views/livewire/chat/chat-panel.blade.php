@@ -1,12 +1,11 @@
-<div class="flex h-[calc(100vh-7.5rem)] min-h-[520px] bg-gray-950 rounded-2xl border border-gray-800 overflow-hidden">
+<div class="flex h-[calc(100dvh-7rem)] sm:h-[calc(100dvh-8rem)] min-h-0 bg-gray-950 rounded-2xl border border-gray-800 overflow-hidden">
 
     {{-- Toast notification overlay --}}
     <div
         x-data="chatNotifications()"
         x-init="init()"
         @new-message-notification.window="handleNotification($event.detail)"
-        class="fixed top-4 right-4 z-50 space-y-2 pointer-events-none"
-        style="max-width: 340px; width: 340px;"
+        class="fixed top-4 right-4 z-50 w-[340px] max-w-[calc(100%-2rem)] space-y-2 pointer-events-none"
     >
         <template x-for="toast in toasts" :key="toast.id">
             <div
@@ -33,7 +32,7 @@
     </div>
 
     {{-- Conversation List --}}
-    <div class="{{ $activeConversation ? 'hidden md:flex' : 'flex' }} w-full md:w-80 shrink-0 flex-col border-r border-gray-800 bg-gray-900">
+    <div class="{{ $activeConversation ? 'hidden lg:flex' : 'flex' }} w-full lg:w-72 xl:w-80 shrink-0 min-h-0 flex-col lg:border-r border-gray-800 bg-gray-900">
         {{-- Search --}}
         <div class="p-4 border-b border-gray-800">
             <div class="relative">
@@ -49,7 +48,7 @@
         </div>
 
         {{-- List --}}
-        <div class="flex-1 overflow-y-auto divide-y divide-gray-800/50">
+        <div class="flex-1 min-h-0 overflow-y-auto divide-y divide-gray-800/50">
             @forelse ($conversations as $conv)
                 <button wire:click="selectConversation({{ $conv->id }})"
                         class="w-full px-4 py-3 flex items-start gap-3 hover:bg-gray-800/50 transition-colors text-left
@@ -95,7 +94,7 @@
     </div>
 
     {{-- Chat Area --}}
-    <div class="{{ $activeConversation ? 'flex' : 'hidden md:flex' }} flex-1 flex-col min-w-0">
+    <div class="{{ $activeConversation ? 'flex' : 'hidden lg:flex' }} flex-1 flex-col min-w-0 min-h-0">
         @if ($activeConversation)
             @if ($activeConversation->automation_mode !== 'bot')
                 <div class="p-3 text-sm text-yellow-300 bg-gray-900 flex items-center justify-between gap-2">
@@ -106,14 +105,14 @@
             {{-- Chat Header --}}
             <div class="px-4 sm:px-6 py-4 bg-gray-900 border-b border-gray-800 flex items-center gap-3 sm:gap-4">
                 <button type="button" wire:click="closeConversation" aria-label="{{ __('Voltar para conversas') }}"
-                        class="md:hidden w-9 h-9 -ml-1 flex items-center justify-center rounded-lg text-gray-300 hover:text-white hover:bg-gray-800">
+                        class="lg:hidden shrink-0 w-11 h-11 -ml-1 flex items-center justify-center rounded-lg text-gray-300 hover:text-white hover:bg-gray-800">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
                 </button>
                 <div class="w-10 h-10 rounded-full bg-linear-to-br from-green-500 to-emerald-700 flex items-center justify-center text-sm font-bold text-white shrink-0">
                     {{ strtoupper(substr($activeConversation->display_name, 0, 1)) }}
                 </div>
                 <div class="flex-1 min-w-0">
-                    <h3 class="text-sm font-semibold text-white">{{ $activeConversation->display_name }}</h3>
+                    <h3 class="text-sm font-semibold text-white truncate">{{ $activeConversation->display_name }}</h3>
                     <p class="text-xs text-gray-400 truncate">
                         {{ $activeConversation->telefone }}
                         @if($activeConversation->whatsappChannel)
@@ -164,7 +163,7 @@
             @endif
 
             {{-- Messages --}}
-            <div class="flex-1 overflow-y-auto p-4 space-y-1"
+            <div class="flex-1 min-h-0 overflow-y-auto p-4 space-y-1"
                  id="messages-container"
                  x-data="{ scrollToBottom() { this.$el.scrollTop = this.$el.scrollHeight; } }"
                  x-init="$nextTick(() => scrollToBottom())"
@@ -200,13 +199,13 @@
                     @endif
 
                     <div class="flex {{ $msg->isFromUser() ? 'justify-end' : 'justify-start' }} {{ $isSameSender ? 'mt-0.5' : 'mt-2' }}">
-                        <div class="max-w-sm lg:max-w-md xl:max-w-lg">
+                        <div class="min-w-0 max-w-[85%] lg:max-w-md xl:max-w-lg break-words">
                             <div class="px-4 py-2 rounded-2xl text-sm leading-relaxed
                                 {{ $msg->isFromUser()
                                     ? 'bg-green-600 text-white ' . ($isSameSender ? 'rounded-br-md' : 'rounded-br-sm')
                                     : 'bg-gray-800 text-gray-100 ' . ($isSameSender ? 'rounded-bl-md' : 'rounded-bl-sm') }}">
                                 @if ($msg->type === 'image' && $msg->media_url)
-                                    <img src="{{ $msg->media_url }}" alt="" class="rounded-lg max-w-xs mb-1">
+                                    <img src="{{ $msg->media_url }}" alt="" class="rounded-lg max-w-full sm:max-w-xs mb-1">
                                 @endif
                                 @if ($msg->type === 'audio' && $msg->transcribed_at)
                                     <span class="block text-xs opacity-60">🎤 {{ __('messages.audio_transcribed') }}</span>

@@ -3,29 +3,58 @@
 namespace App\Livewire\Admin;
 
 use App\Models\Brand;
+use App\Models\Domain;
 use App\Models\Empresa;
 use App\Models\SolutionTemplate;
 use App\Models\TenantQuota;
 use App\Models\User;
+use App\Services\Admin\AiAutoSetupService;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\RoleAccessService;
 use App\Services\Templates\TemplateCatalog;
 use App\Services\Templates\TenantProvisioner;
+use App\Services\WhiteLabel\DomainService;
 use App\Services\WhiteLabel\ModuleRegistry;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 /**
- * Superadmin guided 4-step wizard to create and provision a fully working Empresa (tenant):
- * 1) Solution template or custom blank setup
- * 2) Company profile, region, White Label brand, and enabled modules
- * 3) Owner account (create new user or link an eligible existing user)
- * 4) Automation flags, optional quotas/implantation control, review, and atomic provisioning.
+ * Superadmin tenant creation studio:
+ * - AI Auto-Setup by free-form Text or Audio (live mic dictation or audio upload)
+ * - Quick 1-screen creation mode (default)
+ * - Guided 4-step wizard mode
+ * - Post-creation inline custom domain registration (with immediate TXT + CNAME instructions).
  */
 class CreateTenantWizard extends Component
 {
+    use WithFileUploads;
+
     public int $step = 1;
+
+    /** Simplified 1-screen creation mode by default; guided 4-step mode & AI mode stay available. */
+    public bool $quickMode = true;
+
+    public bool $aiMode = false;
+
+    public string $aiBriefing = '';
+
+    /** @var mixed */
+    public $audioFile = null;
+
+    /** @var array<string, mixed>|null */
+    public ?array $aiPlanPreview = null;
+
+    public string $aiFeedback = '';
+
+    // Inline post-creation domain registration
+    public string $quickDomainHostname = '';
+
+    public string $quickDomainTipo = Domain::TYPE_TENANT_SUBDOMAIN;
+
+    /** @var array<string, mixed>|null */
+    public ?array $registeredDomain = null;
 
     // Step 1: Solution / template
     public string $templateSlug = 'atendimento';
@@ -88,6 +117,215 @@ class CreateTenantWizard extends Component
         $this->authorizeSuperAdmin();
         app(TemplateCatalog::class)->syncDefaults();
         $this->applyTemplateDefaults($this->templateSlug);
+
+        if (request()->query('modo') === 'ia') {
+            $this->aiMode = true;
+            $this->quickMode = false;
+        }
+    }
+
+    public function openAiMode(): void
+    {
+        $this->authorizeSuperAdmin();
+        $this->aiMode = true;
+        $this->quickMode = false;
+        $this->resetValidation();
+    }
+
+    public function transcribeAudioFile(): void
+    {
+        $this->authorizeSuperAdmin();
+        $this->aiFeedback = '';
+
+        if (!$this->audioFile) {
+            $this->addError('audioFile', 'Selecione ou grave um áudio primeiro.');
+
+            return;
+        }
+
+        try {
+            $transcript = app(AiAutoSetupService::class)->transcribeAudio($this->audioFile);
+        } catch (InvalidArgumentException $e) {
+            $this->addError('audioFile', $e->getMessage());
+
+            return;
+        } finally {
+            $this->audioFile = null;
+        }
+
+        $this->aiBriefing = trim($this->aiBriefing) !== ''
+            ? trim($this->aiBriefing) . "\n" . $transcript
+            : $transcript;
+        $this->aiFeedback = 'Áudio transcrito! Revise se quiser ou clique em "Criar Tudo Automaticamente Agora".';
+    }
+
+    public function updatedAudioFile(): void
+    {
+        if ($this->audioFile) {
+            $this->transcribeAudioFile();
+        }
+    }
+
+    public function analyzeBriefing(): void
+    {
+        $this->authorizeSuperAdmin();
+        $this->aiFeedback = '';
+        $this->resetErrorBag('aiBriefing');
+
+        try {
+            $this->aiPlanPreview = app(AiAutoSetupService::class)->planTenantFromBriefing($this->aiBriefing);
+            $this->aiFeedback = 'Plano estruturado pela IA! Revise abaixo e clique em Confirmar e Criar Tudo.';
+        } catch (InvalidArgumentException $e) {
+            $this->addError('aiBriefing', $e->getMessage());
+            $this->aiPlanPreview = null;
+        }
+    }
+
+    public function confirmAiPlan(): void
+    {
+        $this->authorizeSuperAdmin();
+        if (!is_array($this->aiPlanPreview)) {
+            $this->analyzeBriefing();
+            if (!is_array($this->aiPlanPreview)) {
+                return;
+            }
+        }
+
+        try {
+            $summary = app(AiAutoSetupService::class)->executeTenantPlan($this->aiPlanPreview, auth()->user());
+        } catch (InvalidArgumentException $e) {
+            $this->addError('aiBriefing', $e->getMessage());
+
+            return;
+        }
+
+        $this->registeredDomain = $summary['registered_domain'] ?? null;
+        $this->createdSummary = $summary;
+        $this->aiPlanPreview = null;
+        $this->aiBriefing = '';
+    }
+
+    /** 1-click end-to-end: transcribes if needed, plans with Claude, and creates everything atomically. */
+    public function autoCreateFromBriefing(): void
+    {
+        $this->authorizeSuperAdmin();
+        $this->aiFeedback = '';
+        $this->resetErrorBag('aiBriefing');
+
+        if ($this->audioFile) {
+            $this->transcribeAudioFile();
+            if ($this->getErrorBag()->has('audioFile')) {
+                return;
+            }
+        }
+
+        try {
+            $service = app(AiAutoSetupService::class);
+            $plan = $service->planTenantFromBriefing($this->aiBriefing);
+            $summary = $service->executeTenantPlan($plan, auth()->user());
+        } catch (InvalidArgumentException $e) {
+            $this->addError('aiBriefing', $e->getMessage());
+
+            return;
+        }
+
+        $this->registeredDomain = $summary['registered_domain'] ?? null;
+        $this->createdSummary = $summary;
+        $this->aiPlanPreview = null;
+        $this->aiBriefing = '';
+    }
+
+    public function applyPlanToForm(): void
+    {
+        $this->authorizeSuperAdmin();
+        if (!is_array($this->aiPlanPreview)) {
+            return;
+        }
+
+        $p = $this->aiPlanPreview;
+        $this->templateSlug = (string) ($p['template_slug'] ?? 'atendimento');
+        $this->empresaNome = (string) ($p['empresa_nome'] ?? '');
+        $this->whatsapp = (string) ($p['whatsapp'] ?? '');
+        $this->country = (string) ($p['country'] ?? 'BR');
+        $this->cidade = (string) ($p['cidade'] ?? '');
+        $this->descricaoEmpresa = (string) ($p['descricao_empresa'] ?? '');
+        $this->modulos = (array) ($p['modulos'] ?? ['dashboard', 'leads', 'chat', 'agenda', 'empresa']);
+        $this->ownerName = (string) ($p['owner_name'] ?? '');
+        $this->ownerEmail = (string) ($p['owner_email'] ?? '');
+        if ($this->ownerPassword === '') {
+            $this->ownerPassword = Str::password(12, true, true, false, false);
+        }
+        $this->monthlyCostUsdLimit = isset($p['monthly_cost_usd_limit']) && is_numeric($p['monthly_cost_usd_limit'])
+            ? (string) $p['monthly_cost_usd_limit']
+            : '';
+        $this->implantationFeeBrl = isset($p['implantation_fee_brl']) && is_numeric($p['implantation_fee_brl'])
+            ? number_format((float) $p['implantation_fee_brl'], 2, ',', '')
+            : '';
+        $this->aiMode = false;
+        $this->quickMode = true;
+    }
+
+    /** Registers a custom subdomain/domain right on the post-creation success screen. */
+    public function registerCreatedDomain(): void
+    {
+        $this->authorizeSuperAdmin();
+        if (!$this->createdSummary || empty($this->createdSummary['empresa_id'])) {
+            return;
+        }
+
+        $hostname = trim($this->quickDomainHostname);
+        if ($hostname === '') {
+            $this->addError('quickDomainHostname', 'Informe o domínio ou subdomínio (ex.: cliente.suaplataforma.com).');
+
+            return;
+        }
+
+        $empresa = Empresa::findOrFail((int) $this->createdSummary['empresa_id']);
+        $domainService = app(DomainService::class);
+
+        try {
+            $brand = $empresa->brand;
+            if (!$brand) {
+                $brandSlug = Str::slug($empresa->nome) . '-' . Str::lower(Str::random(4));
+                $brand = $domainService->createBrand([
+                    'slug' => $brandSlug,
+                    'nome' => $empresa->nome,
+                    'modulos' => $empresa->modulos_habilitados,
+                ]);
+                $empresa->update(['brand_id' => $brand->id]);
+            }
+
+            $tipo = in_array($this->quickDomainTipo, [Domain::TYPE_TENANT_SUBDOMAIN, Domain::TYPE_TENANT_CUSTOM], true)
+                ? $this->quickDomainTipo
+                : Domain::TYPE_TENANT_SUBDOMAIN;
+
+            $domain = $domainService->register($brand, $hostname, $tipo, $empresa, $empresa->modulos_habilitados);
+        } catch (InvalidArgumentException $e) {
+            $this->addError('quickDomainHostname', $e->getMessage());
+
+            return;
+        }
+
+        app(AuditLogger::class)->record(
+            action: 'domain.registered',
+            actor: auth()->user(),
+            empresa: $empresa,
+            brand: $brand,
+            targetType: 'domain',
+            targetId: $domain->id,
+            context: ['hostname' => $domain->hostname, 'tipo' => $domain->tipo, 'origin' => 'post_create_inline'],
+        );
+
+        $dns = $domain->dnsInstructions();
+        $this->registeredDomain = [
+            'hostname' => $domain->hostname,
+            'tipo' => $domain->tipo,
+            'txt_host' => $dns['txt']['host'],
+            'txt_value' => $dns['txt']['value'],
+            'cname_host' => $dns['cname']['host'] ?? null,
+            'cname_target' => $dns['cname']['target'] ?? null,
+        ];
+        $this->quickDomainHostname = '';
     }
 
     public function selectTemplate(string $slug): void
@@ -119,12 +357,22 @@ class CreateTenantWizard extends Component
         $this->resetErrorBag('ownerPassword');
     }
 
+    public function setWizardMode(bool $quick): void
+    {
+        $this->authorizeSuperAdmin();
+        $this->aiMode = false;
+        $this->quickMode = $quick;
+        $this->resetValidation();
+    }
+
     public function goToStep(int $targetStep): void
     {
         $this->authorizeSuperAdmin();
         if ($this->createdSummary !== null) {
             return;
         }
+        $this->aiMode = false;
+        $this->quickMode = false;
         $targetStep = max(1, min(4, $targetStep));
         if ($targetStep <= $this->step) {
             $this->step = $targetStep;
@@ -144,6 +392,8 @@ class CreateTenantWizard extends Component
     public function nextStep(): void
     {
         $this->authorizeSuperAdmin();
+        $this->aiMode = false;
+        $this->quickMode = false;
         $this->validateStep($this->step);
         if ($this->step < 4) {
             $this->step++;
@@ -153,6 +403,8 @@ class CreateTenantWizard extends Component
     public function previousStep(): void
     {
         $this->authorizeSuperAdmin();
+        $this->aiMode = false;
+        $this->quickMode = false;
         if ($this->step > 1) {
             $this->step--;
             $this->resetValidation();
@@ -348,6 +600,7 @@ class CreateTenantWizard extends Component
 
         if ($step === 3) {
             if ($this->ownerMode === 'new') {
+                $this->ownerEmail = strtolower(trim($this->ownerEmail));
                 $this->validate([
                     'ownerName' => ['required', 'string', 'min:2', 'max:120'],
                     'ownerEmail' => ['required', 'email', 'max:255', 'unique:users,email'],
@@ -463,6 +716,7 @@ class CreateTenantWizard extends Component
             'selectedExistingOwner' => $selectedExistingOwner,
             'moduleLabels' => self::MODULE_LABELS,
             'implantationLabels' => self::IMPLANTATION_LABELS,
+            'transcriptionConfigured' => app(AiAutoSetupService::class)->isTranscriptionConfigured(),
         ]);
     }
 }

@@ -4,28 +4,41 @@ namespace App\Livewire\Platform;
 
 use App\Models\Agent;
 use App\Models\AgentRun;
-use App\Models\AgentVersion;
 use App\Models\Empresa;
 use App\Models\KnowledgeBase;
 use App\Models\Tool;
+use App\Services\Admin\AiAutoSetupService;
 use App\Services\Agents\AgentEngine;
 use App\Services\Agents\AgentService;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\RoleAccessService;
+use App\Services\Tools\IntegrationHub;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 /**
- * Superadmin Livewire CRUD for configurable agents per tenant: create, edit drafts, publish immutable versions,
- * rollback to archived versions, edit legacy AI persona, and toggle per-tenant engine flags.
+ * Superadmin Livewire studio for configurable agents per tenant:
+ * streamlined 1-click create/publish, AI text/audio agent generation, rename, draft/publish/rollback,
+ * auto-syncing agent_tools, shadow-mode simulation, and legacy fallback persona management.
  */
 class AgentsManager extends Component
 {
+    use WithFileUploads;
+
     #[Locked]
     public Empresa $empresa;
 
     public ?int $selectedAgentId = null;
+
+    public bool $showCreatePanel = false;
+
+    // AI Text/Audio quick agent generator
+    public string $aiAgentBriefing = '';
+
+    /** @var mixed */
+    public $aiAudioFile = null;
 
     // Legacy AI persona (fallback bot)
     public string $aiPersona = '';
@@ -34,8 +47,11 @@ class AgentsManager extends Component
     public string $novoNome = '';
     public string $novoTipo = Agent::TIPO_ATENDIMENTO;
     public string $novasInstrucoes = '';
+    public string $novoObjetivo = '';
+    public string $novoTom = '';
 
     // Draft editor form
+    public string $agentNome = '';
     public string $objetivo = '';
     public string $instrucoes = '';
     public string $tom = '';
@@ -64,6 +80,42 @@ class AgentsManager extends Component
     /** @var array<string, mixed>|null */
     public ?array $simResultado = null;
 
+    /** Quick starter presets for creating a new agent in seconds. */
+    public const PRESETS = [
+        'atendimento' => [
+            'label' => 'Atendimento Geral',
+            'nome' => 'Atendente Digital',
+            'tipo' => Agent::TIPO_ATENDIMENTO,
+            'objetivo' => 'Responder dúvidas de clientes e encaminhar casos complexos para a equipe.',
+            'tom' => 'cordial, claro e objetivo',
+            'instrucoes' => 'Atenda com educação e objetividade. Use apenas informações confirmadas pela empresa ou base de conhecimento. Se não souber, transfira para um atendente humano.',
+        ],
+        'vendas' => [
+            'label' => 'Consultor Comercial',
+            'nome' => 'Consultor Comercial',
+            'tipo' => Agent::TIPO_ATENDIMENTO,
+            'objetivo' => 'Entender a necessidade do cliente, apresentar produtos/serviços e conduzir para orçamento ou agendamento.',
+            'tom' => 'consultivo, confiante e amigável',
+            'instrucoes' => 'Faça perguntas curtas para entender a necessidade do cliente antes de sugerir produtos. Nunca invente preços, estoque ou prazos fora do catálogo.',
+        ],
+        'qualificacao' => [
+            'label' => 'Qualificação / Triagem',
+            'nome' => 'Triagem de Leads',
+            'tipo' => Agent::TIPO_ATENDIMENTO,
+            'objetivo' => 'Coletar perfil, urgência e orçamento do contato antes de transferir para o vendedor.',
+            'tom' => 'direto e acolhedor',
+            'instrucoes' => 'Faça uma pergunta por vez para qualificar interesse, prazo e região. Assim que tiver as informações essenciais, faça handoff para a equipe comercial.',
+        ],
+        'especialista' => [
+            'label' => 'Especialista Interno',
+            'nome' => 'Especialista Técnico',
+            'tipo' => Agent::TIPO_ESPECIALISTA,
+            'objetivo' => 'Apoiar o agente supervisor consultando sistemas externos e dados técnicos.',
+            'tom' => 'preciso e técnico',
+            'instrucoes' => 'Consulte as ferramentas autorizadas e devolva um resumo estruturado e factual ao supervisor. Nunca invente dados.',
+        ],
+    ];
+
     public function mount(Empresa $empresa): void
     {
         $this->authorizeAdmin();
@@ -72,7 +124,129 @@ class AgentsManager extends Component
         $first = $this->empresa->agents()->orderBy('id')->first();
         if ($first) {
             $this->selectAgent($first->id);
+        } else {
+            $this->showCreatePanel = true;
         }
+    }
+
+    public function openCreatePanel(): void
+    {
+        $this->authorizeAdmin();
+        $this->showCreatePanel = true;
+        $this->resetValidation();
+    }
+
+    public function closeCreatePanel(): void
+    {
+        $this->authorizeAdmin();
+        $this->showCreatePanel = false;
+        $this->resetValidation();
+    }
+
+    public function updatedAiAudioFile(): void
+    {
+        if (!$this->aiAudioFile) {
+            return;
+        }
+        $this->authorizeAdmin();
+        try {
+            $transcript = app(AiAutoSetupService::class)->transcribeAudio($this->aiAudioFile);
+            $this->aiAgentBriefing = trim($this->aiAgentBriefing) !== ''
+                ? trim($this->aiAgentBriefing) . "\n" . $transcript
+                : $transcript;
+            $this->feedback = 'Áudio transcrito para o gerador de agente!';
+        } catch (InvalidArgumentException $e) {
+            $this->addError('aiAgentBriefing', $e->getMessage());
+        } finally {
+            $this->aiAudioFile = null;
+        }
+    }
+
+    /** Generates agent fields from free-form text/audio and fills the creation form for review. */
+    public function generateDraftFromBriefing(): void
+    {
+        $this->authorizeAdmin();
+        $this->resetErrorBag('aiAgentBriefing');
+
+        try {
+            $spec = app(AiAutoSetupService::class)->generateAgentFromBriefing($this->empresa, $this->aiAgentBriefing);
+        } catch (InvalidArgumentException $e) {
+            $this->addError('aiAgentBriefing', $e->getMessage());
+
+            return;
+        }
+
+        $this->showCreatePanel = true;
+        $this->novoNome = $spec['nome'];
+        $this->novoTipo = $spec['tipo'];
+        $this->novoObjetivo = $spec['objetivo'];
+        $this->novoTom = $spec['tom'];
+        $this->novasInstrucoes = $spec['instrucoes'];
+        $this->feedback = "Agente '{$spec['nome']}' preenchido pela IA — revise e clique em Criar e Publicar Agora.";
+    }
+
+    /** 1-click flow: generates tailored agent from text/audio briefing, creates and publishes immediately. */
+    public function generateAndPublishFromBriefing(): void
+    {
+        $this->authorizeAdmin();
+        $this->resetErrorBag('aiAgentBriefing');
+
+        try {
+            $spec = app(AiAutoSetupService::class)->generateAgentFromBriefing($this->empresa, $this->aiAgentBriefing);
+            $defaultBases = KnowledgeBase::where('empresa_id', $this->empresa->id)
+                ->where('ativo', true)
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            $service = app(AgentService::class);
+            $agent = $service->create($this->empresa, $spec['nome'], [
+                'objetivo' => $spec['objetivo'],
+                'tom' => $spec['tom'],
+                'instrucoes' => $spec['instrucoes'],
+                'tier' => $spec['tier'],
+                'idioma' => $this->empresa->locale ?: 'pt_BR',
+                'catalogo' => $spec['catalogo'],
+                'handoff' => $spec['handoff'],
+                'max_caracteres' => $spec['max_caracteres'],
+                'base_conhecimento_ids' => $defaultBases,
+            ], $spec['tipo']);
+            $version = $service->publish($agent);
+        } catch (InvalidArgumentException $e) {
+            $this->addError('aiAgentBriefing', $e->getMessage());
+
+            return;
+        }
+
+        app(AuditLogger::class)->record(
+            action: 'agent.auto_created_by_ai',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'agent',
+            targetId: $agent->id,
+            context: ['versao' => $version->versao],
+        );
+
+        $this->aiAgentBriefing = '';
+        $this->selectAgent($agent->id);
+        $this->feedback = "Agente '{$agent->nome}' gerado pela IA e publicado (v{$version->versao})!";
+    }
+
+    public function applyCreatePreset(string $presetKey): void
+    {
+        $this->authorizeAdmin();
+        $preset = self::PRESETS[$presetKey] ?? null;
+        if (!$preset) {
+            return;
+        }
+
+        $this->showCreatePanel = true;
+        $this->novoNome = $preset['nome'];
+        $this->novoTipo = $preset['tipo'];
+        $this->novoObjetivo = $preset['objetivo'];
+        $this->novoTom = $preset['tom'];
+        $this->novasInstrucoes = $preset['instrucoes'];
+        $this->resetValidation();
     }
 
     public function saveAiPersona(): void
@@ -102,9 +276,11 @@ class AgentsManager extends Component
     {
         $agent = $this->empresa->agents()->findOrFail($agentId);
         $this->selectedAgentId = $agent->id;
+        $this->showCreatePanel = false;
         $latest = $agent->versions()->orderByDesc('versao')->first();
         $cfg = $latest?->config ?? [];
 
+        $this->agentNome = (string) $agent->nome;
         $this->objetivo = (string) ($cfg['objetivo'] ?? '');
         $this->instrucoes = (string) ($cfg['instrucoes'] ?? '');
         $this->tom = (string) ($cfg['tom'] ?? '');
@@ -123,6 +299,7 @@ class AgentsManager extends Component
         $this->timeoutSeconds = (int) ($cfg['limites']['timeout_seconds'] ?? 60);
         $this->simVersionId = $agent->published_version_id ?: $latest?->id;
         $this->simResultado = null;
+        $this->resetValidation();
     }
 
     public function toggleEngine(): void
@@ -173,27 +350,13 @@ class AgentsManager extends Component
 
     public function createAgent(): void
     {
-        $this->authorizeAdmin();
-        $this->validate([
-            'novoNome' => 'required|string|max:80',
-            'novoTipo' => 'required|in:' . Agent::TIPO_ATENDIMENTO . ',' . Agent::TIPO_PROSPECCAO . ',' . Agent::TIPO_ESPECIALISTA,
-            'novasInstrucoes' => 'required|string|max:4000',
-        ]);
+        $this->createAgentInternal(publishNow: false);
+    }
 
-        try {
-            $agent = app(AgentService::class)->create($this->empresa, $this->novoNome, [
-                'instrucoes' => $this->novasInstrucoes,
-            ], $this->novoTipo);
-        } catch (InvalidArgumentException $e) {
-            $this->addError('novoNome', $e->getMessage());
-
-            return;
-        }
-
-        $this->reset('novoNome', 'novasInstrucoes');
-        $this->novoTipo = Agent::TIPO_ATENDIMENTO;
-        $this->selectAgent($agent->id);
-        $this->feedback = "Agente '{$agent->nome}' criado em rascunho.";
+    /** 1-click flow: creates the agent, links default knowledge base if available, and publishes immediately. */
+    public function createAndPublishAgent(): void
+    {
+        $this->createAgentInternal(publishNow: true);
     }
 
     public function saveDraft(): void
@@ -204,34 +367,48 @@ class AgentsManager extends Component
             return;
         }
 
+        $version = $this->persistDraft($agent);
+        if (!$version) {
+            return;
+        }
+
+        $this->simVersionId = $version->id;
+        $this->feedback = "Rascunho v{$version->versao} salvo.";
+    }
+
+    /** 1-click flow: saves current edits as a draft and publishes immediately without extra clicks. */
+    public function saveAndPublish(): void
+    {
+        $this->authorizeAdmin();
+        $agent = $this->selectedAgent();
+        if (!$agent) {
+            return;
+        }
+
+        $draft = $this->persistDraft($agent);
+        if (!$draft) {
+            return;
+        }
+
         try {
-            $version = app(AgentService::class)->saveDraft($agent, [
-                'objetivo' => $this->objetivo,
-                'instrucoes' => $this->instrucoes,
-                'tom' => $this->tom,
-                'idioma' => $this->idioma ?: null,
-                'tier' => $this->tier,
-                'max_caracteres' => $this->maxCaracteres,
-                'catalogo' => $this->catalogo,
-                'handoff' => $this->handoff,
-                'ferramentas' => array_values(array_filter(array_map('strval', $this->ferramentas))),
-                'base_conhecimento_ids' => array_values(array_map('intval', $this->baseConhecimentoIds)),
-                'delegados_permitidos' => array_values(array_map('intval', $this->delegadosPermitidos)),
-                'limites' => [
-                    'max_steps' => $this->maxSteps,
-                    'max_tool_calls' => $this->maxToolCalls,
-                    'timeout_seconds' => $this->timeoutSeconds,
-                    'max_delegations' => $this->maxDelegations,
-                    'max_delegation_depth' => $this->maxDelegationDepth,
-                ],
-            ]);
+            $version = app(AgentService::class)->publish($agent->fresh());
         } catch (InvalidArgumentException $e) {
             $this->addError('instrucoes', $e->getMessage());
 
             return;
         }
 
-        $this->feedback = "Rascunho v{$version->versao} salvo.";
+        app(AuditLogger::class)->record(
+            action: 'agent.version_published',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'agent',
+            targetId: $agent->id,
+            context: ['versao' => $version->versao],
+        );
+
+        $this->simVersionId = $version->id;
+        $this->feedback = "Alterações salvas e versão v{$version->versao} publicada!";
     }
 
     public function publish(): void
@@ -259,6 +436,7 @@ class AgentsManager extends Component
             context: ['versao' => $version->versao],
         );
 
+        $this->simVersionId = $version->id;
         $this->feedback = "Versão v{$version->versao} publicada.";
     }
 
@@ -320,6 +498,139 @@ class AgentsManager extends Component
         }
     }
 
+    private function createAgentInternal(bool $publishNow): void
+    {
+        $this->authorizeAdmin();
+        $this->validate([
+            'novoNome' => 'required|string|max:80',
+            'novoTipo' => 'required|in:' . Agent::TIPO_ATENDIMENTO . ',' . Agent::TIPO_PROSPECCAO . ',' . Agent::TIPO_ESPECIALISTA,
+            'novasInstrucoes' => 'required|string|max:4000',
+            'novoObjetivo' => 'nullable|string|max:300',
+            'novoTom' => 'nullable|string|max:120',
+        ]);
+
+        $defaultBases = KnowledgeBase::where('empresa_id', $this->empresa->id)
+            ->where('ativo', true)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $config = array_filter([
+            'objetivo' => trim($this->novoObjetivo),
+            'tom' => trim($this->novoTom),
+            'instrucoes' => trim($this->novasInstrucoes),
+            'base_conhecimento_ids' => $defaultBases,
+        ], fn ($v) => $v !== '' && $v !== null);
+
+        try {
+            $service = app(AgentService::class);
+            $agent = $service->create($this->empresa, $this->novoNome, $config, $this->novoTipo);
+
+            if ($publishNow) {
+                $version = $service->publish($agent);
+                app(AuditLogger::class)->record(
+                    action: 'agent.version_published',
+                    actor: auth()->user(),
+                    empresa: $this->empresa,
+                    targetType: 'agent',
+                    targetId: $agent->id,
+                    context: ['versao' => $version->versao],
+                );
+            }
+        } catch (InvalidArgumentException $e) {
+            $this->addError('novoNome', $e->getMessage());
+
+            return;
+        }
+
+        $this->reset('novoNome', 'novasInstrucoes', 'novoObjetivo', 'novoTom');
+        $this->novoTipo = Agent::TIPO_ATENDIMENTO;
+        $this->selectAgent($agent->id);
+        $this->feedback = $publishNow
+            ? "Agente '{$agent->nome}' criado e publicado!"
+            : "Agente '{$agent->nome}' criado em rascunho.";
+    }
+
+    private function persistDraft(Agent $agent): ?\App\Models\AgentVersion
+    {
+        $cleanName = trim($this->agentNome);
+        if ($cleanName !== '' && $cleanName !== $agent->nome) {
+            try {
+                $agent = app(AgentService::class)->rename($agent, $cleanName);
+                $this->agentNome = $agent->nome;
+            } catch (InvalidArgumentException $e) {
+                $this->addError('agentNome', $e->getMessage());
+
+                return null;
+            }
+        }
+
+        $selectedTools = array_values(array_filter(array_map('strval', $this->ferramentas)));
+        $selectedDelegates = array_values(array_map('intval', $this->delegadosPermitidos));
+
+        // Guard against silent misconfiguration: checking tools/delegates with 0 limit would never run them.
+        if ($selectedTools !== [] && $this->maxToolCalls === 0) {
+            $this->maxToolCalls = 2;
+        }
+        if ($selectedDelegates !== [] && $this->maxDelegations === 0) {
+            $this->maxDelegations = 1;
+        }
+        if (($this->maxToolCalls > 0 || $this->maxDelegations > 0) && $this->maxSteps < 2) {
+            $this->maxSteps = 2;
+        }
+
+        try {
+            $version = app(AgentService::class)->saveDraft($agent, [
+                'objetivo' => $this->objetivo,
+                'instrucoes' => $this->instrucoes,
+                'tom' => $this->tom,
+                'idioma' => $this->idioma ?: null,
+                'tier' => $this->tier,
+                'max_caracteres' => $this->maxCaracteres,
+                'catalogo' => $this->catalogo,
+                'handoff' => $this->handoff,
+                'ferramentas' => $selectedTools,
+                'base_conhecimento_ids' => array_values(array_map('intval', $this->baseConhecimentoIds)),
+                'delegados_permitidos' => $selectedDelegates,
+                'limites' => [
+                    'max_steps' => $this->maxSteps,
+                    'max_tool_calls' => $this->maxToolCalls,
+                    'timeout_seconds' => $this->timeoutSeconds,
+                    'max_delegations' => $this->maxDelegations,
+                    'max_delegation_depth' => $this->maxDelegationDepth,
+                ],
+            ]);
+        } catch (InvalidArgumentException $e) {
+            $this->addError('instrucoes', $e->getMessage());
+
+            return null;
+        }
+
+        $this->syncAgentTools($agent, $selectedTools);
+
+        return $version;
+    }
+
+    /**
+     * Synchronizes checked tools in the agent editor with the tenant-isolated agent_tools pivot table,
+     * so checking a tool in AgentsManager immediately authorizes it for ToolExecutor and AgentEngine.
+     *
+     * @param list<string> $selectedToolNames
+     */
+    private function syncAgentTools(Agent $agent, array $selectedToolNames): void
+    {
+        $hub = app(IntegrationHub::class);
+        $tenantTools = Tool::where('empresa_id', $this->empresa->id)->where('ativo', true)->get();
+
+        foreach ($tenantTools as $tool) {
+            if (in_array($tool->name, $selectedToolNames, true)) {
+                $hub->attachToAgent($agent, $tool);
+            } else {
+                $hub->detachFromAgent($agent, $tool);
+            }
+        }
+    }
+
     private function selectedAgent(): ?Agent
     {
         return $this->selectedAgentId
@@ -336,6 +647,10 @@ class AgentsManager extends Component
     {
         $this->authorizeAdmin();
         $agents = $this->empresa->agents()->orderBy('id')->get();
+        // Conversations each bot holds right now (active in the last 7 days), so a bot paused with chats open is noticed.
+        $openChats = \App\Models\Conversation::where('empresa_id', $this->empresa->id)
+            ->whereNotNull('agent_id')->where('last_message_at', '>=', now()->subDays(7))->where('status', '!=', 'blocked')
+            ->selectRaw('agent_id, count(*) as total')->groupBy('agent_id')->pluck('total', 'agent_id');
         $selected = $this->selectedAgent();
         $versions = $selected
             ? $selected->versions()->orderByDesc('versao')->get()
@@ -345,7 +660,9 @@ class AgentsManager extends Component
             'canAdmin' => true,
             'globalEnabled' => (bool) config('agents.engine_enabled'),
             'prospectingGlobalEnabled' => (bool) config('agents.prospecting_enabled'),
+            'presets' => self::PRESETS,
             'agents' => $agents,
+            'openChats' => $openChats,
             'selected' => $selected,
             'versions' => $versions,
             'availableTools' => Tool::where('empresa_id', $this->empresa->id)->where('ativo', true)->orderBy('name')->get(),

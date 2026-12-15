@@ -18,7 +18,15 @@ class IntegrationHub
 {
     private const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
-    private const INTERNAL_ACTIONS = ['search_contacts', 'create_lead', 'handoff'];
+    private const INTERNAL_ACTIONS = [
+        'search_contacts',
+        'create_lead',
+        'handoff',
+        'get_lead_context',
+        'update_custom_field',
+        'check_availability',
+        'book_meeting',
+    ];
 
     public function __construct(private readonly SafeHttp $http) {}
 

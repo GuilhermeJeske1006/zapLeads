@@ -94,6 +94,7 @@
                         <button type="button" wire:click="applyPreset('handoff')" class="ui-btn ui-btn-sm ui-btn-secondary">Triagem + Handoff</button>
                         <button type="button" wire:click="applyPreset('espera')" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Espera 24h') }}</button>
                         <button type="button" wire:click="applyPreset('aprovacao')" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Aprovação Humana') }}</button>
+                        <button type="button" wire:click="applyPreset('tool_externa')" class="ui-btn ui-btn-sm ui-btn-secondary">Consulta Externa (Tool HTTP)</button>
                     </div>
                 @endif
                 <div>

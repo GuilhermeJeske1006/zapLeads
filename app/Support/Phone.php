@@ -53,12 +53,13 @@ class Phone
     }
 
     /**
-     * A contact whose number WhatsApp hides ("lid:201843727138927"). It is an id, not a number:
-     * keep it as it came and never reduce it to digits.
+     * A contact whose number WhatsApp hides: a linked device's "lid:201843727138927", or the Cloud
+     * API's business-scoped user id "bsuid:BR.1a2b...". It is an id, not a number: keep it as it
+     * came and never reduce it to digits.
      */
     public static function isLid(?string $raw): bool
     {
-        return (bool) preg_match('/^lid:\d+$/i', trim((string) $raw));
+        return (bool) preg_match('/^(lid:\d+|bsuid:[A-Z]{2}\.[A-Za-z0-9.]{1,128})$/i', trim((string) $raw));
     }
 
     /** @return 'mobile'|'fixed'|'fixed_or_mobile'|'toll_free'|'voip'|'unknown' */

@@ -75,6 +75,36 @@ class ScheduledCallbackTest extends TestCase
             && $r['Body'] === __('callbacks.follow_up'))));
     }
 
+    public function test_the_callback_takes_up_the_earlier_conversation_when_the_ai_wrote_it(): void
+    {
+        $this->respond('Me chame amanhã às 14h.', $this->request());
+        $callback = ScheduledCallback::sole();
+        config(['prospecting.memoria_ia' => true]);
+        $text = 'Oi! Voltando ao que conversamos sobre os pedidos de sábado. Quer que eu mostre como funciona?';
+        $this->partialMock(AIService::class)->shouldReceive('gerarFollowUp')->once()
+            ->withArgs(fn ($empresa, array $lead, string $tarefa) => $tarefa === 'retorno_combinado')
+            ->andReturn($text);
+
+        $this->travelTo($callback->due_at);
+        $this->assertSame(1, app(CallbackService::class)->sendDue());
+
+        $message = $callback->fresh()->message;
+        $this->assertSame($text, $message->message);
+    }
+
+    public function test_the_callback_falls_back_to_the_fixed_text_when_the_ai_fails(): void
+    {
+        $this->respond('Me chame amanhã às 14h.', $this->request());
+        $callback = ScheduledCallback::sole();
+        config(['prospecting.memoria_ia' => true]);
+        $this->partialMock(AIService::class)->shouldReceive('gerarFollowUp')->andThrow(new \RuntimeException('down'));
+
+        $this->travelTo($callback->due_at);
+        $this->assertSame(1, app(CallbackService::class)->sendDue());
+
+        $this->assertSame(__('callbacks.follow_up'), $callback->fresh()->message->message);
+    }
+
     public function test_referral_with_future_time_is_not_approached_before_the_agreed_time(): void
     {
         app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, '+5547996918841', 'written_request', 'Destinatário fictício autorizou previamente o contato.');

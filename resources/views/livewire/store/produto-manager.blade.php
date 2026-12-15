@@ -1,6 +1,6 @@
 <div>
     {{-- Header --}}
-    <div class="flex items-center justify-between mb-6">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h2 class="text-lg font-semibold text-white">{{ __('messages.products') }}</h2>
         <button wire:click="openCreate"
                 class="ui-btn ui-btn-primary flex gap-2">
@@ -12,7 +12,7 @@
     </div>
 
     {{-- Grid --}}
-    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+    <div class="grid grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
         @forelse ($produtos as $produto)
             <div class="ui-card overflow-hidden group p-0">
                 <div class="aspect-square bg-gray-800 relative overflow-hidden">
@@ -23,7 +23,7 @@
                     <div class="absolute top-2 right-2 flex gap-1">
                         <button wire:click="openEdit({{ $produto->id }})"
                                 aria-label="{{ __('messages.edit') }}: {{ $produto->nome }}"
-                                class="w-7 h-7 bg-gray-900/80 hover:bg-gray-800 rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity focus:opacity-100">
+                                class="w-11 h-11 sm:w-8 sm:h-8 bg-gray-900/80 hover:bg-gray-800 rounded-lg flex items-center justify-center product-action opacity-100 sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity focus:opacity-100">
                             <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                             </svg>
@@ -31,7 +31,7 @@
                         <button wire:click="delete({{ $produto->id }})"
                                 wire:confirm="{{ __('messages.confirm_delete') }}"
                                 aria-label="{{ __('messages.delete') }}: {{ $produto->nome }}"
-                                class="w-7 h-7 bg-red-900/80 hover:bg-red-800 rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity focus:opacity-100">
+                                class="w-11 h-11 sm:w-8 sm:h-8 bg-red-900/80 hover:bg-red-800 rounded-lg flex items-center justify-center product-action opacity-100 sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity focus:opacity-100">
                             <svg class="w-3.5 h-3.5 text-red-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
                             </svg>
@@ -39,16 +39,16 @@
                     </div>
                 </div>
                 <div class="p-3">
-                    <div class="flex items-start justify-between gap-2">
-                        <p class="text-sm font-medium text-white leading-tight truncate">{{ $produto->nome }}</p>
+                    <p class="text-sm font-medium text-white leading-5 line-clamp-2 min-h-10 break-words" title="{{ $produto->nome }}">{{ $produto->nome }}</p>
+                    <div class="flex items-center justify-between gap-1 mt-1">
+                        <p class="text-xs sm:text-sm font-bold text-green-400 whitespace-nowrap">{{ $produto->preco_formatado }}</p>
                         <button wire:click="toggleAtivo({{ $produto->id }})"
                                 aria-label="{{ $produto->ativo ? __('messages.deactivate') : __('messages.activate') }}: {{ $produto->nome }}"
                                 aria-pressed="{{ $produto->ativo ? 'true' : 'false' }}"
-                                class="flex-shrink-0 w-4 h-4 rounded-full mt-0.5 transition-colors
-                                       {{ $produto->ativo ? 'bg-green-500' : 'bg-gray-600' }}">
+                                class="shrink-0 w-11 h-11 sm:w-6 sm:h-6 flex items-center justify-center">
+                            <span class="w-3 h-3 rounded-full transition-colors {{ $produto->ativo ? 'bg-green-500' : 'bg-gray-600' }}"></span>
                         </button>
                     </div>
-                    <p class="text-sm font-bold text-green-400 mt-1">{{ $produto->preco_formatado }}</p>
                 </div>
             </div>
         @empty
@@ -62,17 +62,17 @@
 
     {{-- Modal --}}
     @if ($showModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+        <div class="fixed inset-0 z-50 p-4 flex items-center justify-center bg-black/60 backdrop-blur-sm"
              role="dialog" aria-modal="true" aria-labelledby="produto-modal-title"
              x-data x-trap.noscroll="true" x-on:keydown.escape.window="$wire.set('showModal', false)">
-            <div class="ui-card w-full max-w-md mx-4 shadow-2xl p-0">
+            <div class="ui-card w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl p-0">
                 <div class="flex items-center justify-between px-6 py-4 border-b border-gray-800">
                     <h3 id="produto-modal-title" class="text-base font-semibold text-white">
                         {{ $editingId ? __('messages.edit_product') : __('messages.add_product') }}
                     </h3>
                     <button wire:click="$set('showModal', false)"
                             aria-label="{{ __('messages.close') }}"
-                            class="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+                            class="w-11 h-11 flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                         </svg>

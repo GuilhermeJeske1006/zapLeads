@@ -7,8 +7,10 @@ use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\ProspectingSearch;
 use App\Services\Geo\GeocodingService;
+use App\Services\Places\PlacesDatabase;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
+use App\Services\Prospecting\ReceitaProspecting;
 use App\Support\Endereco;
 use App\Support\NomeNormalizer;
 use Illuminate\Support\Collection;
@@ -51,23 +53,56 @@ class ProspectingWizard extends Component
 
     // Passo 1 — perfil
     public string $descricaoEmpresa = '';
+
     /** @var list<string> */
     public array $tiposCliente = [];
+
     public string $onde = 'empresa';
+
     public string $localBusca = '';
+
     public ?float $customLat = null;
+
     public ?float $customLng = null;
+
     public string $customLocationLabel = '';
+
     public float $raioBuscaKm = 5;
+
+    public string $fonte = 'mapas';
+
+    public string $receitaUf = '';
+
+    public string $receitaMunicipio = '';
+
+    public string $receitaCnaes = '';
+
+    public array $receitaPortes = [];
+
+    public string $receitaAberturaDesde = '';
+
+    public string $receitaAberturaAte = '';
+
+    public function updatedFonte(): void
+    {
+        $this->resetValidation();
+        if ($this->fonte === 'receita') {
+            $this->soWhatsApp = false;
+            $this->notaMin = '';
+        }
+    }
 
     // Filtros: chosen in step 1 with the search, applied (and changeable) in step 2.
     public bool $soWhatsApp = true;
+
     public bool $semSite = false;
+
     public string $notaMin = '';
 
     // Passo 2 — resultados
     /** @var list<int> lead ids in the order first shown: scores change while contacts are found, rows don't jump. */
     public array $ordem = [];
+
     /** @var list<int|string> */
     public array $selecionados = [];
 
@@ -78,7 +113,7 @@ class ProspectingWizard extends Component
         $this->raioBuscaKm = (float) ($this->empresa->raio_atendimento ?: 5);
         $this->onde = $this->hasCompanyLocation() ? 'empresa' : 'outro';
 
-        if (!in_array($this->passo, self::STEPS, true)) {
+        if (! in_array($this->passo, self::STEPS, true)) {
             $this->passo = 'perfil';
         }
 
@@ -103,7 +138,7 @@ class ProspectingWizard extends Component
 
     public function irPara(string $passo): void
     {
-        if (!in_array($passo, self::STEPS, true) || ($passo === 'resultados' && !$this->search())) {
+        if (! in_array($passo, self::STEPS, true) || ($passo === 'resultados' && ! $this->search())) {
             return;
         }
 
@@ -115,7 +150,7 @@ class ProspectingWizard extends Component
 
     public function updatedPasso(string $passo): void
     {
-        if (!in_array($passo, self::STEPS, true)) {
+        if (! in_array($passo, self::STEPS, true)) {
             $this->passo = 'perfil';
         }
     }
@@ -134,14 +169,14 @@ class ProspectingWizard extends Component
     #[On('prospecting-map:location')]
     public function setCustomLocation($lat = null, $lng = null, string $label = ''): void
     {
-        if (!is_numeric($lat) || !is_numeric($lng) || abs((float) $lat) > 90 || abs((float) $lng) > 180) {
+        if (! is_numeric($lat) || ! is_numeric($lng) || abs((float) $lat) > 90 || abs((float) $lng) > 180) {
             return;
         }
 
         $this->onde = 'outro';
         $this->customLat = (float) $lat;
         $this->customLng = (float) $lng;
-        $this->customLocationLabel = mb_substr(trim($label) ?: number_format($this->customLat, 5) . ', ' . number_format($this->customLng, 5), 0, 150);
+        $this->customLocationLabel = mb_substr(trim($label) ?: number_format($this->customLat, 5).', '.number_format($this->customLng, 5), 0, 150);
         $this->localBusca = $this->customLocationLabel;
     }
 
@@ -161,8 +196,9 @@ class ProspectingWizard extends Component
         if (mb_strlen(trim($this->localBusca)) < 2) {
             return;
         }
-        if (!$this->resolveCustomLocation()) {
+        if (! $this->resolveCustomLocation()) {
             $this->addError('localBusca', __('messages.prospecting_place_not_found'));
+
             return;
         }
 
@@ -172,30 +208,56 @@ class ProspectingWizard extends Component
     public function buscar(): void
     {
         $this->tiposCliente = self::cleanTipos($this->tiposCliente);
+        $registry = $this->fonte === 'receita';
 
         $this->validate([
+            'fonte' => 'required|in:mapas,receita',
             'descricaoEmpresa' => 'required|string|min:10|max:2000',
-            'tiposCliente'     => 'required|array|min:1|max:10',
-            'tiposCliente.*'   => 'string|min:2|max:80',
-            'onde'             => 'required|in:empresa,outro',
-            'localBusca'       => 'required_if:onde,outro|nullable|string|min:2|max:150',
-            'raioBuscaKm'      => 'required|numeric|min:1',
-            'notaMin'          => 'nullable|in:' . implode(',', self::RATINGS),
+            'tiposCliente' => 'required|array|min:1|max:10',
+            'tiposCliente.*' => 'string|min:2|max:80',
+            'onde' => 'required|in:empresa,outro',
+            'localBusca' => $registry ? 'nullable|string|max:150' : 'required_if:onde,outro|nullable|string|min:2|max:150',
+            'raioBuscaKm' => 'required|numeric|min:1',
+            'notaMin' => 'nullable|in:'.implode(',', self::RATINGS),
         ], [
             'descricaoEmpresa.required' => __('messages.prospecting_describe_required'),
-            'descricaoEmpresa.min'      => __('messages.prospecting_describe_required'),
-            'tiposCliente.required'     => __('messages.prospecting_customer_required'),
-            'tiposCliente.min'          => __('messages.prospecting_customer_required'),
-            'localBusca.required_if'    => __('messages.prospecting_place_required'),
+            'descricaoEmpresa.min' => __('messages.prospecting_describe_required'),
+            'tiposCliente.required' => __('messages.prospecting_customer_required'),
+            'tiposCliente.min' => __('messages.prospecting_customer_required'),
+            'localBusca.required_if' => __('messages.prospecting_place_required'),
         ]);
 
-        if ($this->onde === 'empresa' && !$this->hasCompanyLocation()) {
+        if ($registry) {
+            $this->validate([
+                'receitaUf' => ['required', 'regex:/^[A-Z]{2}$/'],
+                'receitaMunicipio' => 'required|string|min:2|max:100',
+                'receitaCnaes' => ['required', 'string', 'max:250', 'regex:/^\s*\d{4}[-]?\d[\/]?\d{2}(?:[\s,;]+\d{4}[-]?\d[\/]?\d{2})*\s*$/'],
+                'receitaPortes' => 'array|max:4', 'receitaPortes.*' => 'in:MEI,ME,EPP,DEMAIS',
+                'receitaAberturaDesde' => 'nullable|date_format:Y-m-d',
+                'receitaAberturaAte' => 'nullable|date_format:Y-m-d'.($this->receitaAberturaDesde !== '' ? '|after_or_equal:receitaAberturaDesde' : ''),
+            ]);
+            if (count(preg_split('/[\s,;]+/', trim($this->receitaCnaes), -1, PREG_SPLIT_NO_EMPTY)) > 20) {
+                $this->addError('receitaCnaes', __('prospecting.cnaes_hint'));
+
+                return;
+            }
+            $coverage = app(ReceitaProspecting::class)->coverage();
+            if (($this->empresa->country ?: 'BR') !== 'BR' || ! $coverage['available'] || ! in_array($this->receitaUf, $coverage['states'], true)) {
+                $this->addError('receitaUf', __('prospecting.receita_no_coverage'));
+
+                return;
+            }
+        }
+
+        if (! $registry && $this->onde === 'empresa' && ! $this->hasCompanyLocation()) {
             $this->addError('onde', __('messages.prospecting_company_address_missing'));
+
             return;
         }
 
-        if ($this->onde === 'outro' && !$this->resolveCustomLocation()) {
+        if (! $registry && $this->onde === 'outro' && ! $this->resolveCustomLocation()) {
             $this->addError('localBusca', __('messages.prospecting_place_not_found'));
+
             return;
         }
 
@@ -208,16 +270,16 @@ class ProspectingWizard extends Component
         $custom = $this->onde === 'outro';
 
         $this->start(ProspectingSearch::create([
-            'empresa_id'        => $this->empresa->id,
+            'empresa_id' => $this->empresa->id,
             'descricao_empresa' => $this->descricaoEmpresa,
-            'tipo_cliente'      => implode(', ', $this->tiposCliente),
-            'latitude'          => $custom ? $this->customLat : (float) $this->empresa->latitude,
-            'longitude'         => $custom ? $this->customLng : (float) $this->empresa->longitude,
-            'radius_km'         => $this->raioBuscaKm,
-            'local_label'       => $custom ? $this->customLocationLabel : null,
-            'filtros'           => $this->filtros(),
-            'keywords'          => [],
-            'status'            => 'queued',
+            'tipo_cliente' => implode(', ', $this->tiposCliente),
+            'latitude' => $registry ? null : ($custom ? $this->customLat : (float) $this->empresa->latitude),
+            'longitude' => $registry ? null : ($custom ? $this->customLng : (float) $this->empresa->longitude),
+            'radius_km' => $this->raioBuscaKm,
+            'local_label' => $registry ? trim($this->receitaMunicipio).' - '.$this->receitaUf : ($custom ? $this->customLocationLabel : null),
+            'filtros' => $this->filtros(),
+            'keywords' => [],
+            'status' => 'queued',
         ]));
     }
 
@@ -225,13 +287,13 @@ class ProspectingWizard extends Component
     public function buscarDeNovo(int $searchId): void
     {
         $old = $this->empresa->prospectingSearches()->find($searchId);
-        if (!$old) {
+        if (! $old) {
             return;
         }
 
         $this->start($old->replicate(['keywords', 'status', 'stage', 'progress', 'results_count', 'error'])->fill([
             'keywords' => [],
-            'status'   => 'queued',
+            'status' => 'queued',
         ]));
     }
 
@@ -272,7 +334,7 @@ class ProspectingWizard extends Component
     public function updated(string $property): void
     {
         if (in_array($property, ['soWhatsApp', 'semSite', 'notaMin'], true)) {
-            if (!in_array($this->notaMin, ['', ...self::RATINGS], true)) {
+            if (! in_array($this->notaMin, ['', ...self::RATINGS], true)) {
                 $this->notaMin = '';
             }
             $this->pushMap();
@@ -298,6 +360,7 @@ class ProspectingWizard extends Component
     {
         if (count($this->selecionados) > self::BULK_LIMIT) {
             $this->dispatch('toast', type: 'error', message: __('messages.bulk_outreach_limit', ['max' => self::BULK_LIMIT]));
+
             return;
         }
 
@@ -311,6 +374,7 @@ class ProspectingWizard extends Component
             // A first message only to who wasn't approached yet; the others are in the pipeline.
             if ($lead->status !== 'novo') {
                 $skipped++;
+
                 continue;
             }
 
@@ -326,12 +390,13 @@ class ProspectingWizard extends Component
 
         if ($queued === 0) {
             $this->dispatch('toast', type: 'error', message: __('messages.bulk_outreach_none'));
+
             return;
         }
 
         $message = trans_choice('messages.bulk_outreach_queued', $queued, ['count' => $queued]);
         if ($skipped > 0) {
-            $message .= ' ' . trans_choice('messages.bulk_outreach_skipped', $skipped, ['count' => $skipped]);
+            $message .= ' '.trans_choice('messages.bulk_outreach_skipped', $skipped, ['count' => $skipped]);
         }
 
         $this->dispatch('toast', type: 'success', message: $message);
@@ -360,7 +425,7 @@ class ProspectingWizard extends Component
             (string) $search->local_label,
         );
 
-        $this->pushMap();
+        $this->syncResults();
     }
 
     private function openSearch(ProspectingSearch $search): void
@@ -375,7 +440,7 @@ class ProspectingWizard extends Component
     private function syncResults(): void
     {
         $search = $this->search();
-        if (!$search) {
+        if (! $search) {
             return;
         }
 
@@ -401,6 +466,13 @@ class ProspectingWizard extends Component
     private function applyFilters(ProspectingSearch $search): void
     {
         $filtros = $search->filtros ?? [];
+        $this->fonte = ($filtros['fonte'] ?? null) === 'receita' ? 'receita' : 'mapas';
+        $this->receitaUf = $filtros['uf'] ?? '';
+        $this->receitaMunicipio = $filtros['municipio'] ?? '';
+        $this->receitaCnaes = implode(', ', $filtros['cnaes'] ?? []);
+        $this->receitaPortes = $filtros['portes'] ?? [];
+        $this->receitaAberturaDesde = $filtros['abertura_desde'] ?? '';
+        $this->receitaAberturaAte = $filtros['abertura_ate'] ?? '';
         $this->soWhatsApp = (bool) ($filtros['so_whatsapp'] ?? false);
         $this->semSite = (bool) ($filtros['sem_site'] ?? false);
         $this->notaMin = in_array((string) ($filtros['nota_min'] ?? ''), self::RATINGS, true) ? (string) $filtros['nota_min'] : '';
@@ -408,10 +480,19 @@ class ProspectingWizard extends Component
 
     private function filtros(): array
     {
-        return [
+        $registry = $this->fonte === 'receita' ? [
+            'fonte' => 'receita', 'uf' => $this->receitaUf, 'municipio' => trim($this->receitaMunicipio),
+            'cnaes' => array_values(array_unique(array_map(fn ($code) => preg_replace('/\D/', '', $code),
+                preg_split('/[\s,;]+/', trim($this->receitaCnaes), -1, PREG_SPLIT_NO_EMPTY)))),
+            'portes' => $this->receitaPortes,
+            'abertura_desde' => $this->receitaAberturaDesde ?: null,
+            'abertura_ate' => $this->receitaAberturaAte ?: null,
+        ] : [];
+
+        return $registry + [
             'so_whatsapp' => $this->soWhatsApp,
-            'sem_site'    => $this->semSite,
-            'nota_min'    => $this->notaMin !== '' ? $this->notaMin : null,
+            'sem_site' => $this->semSite,
+            'nota_min' => $this->notaMin !== '' ? $this->notaMin : null,
         ];
     }
 
@@ -434,7 +515,7 @@ class ProspectingWizard extends Component
         }
 
         $hit = $this->geocodeCity($typed) ?? $this->geocodeNearCompany($typed);
-        if (!$hit) {
+        if (! $hit) {
             return false;
         }
 
@@ -470,8 +551,8 @@ class ProspectingWizard extends Component
 
         // No coordinates to lean on: the city's name narrows it.
         $city = trim((string) $this->empresa->cidade);
-        if ($city !== '' && !str_contains(mb_strtolower($typed), mb_strtolower($city))) {
-            $typed .= ' ' . $city;
+        if ($city !== '' && ! str_contains(mb_strtolower($typed), mb_strtolower($city))) {
+            $typed .= ' '.$city;
         }
 
         return app(GeocodingService::class)->geocode($typed);
@@ -497,7 +578,7 @@ class ProspectingWizard extends Component
 
     private function passesFilters(Lead $lead): bool
     {
-        if ($this->soWhatsApp && !self::probableWhatsApp($lead)) {
+        if ($this->soWhatsApp && ! self::probableWhatsApp($lead)) {
             return false;
         }
 
@@ -520,14 +601,14 @@ class ProspectingWizard extends Component
 
     private static function approachable(Lead $lead): bool
     {
-        return $lead->status === 'novo' && $lead->telefone_e164 !== null && !$lead->isOptedOut();
+        return $lead->status === 'novo' && $lead->telefone_e164 !== null && ! $lead->isOptedOut();
     }
 
     /** Markers for the results map, after a change the list shows too. */
     private function pushMap(): void
     {
         $search = $this->search();
-        if (!$search) {
+        if (! $search || $search->latitude === null || $search->longitude === null) {
             return;
         }
 
@@ -544,10 +625,10 @@ class ProspectingWizard extends Component
         return $leads
             ->filter(fn (Lead $lead) => $lead->latitude && $lead->longitude)
             ->map(fn (Lead $lead) => [
-                'id'    => $lead->id,
-                'nome'  => $lead->nome,
-                'lat'   => $lead->latitude,
-                'lng'   => $lead->longitude,
+                'id' => $lead->id,
+                'nome' => $lead->nome,
+                'lat' => $lead->latitude,
+                'lng' => $lead->longitude,
                 'score' => (int) $lead->lead_score,
             ])
             ->values()
@@ -575,14 +656,28 @@ class ProspectingWizard extends Component
         $leads = $this->passo === 'resultados' ? $this->visibleLeads() : collect();
 
         return view('livewire.prospecting.prospecting-wizard', [
-            'search'     => $search,
-            'leads'      => $leads,
-            'markers'    => self::markers($leads),
+            'search' => $search,
+            'leads' => $leads,
+            'markers' => self::markers($leads),
             'totalLeads' => count($this->ordem),
-            'history'    => $this->empresa->prospectingSearches()->latest('id')->limit(self::HISTORY)->get(),
+            'history' => $this->empresa->prospectingSearches()->latest('id')->limit(self::HISTORY)->get(),
             'pendingDrafts' => $this->empresa->outreachDrafts()->whereIn('status', ['generating', 'draft'])->count(),
             'enrichment' => $search?->stage === 'enriching' ? $search->enrichmentProgress() : null,
             'placesLimited' => config('places.provider') === 'mapbox',
+            'receitaCoverage' => app(ReceitaProspecting::class)->coverage(),
+            'mapCoverage' => $this->mapCoverage(),
         ]);
+    }
+
+    private function mapCoverage(): ?string
+    {
+        if (config('places.provider') !== 'overture') {
+            return null;
+        }
+        try {
+            return app(PlacesDatabase::class)->meta('area') ?: __('prospecting.coverage_unavailable');
+        } catch (\Throwable) {
+            return __('prospecting.coverage_unavailable');
+        }
     }
 }

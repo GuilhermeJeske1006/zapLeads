@@ -25,7 +25,10 @@ class OpportunityFollowUp
         if ($manual) {
             return $this->action('manual_follow_up', $manual->due_at, 'human', $manual->source_key);
         }
-        $conversation = $lead->empresa->conversations()->where('telefone_e164', $lead->telefone_e164)->first();
+        // Without a phone there is no conversation to match: a null would pick any hidden number's.
+        $conversation = $lead->telefone_e164
+            ? $lead->empresa->conversations()->where('telefone_e164', $lead->telefone_e164)->first()
+            : null;
         if ($conversation && !$conversation->botMayReply()) {
             $kind = $conversation->status === 'blocked' ? 'validate_contact' : 'human_review';
 

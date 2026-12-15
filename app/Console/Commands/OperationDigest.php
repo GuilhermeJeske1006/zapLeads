@@ -43,6 +43,7 @@ class OperationDigest extends Command
                     ];
                     $metrics += app(\App\Services\Metrics\FunnelReport::class)->outcomes($empresa->id, $since);
                     $empresa->user->notifyNow((new DigestNotification($metrics))->locale($empresa->locale ?: 'pt_BR'));
+                    app(\App\Services\Autopilot\OwnerWhatsAppNotifier::class)->notifyDigest($empresa, $metrics);
                     $empresa->update(['piloto_ultimo_resumo_at' => now()]);
                 });
             } catch (\Throwable $e) {

@@ -29,30 +29,29 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
     @stack('styles')
+    <x-brand-theme />
     <style>
         [x-cloak] { display: none !important; }
-        :root { --brand-primary: {{ $brand->primaryColor() }}; --brand-solid: {{ $brand->solidPrimaryColor() }}; --brand-bg: {{ $brand->backgroundColor() }}; }
-        .brand-accent { color: var(--brand-primary, #16a34a); }
-        html[data-theme="light"] body, html[data-theme="light"] #main-content { background-color: #f8fafc !important; }
     </style>
 </head>
-<body class="bg-gray-950 text-gray-100 font-inter antialiased" style="background-color: var(--brand-bg, #030712);" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false">
+<body class="app-layout bg-gray-950 text-gray-100 font-inter antialiased" style="background-color: var(--brand-bg, #030712);" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false" @resize.window="if (window.innerWidth >= 768) sidebarOpen = false">
 
 <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-green-500 focus:text-black focus:rounded-lg focus:font-medium focus:text-sm">{{ __('messages.skip_to_content') }}</a>
 
-<div class="flex h-screen overflow-hidden">
+<div class="flex h-full overflow-hidden">
     {{-- Sidebar: fixed column from md up, a drawer below it --}}
     <div x-show="sidebarOpen" x-cloak x-transition.opacity class="fixed inset-0 z-40 bg-black/60 md:hidden" @click="sidebarOpen = false" aria-hidden="true"></div>
 
     <aside id="app-sidebar"
+           x-trap.inert.noscroll="sidebarOpen && window.innerWidth < 768"
            class="hidden md:flex flex-col w-64 bg-gray-900 border-r border-gray-800 flex-shrink-0"
            :class="sidebarOpen &&'max-md:flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-2xl'">
         {{-- Logo --}}
-        <div class="flex items-center gap-3 px-6 py-5 border-b border-gray-800">
-            <img src="{{ $brand->logoUrl() }}" alt="" class="h-8">
-            <span class="text-lg font-bold text-white">{{ $brandName }}</span>
+        <div class="flex items-center gap-3 px-6 py-5 border-b border-gray-800 min-w-0">
+            <img src="{{ $brand->logoUrl() }}" alt="" class="h-8 max-w-12 object-contain shrink-0">
+            <span class="text-lg font-bold text-white truncate" title="{{ $brandName }}">{{ $brandName }}</span>
             <button type="button" @click="sidebarOpen = false" aria-label="{{ __('messages.close_menu') }}"
-                    class="md:hidden ml-auto w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white rounded-lg">
+                    class="md:hidden ml-auto shrink-0 w-11 h-11 flex items-center justify-center text-gray-400 hover:text-white rounded-lg">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
         </div>
@@ -129,16 +128,16 @@
         {{-- Topbar --}}
         <header class="bg-gray-900 border-b border-gray-800 px-4 sm:px-6 py-4 flex items-center gap-3 sm:gap-4">
             <button type="button" @click="sidebarOpen = true" aria-controls="app-sidebar" :aria-expanded="sidebarOpen.toString()" aria-label="{{ __('messages.open_menu') }}"
-                    class="md:hidden w-9 h-9 -ml-1 flex items-center justify-center text-gray-300 hover:text-white hover:bg-gray-800 rounded-lg">
+                    class="md:hidden shrink-0 w-11 h-11 -ml-1 flex items-center justify-center text-gray-300 hover:text-white hover:bg-gray-800 rounded-lg">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
-            <h1 class="text-lg font-semibold text-white truncate">{{ $title ?? '' }}</h1>
+            <h1 class="min-w-0 text-base sm:text-lg font-semibold text-white truncate" title="{{ $title ?? '' }}">{{ $title ?? '' }}</h1>
             @if (auth()->user()?->isMasterAdmin() && request()->routeIs('admin.*'))
                 <span class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-violet-500/30 bg-violet-500/15 text-violet-200 shrink-0">
                     Superadmin
                 </span>
             @endif
-            <div class="ml-auto flex items-center gap-2">
+            <div class="ml-auto flex shrink-0 items-center gap-2">
                 <a href="{{ route('lang.switch', 'pt_BR') }}" lang="pt-BR" title="Português" @if (app()->getLocale() === 'pt_BR') aria-current="true" @endif
                    class="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center px-2.5 py-1.5 sm:px-2 sm:py-1 text-xs rounded    {{ app()->getLocale() === 'pt_BR' ? 'bg-green-600 text-white' : 'text-gray-300 hover:text-white' }}">PT</a>
                 <a href="{{ route('lang.switch', 'es') }}" lang="es" title="Español" @if (app()->getLocale() === 'es') aria-current="true" @endif
@@ -168,7 +167,7 @@
     x-transition
     :role="type === 'error' ? 'alert' : 'status'"
     :aria-live="type === 'error' ? 'assertive' : 'polite'"
-    class="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl text-sm font-medium shadow-lg"
+    class="fixed bottom-4 right-4 max-w-[calc(100%-2rem)] sm:bottom-6 sm:right-6 z-50 px-4 py-3 rounded-xl text-sm font-medium shadow-lg break-words"
     :class="{ success:'bg-green-600 text-white', info: 'bg-gray-700 text-white' }[type] ?? 'bg-red-600 text-white'"
     style="display:none"
 >

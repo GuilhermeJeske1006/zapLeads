@@ -7,20 +7,23 @@
         'superadmin' => 'Superadmin',
     ];
     $roleLabel = $roleLabels[$userRole ?? 'owner'] ?? __('Admin da Empresa');
+    $counts = $studioCounts ?? [];
     $tabs = $isSuperadminMode
         ? [
-            'agentes' => 'Agentes IA',
-            'workflows' => 'Fluxos (Workflows)',
-            'integracoes' => 'Integrações & Ferramentas',
-            'templates' => 'Templates & Campos',
-            'conhecimento' => 'Conhecimento',
-            'operacoes' => 'Operações',
+            'agentes' => ['label' => 'Agentes IA', 'count' => $counts['agentes'] ?? null],
+            'workflows' => ['label' => 'Fluxos', 'count' => $counts['workflows'] ?? null],
+            'integracoes' => ['label' => 'Integrações', 'count' => $counts['integracoes'] ?? null],
+            'templates' => ['label' => 'Templates', 'count' => null],
+            'conhecimento' => ['label' => 'Conhecimento', 'count' => $counts['conhecimento'] ?? null],
+            'operacoes' => ['label' => 'Operações', 'count' => null],
         ]
         : [
-            'conhecimento' => __('Base de Conhecimento'),
-            'membros' => __('Equipe & Permissões'),
-            'operacoes' => __('Operações'),
+            'conhecimento' => ['label' => __('Base de Conhecimento'), 'count' => null],
+            'membros' => ['label' => __('Equipe & Permissões'), 'count' => null],
+            'operacoes' => ['label' => __('Operações'), 'count' => null],
         ];
+    $activeDomain = $isSuperadminMode ? $empresa->domains()->where('status', 'active')->value('hostname') : null;
+    $anthropic30d = (float) ($anthropic30dUsd ?? 0.0);
 @endphp
 
 <x-app-layout>
@@ -30,22 +33,37 @@
 
     <div class="space-y-6">
         @if ($isSuperadminMode)
-            <div class="p-4 rounded-xl border border-violet-500/30 bg-violet-500/10 flex flex-wrap items-center justify-between gap-3">
-                <div class="min-w-0">
-                    <p class="text-xs font-semibold uppercase tracking-wider text-violet-300">
-                        Painel Admin — Agentes &amp; Fluxos Personalizados
-                    </p>
-                    <p class="text-sm text-white mt-0.5">
-                        Configurando <strong>{{ $empresa->nome }}</strong> (#{{ $empresa->id }}).
-                        <span class="text-gray-300">Agentes IA, fluxos, integrações, templates e personalidade da IA são exclusivos do Painel Admin.</span>
+            <div class="p-4 sm:p-5 rounded-2xl border border-violet-500/30 bg-gradient-to-r from-violet-500/15 via-violet-500/5 to-gray-900 flex flex-wrap items-center justify-between gap-4">
+                <div class="min-w-0 space-y-1.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <p class="text-[11px] font-semibold uppercase tracking-wider text-violet-300">
+                            Painel Admin — Agentes &amp; Fluxos Personalizados
+                        </p>
+                        <span class="ui-badge {{ $empresa->agent_engine_ativo ? 'ui-badge-green' : 'ui-badge-neutral' }}">
+                            {{ $empresa->agent_engine_ativo ? 'Motor IA Ativo' : 'Bot Legado' }}
+                        </span>
+                        @if ($activeDomain)
+                            <span class="ui-badge ui-badge-blue font-mono">{{ $activeDomain }}</span>
+                        @elseif ($empresa->slug)
+                            <span class="ui-badge ui-badge-neutral font-mono">/loja/{{ $empresa->slug }}</span>
+                        @endif
+                    </div>
+                    <p class="text-sm text-white">
+                        Configurando <strong>{{ $empresa->nome }}</strong> <span class="text-gray-400">(#{{ $empresa->id }})</span>
+                        <span class="text-gray-300"> · </span>
+                        <a href="{{ route('admin.costs.index', ['empresa' => $empresa->id]) }}"
+                           class="text-xs text-violet-300 hover:text-violet-200 hover:underline tabular-nums">
+                            Anthropic 30d: US$ {{ number_format($anthropic30d, $anthropic30d > 0 && $anthropic30d < 1 ? 4 : 2, ',', '.') }} →
+                        </a>
                     </p>
                 </div>
-                <div class="flex flex-wrap items-center gap-2 shrink-0">
+
+                <div class="flex min-w-0 w-full flex-wrap items-center gap-2 xl:w-auto">
                     @if (isset($allEmpresas) && $allEmpresas->count() > 1)
-                        <form method="GET" action="{{ route('admin.agents.index') }}" class="flex items-center gap-2">
+                        <form method="GET" action="{{ route('admin.agents.index') }}" class="flex min-w-0 w-full flex-wrap items-center gap-2 sm:w-auto">
                             <input type="hidden" name="tab" value="{{ $tab }}">
-                            <label for="admin-studio-empresa" class="sr-only">Selecionar empresa</label>
-                            <select id="admin-studio-empresa" name="empresa" onchange="this.form.submit()" class="ui-control ui-control-sm w-auto">
+                            <label for="admin-studio-empresa" class="text-xs text-gray-400 hidden sm:inline">Trocar empresa:</label>
+                            <select id="admin-studio-empresa" name="empresa" onchange="this.form.submit()" class="ui-control ui-control-sm w-full sm:w-64">
                                 @foreach ($allEmpresas as $empOption)
                                     <option value="{{ $empOption->id }}" @selected((int) $empOption->id === (int) $empresa->id)>
                                         {{ $empOption->nome }} (#{{ $empOption->id }})
@@ -54,8 +72,11 @@
                             </select>
                         </form>
                     @endif
+                    <a href="{{ route('admin.tenants.create') }}" class="ui-btn ui-btn-sm ui-btn-accent shrink-0">
+                        + Nova Empresa
+                    </a>
                     <a href="{{ route('admin.operations.index') }}" class="ui-btn ui-btn-sm ui-btn-secondary shrink-0">
-                        ← Operações &amp; Empresas
+                        ← Empresas
                     </a>
                 </div>
             </div>
@@ -77,7 +98,7 @@
         @endif
 
         <nav class="flex flex-wrap gap-2 border-b border-gray-800 pb-3" aria-label="{{ $isSuperadminMode ? 'Abas do Estúdio Admin' : __('Abas de Conhecimento e Equipe') }}">
-            @foreach ($tabs as $key => $label)
+            @foreach ($tabs as $key => $meta)
                 @php
                     $tabHref = $isSuperadminMode
                         ? route('admin.tenants.studio', ['empresa' => $empresa->id, 'tab' => $key])
@@ -88,8 +109,13 @@
                 @endphp
                 <a href="{{ $tabHref }}"
                    @if ($tab === $key) aria-current="page" @endif
-                   class="px-4 py-2 rounded-xl text-sm font-medium transition-colors {{ $tab === $key ? $activeTabClass : 'text-gray-400 hover:text-white hover:bg-gray-800' }}">
-                    {{ $label }}
+                   class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors {{ $tab === $key ? $activeTabClass : 'text-gray-400 hover:text-white hover:bg-gray-800' }}">
+                    <span>{{ $meta['label'] }}</span>
+                    @if ($meta['count'] !== null)
+                        <span class="px-1.5 py-0.5 rounded-full text-[11px] tabular-nums {{ $tab === $key ? 'bg-violet-500/30 text-violet-100' : 'bg-gray-800 text-gray-400' }}">
+                            {{ $meta['count'] }}
+                        </span>
+                    @endif
                 </a>
             @endforeach
         </nav>

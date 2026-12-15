@@ -25,16 +25,13 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
+    <x-brand-theme />
     <style>
-        :root { --brand-primary: {{ $brandConfig['primary_color'] }}; --brand-solid: {{ app(\App\Services\WhiteLabel\BrandContext::class)->solidPrimaryColor() }}; --brand-bg: {{ $brandConfig['background_color'] }}; }
-        .brand-link { color: var(--brand-primary, #16a34a); }
-        .brand-pill-active { background-color: var(--brand-solid, #15803d); color: #ffffff; }
-        html[data-theme="light"] body { background-color: #f8fafc !important; }
         html[data-theme="light"] .wl-side-panel { background-color: #eef2f7; }
     </style>
 </head>
 <body class="bg-gray-950 text-gray-100 font-inter antialiased" style="background-color: var(--brand-bg, #030712);">
-<div class="min-h-screen flex">
+<div class="min-h-dvh flex">
 
     {{-- Left Panel --}}
     <div class="wl-side-panel hidden lg:flex lg:w-1/2 bg-gray-900 border-r border-gray-800 flex-col items-center justify-center p-12 relative overflow-hidden">
@@ -44,9 +41,9 @@
 
         <div class="relative z-10 max-w-sm w-full">
             <div class="flex items-center gap-4 mb-10">
-                <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class="h-12 shrink-0">
+                <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class="h-12 max-w-24 object-contain shrink-0">
                 <div>
-                    <p class="wl-brand-title text-2xl font-bold text-white">{{ $brandConfig['login_title'] }}</p>
+                    <p class="wl-brand-title text-2xl font-bold text-white break-words">{{ $brandConfig['login_title'] }}</p>
                     <p class="text-gray-400 text-sm">{{ $brandConfig['login_subtitle'] ?: __('messages.whatsapp_automation_slogan') }}</p>
                 </div>
             </div>
@@ -96,7 +93,7 @@
     </div>
 
     {{-- Right Panel --}}
-    <div class="flex-1 flex flex-col items-center justify-center p-6 lg:p-12">
+    <div class="relative min-w-0 flex-1 flex flex-col items-center justify-center px-6 pb-8 pt-20 lg:p-12">
         <div class="absolute top-4 right-6 flex items-center gap-2">
             <a href="{{ route('lang.switch', 'pt_BR') }}"
                class="px-2 py-1 text-xs rounded {{ app()->getLocale() === 'pt_BR' ? 'brand-pill-active' : 'text-gray-400 hover:text-white' }}">PT</a>

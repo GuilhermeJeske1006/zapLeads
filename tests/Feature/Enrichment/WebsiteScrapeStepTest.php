@@ -90,7 +90,8 @@ class WebsiteScrapeStepTest extends TestCase
         $this->assertSame('nao_encontrado', $lead->cnpj_match_status);
         $this->assertSame('contato@studiobella.com.br', $lead->email);
         $this->assertSame('@studiobella.blu', $lead->instagram);
-        $this->assertSame('done', $lead->enrichment_status);
+        $this->assertSame('partial', $lead->enrichment_status);
+        $this->assertSame('unavailable', $lead->dossie['enrichment']['steps']['WhatsAppCheckStep']['status']);
         $this->assertFalse($lead->contacts()->where('valor_e164', '+5511900000000')->exists(), 'numbers inside scripts are not contacts');
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'outro-site.com'));
     }

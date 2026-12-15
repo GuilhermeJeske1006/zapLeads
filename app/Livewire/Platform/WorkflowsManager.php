@@ -192,6 +192,29 @@ class WorkflowsManager extends Component
                     'fim' => ['type' => 'end'],
                 ],
             ],
+            'tool_externa' => [
+                'entry_step' => 'consultar_api',
+                'steps' => [
+                    'consultar_api' => [
+                        'type' => 'tool',
+                        'tool' => 'consultar_estoque',
+                        'input_map' => ['codigo' => 'state.codigo'],
+                        'save_to' => 'api_retorno',
+                        'next' => 'checar_retorno',
+                        'on_error' => 'transferir_erro',
+                    ],
+                    'checar_retorno' => [
+                        'type' => 'condition',
+                        'field' => 'api_retorno.ok',
+                        'op' => 'eq',
+                        'value' => true,
+                        'then' => 'fim',
+                        'else' => 'transferir_erro',
+                    ],
+                    'transferir_erro' => ['type' => 'handoff', 'motivo' => 'Falha ao consultar integração externa'],
+                    'fim' => ['type' => 'end'],
+                ],
+            ],
         ];
 
         if (!isset($templates[$preset])) {

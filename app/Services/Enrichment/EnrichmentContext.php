@@ -22,6 +22,27 @@ final class EnrichmentContext
 
     public ?string $discarded = null;
 
+    /** Per-run diagnostics contain codes and sources, never provider errors or credentials. */
+    public array $steps = [];
+
+    private ?string $currentStep = null;
+
+    public function beginStep(string $step): void
+    {
+        $this->currentStep = class_basename($step);
+        $this->recordStep('completed');
+    }
+
+    public function recordStep(string $status, ?string $reason = null, ?string $source = null): void
+    {
+        if ($this->currentStep !== null) {
+            $this->steps[$this->currentStep] = array_filter([
+                'status' => $status, 'reason' => $reason, 'source' => $source,
+                'checked_at' => now()->toIso8601String(),
+            ], fn ($value) => $value !== null);
+        }
+    }
+
     public function __construct(
         public readonly Lead $lead,
         public readonly string $region,

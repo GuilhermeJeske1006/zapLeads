@@ -466,6 +466,7 @@ class PlatformRuntimeCompletionTest extends TestCase
         $this->assertSame('alta', $cfs->allFor($empresa, 'conversation', $conv->id)['prioridade']);
 
         // 2. WhatsApp Cloud API channel creation and removal via UI without calling WuzAPI.
+        \Illuminate\Support\Facades\Http::fake(['https://graph.facebook.com/*' => \Illuminate\Support\Facades\Http::response(['display_phone_number' => '+55 11 96666-5555'])]);
         Livewire::test(\App\Livewire\WhatsAppChannels::class, ['empresaId' => $empresa->id])
             ->call('abrirConexaoCloud')
             ->set('nome', 'Meta Oficial')

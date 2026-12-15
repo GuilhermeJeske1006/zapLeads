@@ -31,6 +31,9 @@
                 default                         => __('messages.progress_enriching_skipped'),
             },
     ];
+    if (($search->filtros['fonte'] ?? null) === 'receita') {
+        $items['keywords'] = __('prospecting.source_receita');
+    }
     if ($legacy) {
         unset($items['enriching']);
     }
@@ -41,7 +44,11 @@
         <div class="min-w-0">
             <h2 id="search-progress-title" class="text-sm font-semibold text-white break-words">{{ $search->tipo_cliente }}</h2>
             <p class="text-xs text-gray-400">
-                {{ number_format((float) $search->radius_km, 1, ',', '') }} km
+                @if (($search->filtros['fonte'] ?? null) === 'receita')
+                    {{ __('prospecting.source_receita') }}
+                @else
+                    {{ number_format((float) $search->radius_km, 1, ',', '') }} km
+                @endif
                 · {{ $search->local_label ? \Illuminate\Support\Str::limit($search->local_label, 60) : __('messages.where_company_address') }}
                 · <time datetime="{{ $search->created_at->toIso8601String() }}">{{ $search->created_at->setTimezone($timezone)->format('d/m H:i') }}</time>
             </p>

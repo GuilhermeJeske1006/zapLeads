@@ -31,12 +31,13 @@ class OutreachScheduler
      * The slot for the channel's next send, in the app timezone (what the database stores).
      *
      * @param array{periods?: array}|null $openingHours the lead's leads.horario_funcionamento (Google regularOpeningHours)
+     * @param list<array{0: string, 1: string}> $avoidWindows peak-hour blackout ranges ["HH:MM", "HH:MM"] to skip (e.g. restaurant lunch rush)
      */
-    public function nextSlot(WhatsAppChannel $channel, ?array $openingHours = null, ?int $excludeDraftId = null): CarbonImmutable
+    public function nextSlot(WhatsAppChannel $channel, ?array $openingHours = null, ?int $excludeDraftId = null, array $avoidWindows = []): CarbonImmutable
     {
         $tz = $this->timezone($channel);
         $limit = max(1, (int) $channel->limite_diario_prospeccao);
-        $windows = self::windows($openingHours);
+        $windows = self::subtractWindows(self::windows($openingHours), $avoidWindows);
 
         $slot = CarbonImmutable::now($tz);
         $last = $this->scheduled($channel)->when($excludeDraftId, fn ($q) => $q->whereKeyNot($excludeDraftId))->max('scheduled_for');
@@ -111,6 +112,53 @@ class OutreachScheduler
         }
 
         return $windows !== [] ? $windows : $ours;
+    }
+
+    /**
+     * Subtracts peak-hour blackout ranges from each day's allowed windows. Falls back to original
+     * windows if subtracting would leave zero valid hours across the entire week.
+     *
+     * @param  array<int, list<array{string, string}>>  $windows
+     * @param  list<array{0: string, 1: string}>  $avoid
+     * @return array<int, list<array{string, string}>>
+     */
+    private static function subtractWindows(array $windows, array $avoid): array
+    {
+        if ($avoid === []) {
+            return $windows;
+        }
+
+        $result = [];
+        foreach ($windows as $day => $dayWindows) {
+            $pieces = $dayWindows;
+            foreach ($avoid as $block) {
+                $bStart = $block[0] ?? null;
+                $bEnd = $block[1] ?? null;
+                if (!is_string($bStart) || !is_string($bEnd) || $bStart >= $bEnd) {
+                    continue;
+                }
+                $nextPieces = [];
+                foreach ($pieces as [$from, $to]) {
+                    if ($bEnd <= $from || $bStart >= $to) {
+                        $nextPieces[] = [$from, $to];
+                        continue;
+                    }
+                    if ($bStart > $from) {
+                        $nextPieces[] = [$from, $bStart];
+                    }
+                    if ($bEnd < $to) {
+                        $nextPieces[] = [$bEnd, $to];
+                    }
+                }
+                $pieces = $nextPieces;
+            }
+            if ($pieces !== []) {
+                sort($pieces);
+                $result[$day] = $pieces;
+            }
+        }
+
+        return $result !== [] ? $result : $windows;
     }
 
     /**

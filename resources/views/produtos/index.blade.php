@@ -3,7 +3,7 @@
 
     <div class="space-y-6">
         <div class="ui-card">
-            <div class="flex items-start justify-between gap-4">
+            <div class="flex flex-col items-start justify-between gap-4 sm:flex-row">
                 <div>
                     <h1 class="text-lg font-semibold text-white">{{ __('messages.products') }}</h1>
                     <p class="text-sm text-gray-500 mt-1">{{ __('messages.products_screen_desc') }}</p>
@@ -14,8 +14,14 @@
                     {{ __('messages.back_to_company') }}
                 </a>
             </div>
+        </div>
 
-            <div class="mt-5 grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="ui-card">
+            <livewire:store.produto-manager :empresa="$empresa" />
+        </div>
+        <details class="ui-card">
+            <summary class="cursor-pointer text-sm font-semibold text-white">{{ __('messages.how_it_works') }}</summary>
+            <div class="mt-4 grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div class="bg-gray-950/40 border border-gray-800 rounded-2xl p-4">
                     <p class="text-sm font-semibold text-white">{{ __('messages.how_it_works') }}</p>
                     <ul class="mt-2 text-sm text-gray-400 space-y-1.5 list-disc pl-5">
@@ -53,10 +59,6 @@
                     </div>
                 </div>
             </div>
-        </div>
-
-        <div class="ui-card">
-            <livewire:store.produto-manager :empresa="$empresa" />
-        </div>
+        </details>
     </div>
 </x-app-layout>

@@ -10,6 +10,7 @@ use App\Services\InboundMessageService;
 use App\Services\WhatsApp\WhatsAppCloudProvider;
 use App\Services\WhatsApp\WuzapiEventHandler;
 use App\Support\Phone;
+use App\Support\VCard;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
@@ -107,39 +108,22 @@ class WebhookController extends Controller
         $normalized = WhatsAppCloudProvider::normalizeWebhook($payload);
 
         foreach ($normalized['messages'] as $msg) {
-            $phoneNumberId = $msg['phone_number_id'];
-            $providerMsgId = $msg['provider_message_id'];
+            // Deliveries repeat: handled once; a failure forgets it so Meta's retry runs it again.
+            $key = $msg['provider_message_id'] !== ''
+                ? "wacloud:msg:{$msg['phone_number_id']}:{$msg['provider_message_id']}"
+                : null;
+            if ($key !== null && !Cache::add($key, 1, now()->addWeek())) {
+                continue;
+            }
 
-            if ($providerMsgId !== '') {
-                $dedupeKey = "wacloud:msg:{$phoneNumberId}:{$providerMsgId}";
-                if (!Cache::add($dedupeKey, 1, now()->addWeek())) {
-                    continue;
+            try {
+                $this->cloudMessage($msg);
+            } catch (\Throwable $e) {
+                if ($key !== null) {
+                    Cache::forget($key);
                 }
+                throw $e;
             }
-
-            $channel = WhatsAppChannel::where('provider', WhatsAppChannel::PROVIDER_CLOUD)
-                ->where('provider_account_id', $phoneNumberId)
-                ->where('ativo', true)
-                ->with('empresa')
-                ->first();
-
-            if (!$channel) {
-                Log::warning('WhatsApp Cloud inbound for unknown phone_number_id, dropping', ['phone_number_id' => $phoneNumberId]);
-                continue;
-            }
-
-            $phone = Phone::canonical($msg['from'], $channel->empresa?->country ?? 'BR');
-            if ($phone === null || $msg['text'] === null || trim($msg['text']) === '') {
-                continue;
-            }
-
-            $this->inbound->store(
-                $channel,
-                $phone,
-                $msg['text'],
-                $providerMsgId !== '' ? $providerMsgId : null,
-                $msg['profile_name'],
-            );
         }
 
         foreach ($normalized['statuses'] as $st) {
@@ -159,6 +143,49 @@ class WebhookController extends Controller
         }
 
         return response('', 204);
+    }
+
+    /** @param array<string, mixed> $msg one of WhatsAppCloudProvider::normalizeWebhook()'s messages */
+    private function cloudMessage(array $msg): void
+    {
+        $channel = WhatsAppChannel::where('provider', WhatsAppChannel::PROVIDER_CLOUD)
+            ->where('provider_account_id', $msg['phone_number_id'])
+            ->where('ativo', true)
+            ->with('empresa')
+            ->first();
+
+        if (!$channel) {
+            Log::warning('WhatsApp Cloud inbound for unknown phone_number_id, dropping', ['phone_number_id' => $msg['phone_number_id']]);
+            return;
+        }
+
+        $region = $channel->empresa?->country ?? 'BR';
+        $contact = Phone::isLid($msg['from']) ? $msg['from'] : Phone::canonical($msg['from'], $region);
+        if ($contact === null) {
+            return;
+        }
+
+        $locale = $channel->empresa?->locale ?: 'pt_BR';
+        $cards = array_filter(array_map(
+            fn (array $card) => VCard::line($card['nome'], $card['telefones'], $region, $locale),
+            $msg['contacts'],
+        ));
+        $text = $cards ? implode("\n", $cards) : ($msg['text'] ?? __("messages.inbound_media_{$msg['media']}", [], $locale));
+
+        // The audio itself is downloaded in the job: Meta only sends its id.
+        $audio = in_array($msg['media'], ['audio', 'voice'], true) && $msg['media_id'] !== null
+            ? ['base64' => null, 'media_id' => $msg['media_id'], 'channel_id' => $channel->id, 'mime' => $msg['mime'] ?? 'audio/ogg', 'seconds' => 0]
+            : null;
+
+        $this->inbound->store(
+            $channel,
+            $contact,
+            $text,
+            $msg['provider_message_id'] !== '' ? $msg['provider_message_id'] : null,
+            $msg['profile_name'],
+            $audio,
+            $msg['user_id'],
+        );
     }
 
     private function handleIncomingMessage(array $payload): void
@@ -219,12 +246,16 @@ class WebhookController extends Controller
 
     private function handleStatusCallback(string $messageSid, string $status, ?string $errorCode, ?int $empresaId = null): void
     {
-        $normalized = strtolower($status);
-        if (!in_array($normalized, ['sent', 'delivered', 'read', 'failed', 'undelivered'])) {
+        // "played": the contact heard a voice note.
+        $finalStatus = match (strtolower($status)) {
+            'sent', 'delivered', 'read', 'failed' => strtolower($status),
+            'played'                              => 'read',
+            'undelivered'                         => 'failed',
+            default                               => null,
+        };
+        if ($finalStatus === null) {
             return;
         }
-
-        $finalStatus = $normalized === 'undelivered' ? 'failed' : $normalized;
 
         $query = Message::where('provider_message_id', $messageSid);
         if ($empresaId !== null) {
@@ -233,11 +264,10 @@ class WebhookController extends Controller
         $message = $query->first();
         if (!$message) return;
 
-        // E.g. 63016: free text outside the 24h session, which needs a template.
-        $message->update(array_filter([
-            'status'     => $finalStatus,
-            'error_code' => $errorCode ?: null,
-        ]));
-        broadcast(new MessageStatusUpdated($message));
+        // E.g. 63016 (Twilio) / 131047 (Meta): free text outside the 24h session, which needs a
+        // template. Callbacks arrive out of order: a status never goes back.
+        if ($message->advanceStatus($finalStatus, $errorCode ?: null)) {
+            broadcast(new MessageStatusUpdated($message));
+        }
     }
 }

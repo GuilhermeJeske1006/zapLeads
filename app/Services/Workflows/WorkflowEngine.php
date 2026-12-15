@@ -2,17 +2,26 @@
 
 namespace App\Services\Workflows;
 
+use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
+use App\Models\Tool;
+use App\Models\ToolRun;
 use App\Models\Workflow;
 use App\Models\WorkflowRun;
+use App\Notifications\ProspectNeedsYou;
 use App\Services\AIService;
+use App\Services\Autopilot\OwnerWhatsAppNotifier;
 use App\Services\Costs\UsageMeter;
+use App\Services\Operations\AuditLogger;
 use App\Services\Operations\KillSwitchService;
+use App\Services\Prospecting\OutreachService;
 use App\Services\Tenancy\TenantContext;
 use App\Services\Templates\CustomFieldService;
+use App\Services\Tools\ToolExecutor;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -23,6 +32,12 @@ use InvalidArgumentException;
  */
 class WorkflowEngine
 {
+    /** A step runs for well under this: a run still "running" after it lost its process. */
+    private const STALE_RUNNING_MINUTES = 30;
+
+    /** While answering a message, the caller (AutoRespondJob) alerts the team of a handoff. */
+    private bool $replying = false;
+
     public function __construct(
         private readonly AIService $ai,
         private readonly CustomFieldService $customFields,
@@ -41,7 +56,7 @@ class WorkflowEngine
      * Dispatches or resumes tenant workflows triggered by an inbound non-prospect message.
      * Opt-in via AGENT_WORKFLOWS_ENABLED; never throws to avoid breaking conversation replies.
      *
-     * @return array{executed: int, handoff: bool, run_ids: list<int>}
+     * @return array{executed: int, handoff: bool, handoff_message: string, handoff_motivo: string, run_ids: list<int>}
      */
     public function dispatchForMessage(
         Empresa $empresa,
@@ -50,11 +65,21 @@ class WorkflowEngine
         ?Lead $lead = null,
     ): array {
         if (!$this->enabledFor($empresa) || (int) $conversation->empresa_id !== (int) $empresa->id) {
-            return ['executed' => 0, 'handoff' => false, 'run_ids' => []];
+            return ['executed' => 0, 'handoff' => false, 'handoff_message' => '', 'handoff_motivo' => '', 'run_ids' => []];
+        }
+
+        // The bot is answering again, so whoever took over from an earlier handoff is done.
+        if ($conversation->botMayReply()) {
+            WorkflowRun::where('empresa_id', $empresa->id)
+                ->where('conversation_id', $conversation->id)
+                ->where('status', WorkflowRun::STATUS_WAITING_HUMAN)
+                ->update(['status' => WorkflowRun::STATUS_SUCCEEDED]);
         }
 
         $executed = 0;
         $handoff = false;
+        $handoffMessage = '';
+        $handoffMotivo = '';
         $runIds = [];
         $openStatuses = [
             WorkflowRun::STATUS_RUNNING,
@@ -63,24 +88,41 @@ class WorkflowEngine
             WorkflowRun::STATUS_WAITING_HUMAN,
         ];
 
+        $convFields = $this->customFields->allFor($empresa, 'conversation', (int) $conversation->id);
+        $leadFields = $lead ? $this->customFields->allFor($empresa, 'lead', (int) $lead->id) : [];
+
         $resumedWorkflowIds = [];
+        $this->replying = true;
+        // Never wake timer-based waits (resume_at in the future) on unrelated inbound messages;
+        // scheduled waits are resumed strictly by workflows:resume-due.
         $waitingRuns = WorkflowRun::where('empresa_id', $empresa->id)
             ->where('conversation_id', $conversation->id)
             ->where('status', WorkflowRun::STATUS_WAITING)
+            ->where(fn ($q) => $q->whereNull('resume_at')->orWhere('resume_at', '<=', now()))
             ->orderBy('id')
             ->get();
 
         foreach ($waitingRuns as $waitingRun) {
             try {
-                $updated = $this->resume($waitingRun, [
+                $updated = $this->resume($waitingRun, array_merge($leadFields, $convFields, [
+                    'lead_fields' => $leadFields,
+                    'conversation_fields' => $convFields,
                     'message' => $incomingText,
                     'last_message' => $incomingText,
-                ]);
+                ]));
                 $resumedWorkflowIds[] = (int) $updated->workflow_id;
                 $runIds[] = (int) $updated->id;
                 $executed++;
                 if ($updated->status === WorkflowRun::STATUS_WAITING_HUMAN) {
                     $handoff = true;
+                    $msg = trim((string) ($updated->state['handoff_message'] ?? ''));
+                    if ($handoffMessage === '' && $msg !== '') {
+                        $handoffMessage = $msg;
+                    }
+                    $motivo = trim((string) ($updated->state['handoff_motivo'] ?? ''));
+                    if ($handoffMotivo === '' && $motivo !== '') {
+                        $handoffMotivo = $motivo;
+                    }
                 }
             } catch (\Throwable $e) {
                 Log::warning('Workflow resume on message failed', [
@@ -108,17 +150,22 @@ class WorkflowEngine
             ->orderBy('id')
             ->get();
 
+        $baseState = array_merge($leadFields, $convFields, [
+            'lead_fields' => $leadFields,
+            'conversation_fields' => $convFields,
+            'lead_status' => $lead?->status,
+            'message' => $incomingText,
+            'last_message' => $incomingText,
+            'conversation_id' => $conversation->id,
+            'lead_id' => $lead?->id,
+        ]);
+
         foreach ($workflows as $workflow) {
             try {
                 $run = $this->start(
                     empresa: $empresa,
                     workflow: $workflow,
-                    initialState: [
-                        'message' => $incomingText,
-                        'last_message' => $incomingText,
-                        'conversation_id' => $conversation->id,
-                        'lead_id' => $lead?->id,
-                    ],
+                    initialState: $baseState,
                     conversation: $conversation,
                     lead: $lead,
                 );
@@ -126,6 +173,14 @@ class WorkflowEngine
                 $executed++;
                 if ($run->status === WorkflowRun::STATUS_WAITING_HUMAN) {
                     $handoff = true;
+                    $msg = trim((string) ($run->state['handoff_message'] ?? ''));
+                    if ($handoffMessage === '' && $msg !== '') {
+                        $handoffMessage = $msg;
+                    }
+                    $motivo = trim((string) ($run->state['handoff_motivo'] ?? ''));
+                    if ($handoffMotivo === '' && $motivo !== '') {
+                        $handoffMotivo = $motivo;
+                    }
                 }
             } catch (\Throwable $e) {
                 Log::warning('Workflow start on message failed', [
@@ -136,7 +191,72 @@ class WorkflowEngine
             }
         }
 
-        return ['executed' => $executed, 'handoff' => $handoff, 'run_ids' => $runIds];
+        $this->replying = false;
+
+        return [
+            'executed' => $executed,
+            'handoff' => $handoff,
+            'handoff_message' => $handoffMessage,
+            'handoff_motivo' => $handoffMotivo,
+            'run_ids' => $runIds,
+        ];
+    }
+
+    /**
+     * Dispatches published "lead.created" workflows for a newly created lead (opt-in via AGENT_WORKFLOWS_ENABLED).
+     * Never throws so lead capture is never disrupted.
+     *
+     * @return array{executed: int, run_ids: list<int>}
+     */
+    public function dispatchForLeadCreated(Empresa $empresa, Lead $lead): array
+    {
+        if (!$this->enabledFor($empresa) || (int) $lead->empresa_id !== (int) $empresa->id) {
+            return ['executed' => 0, 'run_ids' => []];
+        }
+
+        $alreadyStarted = WorkflowRun::where('empresa_id', $empresa->id)
+            ->where('lead_id', $lead->id)
+            ->pluck('workflow_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->all();
+
+        $workflows = Workflow::where('empresa_id', $empresa->id)
+            ->where('ativo', true)
+            ->where('trigger_type', 'lead.created')
+            ->whereNotNull('published_version_id')
+            ->when($alreadyStarted !== [], fn ($q) => $q->whereNotIn('id', $alreadyStarted))
+            ->orderBy('id')
+            ->get();
+
+        $leadFields = $this->customFields->allFor($empresa, 'lead', (int) $lead->id);
+        $baseState = array_merge($leadFields, [
+            'lead_fields' => $leadFields,
+            'lead_id' => $lead->id,
+            'lead_nome' => $lead->nome,
+            'lead_status' => $lead->status,
+            'lead_source' => $lead->source,
+            'lead_cidade' => $lead->cidade,
+        ]);
+
+        $executed = 0;
+        $runIds = [];
+        foreach ($workflows as $workflow) {
+            try {
+                $run = $this->start($empresa, $workflow, $baseState, null, $lead);
+                $runIds[] = (int) $run->id;
+                $executed++;
+            } catch (\Throwable $e) {
+                Log::warning('Workflow start on lead.created failed', [
+                    'empresa_id' => $empresa->id,
+                    'workflow_id' => $workflow->id,
+                    'lead_id' => $lead->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return ['executed' => $executed, 'run_ids' => $runIds];
     }
 
     public function start(
@@ -176,7 +296,7 @@ class WorkflowEngine
             'expires_at' => now()->addMinutes((int) ($def['max_duration_minutes'] ?? 10080)),
         ]);
 
-        return $this->advance($run);
+        return $this->run($run);
     }
 
     /** Resumes a waiting or waiting_approval run from its persisted checkpoint. */
@@ -205,7 +325,7 @@ class WorkflowEngine
             'resume_at' => null,
         ]);
 
-        return $this->advance($run->refresh());
+        return $this->run($run->refresh());
     }
 
     public function cancel(WorkflowRun $run, ?string $reason = null): WorkflowRun
@@ -227,6 +347,12 @@ class WorkflowEngine
     /** Resumes all waiting runs whose resume_at is due. */
     public function resumeDueRuns(?Empresa $empresa = null): int
     {
+        // A dead process leaves its run open, and an open run keeps the workflow from starting again.
+        WorkflowRun::where('status', WorkflowRun::STATUS_RUNNING)
+            ->where('updated_at', '<', now()->subMinutes(self::STALE_RUNNING_MINUTES))
+            ->when($empresa !== null, fn ($q) => $q->where('empresa_id', $empresa->id))
+            ->update(['status' => WorkflowRun::STATUS_FAILED, 'erro' => 'interrupted']);
+
         $count = 0;
         WorkflowRun::with('empresa')
             ->where('status', WorkflowRun::STATUS_WAITING)
@@ -239,11 +365,32 @@ class WorkflowEngine
                 if (!$run->empresa) {
                     return;
                 }
-                app(TenantContext::class)->runAs($run->empresa, fn () => $this->resume($run));
-                $count++;
+                // One run that throws (already closed as failed) must not hold back the others.
+                try {
+                    app(TenantContext::class)->runAs($run->empresa, fn () => $this->resume($run));
+                    $count++;
+                } catch (\Throwable $e) {
+                    report($e);
+                }
             });
 
         return $count;
+    }
+
+    /** advance(), closing the run as failed when a step throws. */
+    private function run(WorkflowRun $run): WorkflowRun
+    {
+        try {
+            return $this->advance($run);
+        } catch (\Throwable $e) {
+            $run->update([
+                'status' => WorkflowRun::STATUS_FAILED,
+                'erro' => mb_substr(class_basename($e) . ': ' . $e->getMessage(), 0, 300),
+                'resume_at' => null,
+            ]);
+
+            throw $e;
+        }
     }
 
     private function advance(WorkflowRun $run): WorkflowRun
@@ -314,6 +461,27 @@ class WorkflowEngine
                 continue;
             }
 
+            if ($type === 'tool') {
+                $toolOutcome = $this->runToolStep($run, $currentId, $executed, $step, $state);
+                $state = $toolOutcome['state'];
+
+                if ($toolOutcome['waiting_approval']) {
+                    $run->update([
+                        'status' => WorkflowRun::STATUS_WAITING_APPROVAL,
+                        'current_step_id' => $step['next'],
+                        'state' => $state,
+                        'checkpoints' => $checkpoints,
+                        'steps_executed' => $executed,
+                    ]);
+
+                    return $run->refresh();
+                }
+
+                $currentId = $toolOutcome['next'];
+
+                continue;
+            }
+
             if ($type === 'ai_decision') {
                 $currentId = $this->runAiDecision($run, $step, $state);
 
@@ -350,10 +518,17 @@ class WorkflowEngine
                 $run->update([
                     'status' => WorkflowRun::STATUS_WAITING_HUMAN,
                     'current_step_id' => null,
-                    'state' => array_merge($state, ['handoff_motivo' => $step['motivo'] ?? '']),
+                    'state' => array_merge($state, [
+                        'handoff_motivo' => (string) ($step['motivo'] ?? ''),
+                        'handoff_message' => (string) ($step['mensagem'] ?? ''),
+                    ]),
                     'checkpoints' => $checkpoints,
                     'steps_executed' => $executed,
                 ]);
+
+                if (!$this->replying) {
+                    $this->alertHandoff($run, (string) ($step['motivo'] ?? ''));
+                }
 
                 return $run->refresh();
             }
@@ -383,6 +558,8 @@ class WorkflowEngine
             'neq' => $actual != $expected,
             'in' => is_array($expected) && in_array($actual, $expected, false),
             'contains' => is_string($actual) && is_string($expected) && str_contains(mb_strtolower($actual), mb_strtolower($expected)),
+            'contains_word' => is_string($actual) && is_string($expected) && trim($expected) !== ''
+                && preg_match('/(?<![\p{L}\p{N}])' . preg_quote(mb_strtolower(trim($expected)), '/') . '(?![\p{L}\p{N}])/u', mb_strtolower($actual)) === 1,
             'gt' => is_numeric($actual) && is_numeric($expected) && $actual > $expected,
             'gte' => is_numeric($actual) && is_numeric($expected) && $actual >= $expected,
             'lt' => is_numeric($actual) && is_numeric($expected) && $actual < $expected,
@@ -402,8 +579,10 @@ class WorkflowEngine
         }
 
         if ($action === 'set_lead_status' && $run->lead_id && isset($params['status'])) {
-            Lead::where('empresa_id', $run->empresa_id)->whereKey($run->lead_id)
-                ->update(['status' => (string) $params['status']]);
+            // As a move on the board: only funnel statuses, and what a final one ends is ended.
+            if ($lead = Lead::where('empresa_id', $run->empresa_id)->find($run->lead_id)) {
+                app(OutreachService::class)->setStatus($lead, (string) $params['status']);
+            }
 
             return $state;
         }
@@ -426,9 +605,173 @@ class WorkflowEngine
             $notes = is_array($state['notes'] ?? null) ? $state['notes'] : [];
             $notes[] = (string) $params['note'];
             $state['notes'] = $notes;
+
+            return $state;
+        }
+
+        if ($action === 'notify_team') {
+            $message = trim((string) ($params['message'] ?? $params['note'] ?? ''));
+            if ($message === '') {
+                return $state;
+            }
+
+            $empresa = Empresa::find($run->empresa_id);
+            $lead = $run->lead_id ? Lead::where('empresa_id', $run->empresa_id)->find($run->lead_id) : null;
+            $notifications = is_array($state['team_notifications'] ?? null) ? $state['team_notifications'] : [];
+            $notifications[] = ['message' => $message, 'at' => now()->toIso8601String()];
+            $state['team_notifications'] = $notifications;
+
+            if ($empresa) {
+                app(AuditLogger::class)->record(
+                    action: 'workflow.team_notified',
+                    actor: null,
+                    empresa: $empresa,
+                    targetType: 'workflow_run',
+                    targetId: $run->id,
+                    context: [
+                        'workflow_id' => $run->workflow_id,
+                        'lead_id' => $run->lead_id,
+                        'message' => mb_substr($message, 0, 300),
+                    ],
+                );
+
+                if ($lead && ($params['email'] ?? true) !== false) {
+                    $empresa->user?->notify((new ProspectNeedsYou($lead, ProspectNeedsYou::HUMAN))->locale($empresa->locale ?: 'pt_BR'));
+                }
+
+                if ($empresa->notificar_dono_whatsapp) {
+                    $subject = $lead?->nome ?: "Workflow #{$run->workflow_id}";
+                    app(OwnerWhatsAppNotifier::class)->send(
+                        $empresa,
+                        "[{$empresa->nome}] {$subject}: {$message}",
+                        dedupeKey: "wf_notify:{$run->id}:{$run->steps_executed}",
+                        cooldownMinutes: 10,
+                    );
+                }
+            }
         }
 
         return $state;
+    }
+
+    /** A handoff reached off a conversation reply (timer, approval, new lead, manual run). */
+    private function alertHandoff(WorkflowRun $run, string $motivo): void
+    {
+        $empresa = Empresa::find($run->empresa_id);
+        if (!$empresa) {
+            return;
+        }
+
+        $lead = $run->lead_id ? Lead::where('empresa_id', $empresa->id)->find($run->lead_id) : null;
+        if ($lead) {
+            $empresa->user?->notify((new ProspectNeedsYou($lead, ProspectNeedsYou::HUMAN))->locale($empresa->locale ?: 'pt_BR'));
+        }
+
+        if ($empresa->notificar_dono_whatsapp) {
+            $subject = $lead?->nome ?: "Workflow #{$run->workflow_id}";
+            app(OwnerWhatsAppNotifier::class)->send(
+                $empresa,
+                __('messages.workflow_handoff_whatsapp', ['empresa' => $empresa->nome, 'assunto' => $subject, 'motivo' => $motivo ?: 'workflow'], $empresa->locale ?: 'pt_BR'),
+                dedupeKey: "wf_handoff:{$run->id}",
+                cooldownMinutes: 30,
+            );
+        }
+    }
+
+    /**
+     * Executes a registered tenant Tool deterministically via ToolExecutor (enforcing tenant isolation,
+     * agent_tools authorization, JSON Schema, idempotency, SSRF-safe HTTP egress and approvals).
+     *
+     * @return array{state: array<string, mixed>, next: string, waiting_approval: bool}
+     */
+    private function runToolStep(WorkflowRun $run, string $stepId, int $executed, array $step, array $state): array
+    {
+        $saveTo = (string) ($step['save_to'] ?? 'tool_result');
+        $fallbackNext = (string) ($step['on_error'] ?: $step['next']);
+        $empresa = Empresa::find($run->empresa_id);
+        $toolName = (string) $step['tool'];
+
+        if (!$empresa) {
+            Arr::set($state, $saveTo, ['ok' => false, 'status' => 'blocked', 'output' => null, 'error' => 'empresa_not_found']);
+
+            return ['state' => $state, 'next' => $fallbackNext, 'waiting_approval' => false];
+        }
+
+        $agent = $this->resolveAgentForTool($empresa, $toolName, isset($step['agent_id']) ? (int) $step['agent_id'] : null);
+        if (!$agent) {
+            Arr::set($state, $saveTo, ['ok' => false, 'status' => 'blocked', 'output' => null, 'error' => 'no_authorized_agent_for_tool']);
+
+            return ['state' => $state, 'next' => $fallbackNext, 'waiting_approval' => false];
+        }
+
+        $input = is_array($step['static_input'] ?? null) ? $step['static_input'] : [];
+        foreach ((array) ($step['input_map'] ?? []) as $param => $statePath) {
+            $path = str_starts_with((string) $statePath, 'state.')
+                ? substr((string) $statePath, 6)
+                : (string) $statePath;
+            $val = Arr::get($state, $path);
+            if ($val !== null) {
+                $input[(string) $param] = $val;
+            }
+        }
+
+        $conversation = $run->conversation_id
+            ? Conversation::where('empresa_id', $empresa->id)->find($run->conversation_id)
+            : null;
+
+        $toolRun = app(ToolExecutor::class)->execute(
+            empresa: $empresa,
+            agent: $agent,
+            toolName: $toolName,
+            input: $input,
+            conversation: $conversation,
+            agentRun: null,
+            idempotencyKey: "workflow:{$run->id}:{$stepId}:{$executed}",
+        );
+
+        $ok = $toolRun->status === ToolRun::STATUS_SUCCEEDED;
+        Arr::set($state, $saveTo, [
+            'ok' => $ok,
+            'status' => $toolRun->status,
+            'tool_run_id' => $toolRun->id,
+            'output' => $toolRun->output_redacted,
+            'error' => $toolRun->erro,
+        ]);
+
+        if ($toolRun->status === ToolRun::STATUS_WAITING_APPROVAL) {
+            return ['state' => $state, 'next' => (string) $step['next'], 'waiting_approval' => true];
+        }
+
+        return [
+            'state' => $state,
+            'next' => $ok ? (string) $step['next'] : $fallbackNext,
+            'waiting_approval' => false,
+        ];
+    }
+
+    private function resolveAgentForTool(Empresa $empresa, string $toolName, ?int $explicitAgentId): ?Agent
+    {
+        if ($explicitAgentId !== null) {
+            return Agent::where('empresa_id', $empresa->id)->where('ativo', true)->find($explicitAgentId);
+        }
+
+        $tool = Tool::where('empresa_id', $empresa->id)->where('name', $toolName)->where('ativo', true)->first();
+        if ($tool) {
+            $authorizedAgentId = DB::table('agent_tools')
+                ->where('empresa_id', $empresa->id)
+                ->where('tool_id', $tool->id)
+                ->where('ativo', true)
+                ->orderBy('agent_id')
+                ->value('agent_id');
+            if ($authorizedAgentId) {
+                $found = Agent::where('empresa_id', $empresa->id)->where('ativo', true)->find((int) $authorizedAgentId);
+                if ($found) {
+                    return $found;
+                }
+            }
+        }
+
+        return Agent::where('empresa_id', $empresa->id)->where('ativo', true)->orderBy('id')->first();
     }
 
     private function runAiDecision(WorkflowRun $run, array $step, array $state): string

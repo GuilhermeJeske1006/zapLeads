@@ -20,7 +20,7 @@ class AgentService
     {
         $nome = trim($nome);
         if ($nome === '' || mb_strlen($nome) > 80) {
-            throw new InvalidArgumentException('nome is required, up to 80 characters');
+            throw new InvalidArgumentException('O nome do agente é obrigatório (até 80 caracteres).');
         }
         $config = AgentConfig::normalize(
             $config,
@@ -49,6 +49,20 @@ class AgentService
             'instrucoes' => $persona !== '' ? mb_substr($persona, 0, 4000) : self::TEMPLATE_ATENDIMENTO,
             'max_caracteres' => 200,
         ]);
+    }
+
+    public function rename(Agent $agent, string $nome): Agent
+    {
+        $nome = trim($nome);
+        if ($nome === '' || mb_strlen($nome) > 80) {
+            throw new InvalidArgumentException('O nome do agente é obrigatório (até 80 caracteres).');
+        }
+
+        if ($agent->nome !== $nome) {
+            $agent->update(['nome' => $nome]);
+        }
+
+        return $agent->refresh();
     }
 
     /** Changes the open draft, or opens a new one after the latest version. */
@@ -84,7 +98,7 @@ class AgentService
         return DB::transaction(function () use ($agent) {
             $draft = $agent->versions()->where('status', AgentVersion::DRAFT)->lockForUpdate()->latest('versao')->first();
             if (!$draft) {
-                throw new InvalidArgumentException('There is no draft to publish.');
+                throw new InvalidArgumentException('Não há rascunho pendente para publicar.');
             }
             // Revalidated: the rules may have changed since the draft was saved.
             AgentConfig::normalize(
@@ -109,7 +123,7 @@ class AgentService
                 ->whereIn('status', [AgentVersion::PUBLISHED, AgentVersion::ARCHIVED])
                 ->lockForUpdate()->first();
             if (!$target) {
-                throw new InvalidArgumentException("Version {$versao} was never published for this agent.");
+                throw new InvalidArgumentException("A versão {$versao} nunca foi publicada para este agente.");
             }
 
             $this->activate($agent, $target);

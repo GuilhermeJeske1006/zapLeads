@@ -162,6 +162,9 @@ class LeadScoringService
             'cnae'            => $dossie['cnae'] ?? null,
             'anos_de_mercado' => $lead->data_abertura ? (int) $lead->data_abertura->diffInYears(now()) : null,
             'sobre_o_site'    => isset($dossie['sobre']) ? mb_substr((string) $dossie['sobre'], 0, 800) : null,
+            'canais_detectados' => is_array($dossie['canais_detectados'] ?? null) && $dossie['canais_detectados'] !== []
+                ? $dossie['canais_detectados']
+                : null,
             'avaliacoes_recentes' => array_map(fn (array $review) => [
                 'nota'   => $review['nota'] ?? null,
                 'texto'  => mb_substr((string) ($review['texto'] ?? ''), 0, 300),

@@ -6,7 +6,6 @@ use App\Events\MessageStatusUpdated;
 use App\Models\Message;
 use App\Models\WhatsAppChannel;
 use App\Services\InboundMessageService;
-use App\Support\Phone;
 use App\Support\VCard;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -267,12 +266,10 @@ class WuzapiEventHandler
 
             $parsed = VCard::parse((string) ($card['vcard'] ?? ''));
             $nome = $parsed['nome'] ?? (trim((string) ($card['displayName'] ?? '')) ?: null);
-            $phones = implode(', ', array_map(fn (string $raw) => Phone::display($raw, $region) ?? $raw, $parsed['telefones']));
-
-            if ($nome !== null || $phones !== '') {
-                $lines[] = __('messages.inbound_contact_card', ['contato' => implode(' — ', array_filter([$nome, $phones]))], $locale);
-            }
+            $lines[] = VCard::line($nome, $parsed['telefones'], $region, $locale);
         }
+
+        $lines = array_filter($lines);
 
         return $lines ? implode("\n", $lines) : null;
     }

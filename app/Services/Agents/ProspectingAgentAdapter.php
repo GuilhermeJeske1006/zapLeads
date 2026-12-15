@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\UsageRecord;
 use App\Services\AIService;
+use App\Services\Costs\UsageMeter;
 use App\Services\Knowledge\KnowledgeService;
 use App\Services\Operations\KillSwitchService;
 use App\Services\Operations\UsageLedgerService;
@@ -52,11 +53,7 @@ class ProspectingAgentAdapter
             return $this->ai->conduzirProspeccao($conversation, $playbook);
         }
 
-        $agent = Agent::where('empresa_id', $empresa->id)
-            ->where('tipo', Agent::TIPO_PROSPECCAO)
-            ->where('ativo', true)
-            ->oldest('id')
-            ->first();
+        $agent = app(AgentRouter::class)->agentFor($conversation, Agent::TIPO_PROSPECCAO);
 
         $version = $agent?->publishedVersion();
         if (!$version) {
@@ -82,10 +79,15 @@ class ProspectingAgentAdapter
         ]);
 
         $started = hrtime(true);
+        $runCostUsd = 0.0;
 
         try {
             $contexto = $this->buildAdditionalContext($empresa, $conversation, (array) $version->config);
-            $reply = $this->ai->conduzirProspeccao($conversation, $playbook, $contexto);
+            $tracked = app(UsageMeter::class)->trackCost(
+                fn () => $this->ai->conduzirProspeccao($conversation, $playbook, $contexto)
+            );
+            $reply = $tracked['result'];
+            $runCostUsd = $tracked['anthropic_usd'];
             $latencyMs = (int) round((hrtime(true) - $started) / 1_000_000);
 
             if ($reply === null) {
@@ -93,6 +95,7 @@ class ProspectingAgentAdapter
                     'status' => AgentRun::FAILED,
                     'erro' => 'empty_or_rejected_reply',
                     'latencia_ms' => $latencyMs,
+                    'custo_usd' => $runCostUsd,
                 ]);
 
                 return null;
@@ -102,6 +105,7 @@ class ProspectingAgentAdapter
                 'status' => AgentRun::SUCCEEDED,
                 'handoff' => ($reply['etapa'] ?? null) === 'humano',
                 'latencia_ms' => $latencyMs,
+                'custo_usd' => $runCostUsd,
                 'modelo' => (string) config('services.anthropic.models.quality', 'quality'),
             ]);
 
@@ -110,7 +114,9 @@ class ProspectingAgentAdapter
                 metric: UsageRecord::METRIC_AGENT_RUN,
                 idempotencyKey: "agent-prospect-run:{$run->correlation_id}",
                 quantity: 1,
+                unitCostUsd: $runCostUsd,
                 agentId: $agent->id,
+                model: $run->modelo,
                 correlationId: $run->correlation_id,
                 metadata: ['tipo' => Agent::TIPO_PROSPECCAO, 'versao' => $version->versao],
             );
@@ -122,6 +128,7 @@ class ProspectingAgentAdapter
                 'status' => AgentRun::FAILED,
                 'erro' => mb_substr(LogRedactor::redactString($e->getMessage()), 0, 500),
                 'latencia_ms' => $latencyMs,
+                'custo_usd' => $runCostUsd,
             ]);
 
             Log::warning('ProspectingAgentAdapter failed; falling back to legacy prospecting flow', [
@@ -165,13 +172,18 @@ class ProspectingAgentAdapter
 
         $kbIds = array_values(array_filter(array_map('intval', (array) ($cfg['base_conhecimento_ids'] ?? []))));
         if ($kbIds !== []) {
-            $latestLeadText = (string) ($conversation->messages()
+            $recentLeadQuery = $conversation->messages()
                 ->where('sender', 'lead')
+                ->where('status', '!=', 'failed')
                 ->latest('id')
-                ->value('message') ?? '');
+                ->limit(3)
+                ->pluck('message')
+                ->reverse()
+                ->filter(fn ($m) => is_string($m) && trim($m) !== '')
+                ->implode(' ');
 
-            if (trim($latestLeadText) !== '') {
-                $hits = $this->knowledge->search($empresa, $latestLeadText, $kbIds, 3);
+            if (trim($recentLeadQuery) !== '') {
+                $hits = $this->knowledge->search($empresa, $recentLeadQuery, $kbIds, 3);
                 $formatted = $this->knowledge->formatUntrustedContext($hits);
                 if ($formatted !== '') {
                     $parts[] = $formatted;

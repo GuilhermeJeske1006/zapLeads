@@ -265,7 +265,11 @@ class ReferralTest extends TestCase
         $playbook = \App\Services\Prospecting\ReplyPlaybook::for($ownerConversation);
         $this->assertStringContainsString('12 profissionais', $playbook['system']);
         $this->assertStringContainsString('12 profissionais', $playbook['sources']);
-        $this->assertStringNotContainsString('Mensagem posterior fora do contexto.', $playbook['system']);
+        // The referral context stays as it was when the number was given. What was said afterwards reaches the
+        // owner's prompt only as history of the company's conversation, labelled as someone else's words.
+        $this->assertStringNotContainsString('"mensagem":"Mensagem posterior fora do contexto."', $playbook['system']);
+        $this->assertStringContainsString('contato: Mensagem posterior fora do contexto.', $playbook['system']);
+        $this->assertStringContainsString('[conversa com a equipe da empresa', $playbook['system']);
         $this->assertNull(\App\Services\Prospecting\OutreachWriter::referralContext($this->lead->fresh(), self::COMPANY));
     }
 
@@ -303,6 +307,32 @@ class ReferralTest extends TestCase
         (new \App\Jobs\SendOutreachDraftJob($draft->id))->handle($outreach);
         $this->assertSame('sent', $draft->fresh()->status);
         Http::assertSent(fn ($request) => str_ends_with($request->url(), '/chat/send/text') && str_contains($request['Phone'], '5547996918841'));
+    }
+
+    public function test_the_referral_switch_sends_the_owners_message_without_the_general_auto_send(): void
+    {
+        $approved = $this->referralDraftStatus(referralAuto: true);
+        $this->assertSame('approved', $approved);
+    }
+
+    public function test_without_the_referral_switch_the_owners_message_waits_for_review(): void
+    {
+        $this->assertSame('draft', $this->referralDraftStatus(referralAuto: false));
+    }
+
+    private function referralDraftStatus(bool $referralAuto): string
+    {
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-11 10:00', 'America/Sao_Paulo')->utc());
+        Queue::fake([GenerateOutreachDraftJob::class, AutoRespondJob::class, \App\Jobs\SendOutreachDraftJob::class]);
+        app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, self::OWNER, 'written_request', 'Destinatário fictício autorizou previamente o contato.');
+        $this->empresa->update(['prospeccao_envio_automatico' => false, 'indicacao_envio_automatico' => $referralAuto]);
+        $this->receive(self::COMPANY, 'Fala com a Carla: 47 99691-8841', 'Studio Bella');
+        $draft = OutreachDraft::where('indicacao', true)->sole();
+        $this->mock(AIService::class, fn (MockInterface $ai) => $ai->shouldReceive('gerarMensagemIndicacao')->once()
+            ->andReturn('Oi! A equipe do Studio Bella me passou seu contato. Posso te mostrar como evitar clientes sem resposta?'));
+        (new GenerateOutreachDraftJob($draft->id))->handle(app(OutreachService::class));
+
+        return $draft->fresh()->status;
     }
 
     public function test_audit_explicit_identity_denial_overrides_matching_profile_name(): void

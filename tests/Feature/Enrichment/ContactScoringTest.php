@@ -147,7 +147,7 @@ class ContactScoringTest extends TestCase
 
         Http::assertSentCount(1); // paused after the 429
         $this->assertTrue(Cache::has('whatsapp:check:paused'));
-        $this->assertSame([null, 'done', 40], [$lead->contacts()->sole()->tem_whatsapp, $lead->fresh()->enrichment_status, $lead->fresh()->contact_confidence]);
+        $this->assertSame([null, 'partial', 40], [$lead->contacts()->sole()->tem_whatsapp, $lead->fresh()->enrichment_status, $lead->fresh()->contact_confidence]);
     }
 
     public function test_the_first_message_knows_the_strategy_and_the_owners_name(): void

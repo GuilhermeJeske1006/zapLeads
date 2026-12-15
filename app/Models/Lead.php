@@ -68,6 +68,8 @@ class Lead extends Model
         'enriched_at',
         'contact_confidence',
         'dossie',
+        'memoria',
+        'memoria_atualizada_em',
         'dono_confirmado_em',
         'reuniao_quando',
         'reuniao_combinada_em',
@@ -85,6 +87,8 @@ class Lead extends Model
         'enriched_at' => 'datetime',
         'contact_confidence' => 'integer',
         'dossie' => 'array',
+        'memoria' => 'array',
+        'memoria_atualizada_em' => 'datetime',
         'cnpj_match_score' => 'integer',
         'cnpj_candidatos' => 'array',
         'is_mei' => 'boolean',
@@ -152,6 +156,9 @@ class Lead extends Model
     /** Where the lead's own phone came from, as a contact origem: the search provider, or typed by hand. */
     public function phoneOrigin(): string
     {
+        if ($this->external_source === 'receita') {
+            return $this->is_mei ? 'cnpj_receita_mei' : 'cnpj_receita';
+        }
         return $this->external_source ?: 'manual';
     }
 
@@ -164,7 +171,7 @@ class Lead extends Model
     /** Enriched and no contact reached the minimum: only a call or the user's own WhatsApp. */
     public function lacksProbableWhatsApp(): bool
     {
-        return $this->enrichment_status === 'done'
+        return in_array($this->enrichment_status, ['done', 'partial'], true)
             && $this->contact_confidence !== null
             && $this->contact_confidence < LeadContact::minWhatsAppConfidence();
     }
@@ -172,7 +179,7 @@ class Lead extends Model
     /** Enriched: the primary contact reached the minimum confidence. Not yet: a mobile number by the numbering plan. */
     public function hasProbableWhatsApp(): bool
     {
-        if ($this->enrichment_status === 'done' && $this->contact_confidence !== null) {
+        if (in_array($this->enrichment_status, ['done', 'partial'], true) && $this->contact_confidence !== null) {
             return $this->contact_confidence >= LeadContact::minWhatsAppConfidence();
         }
 

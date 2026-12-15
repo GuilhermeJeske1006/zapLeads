@@ -63,6 +63,7 @@ class ReceitaSchema
     private const INDEXES = [
         'ALTER TABLE %1$s.estabelecimentos ADD PRIMARY KEY (cnpj)',
         'CREATE INDEX estabelecimentos_uf_municipio_idx ON %1$s.estabelecimentos (uf, municipio)',
+        'CREATE INDEX estabelecimentos_prospeccao_idx ON %1$s.estabelecimentos (uf, municipio, cnae, cnpj)',
         'CREATE INDEX estabelecimentos_telefone1_idx ON %1$s.estabelecimentos (telefone1)',
         'CREATE INDEX estabelecimentos_telefone2_idx ON %1$s.estabelecimentos (telefone2)',
         'CREATE INDEX estabelecimentos_cep_idx ON %1$s.estabelecimentos (cep)',

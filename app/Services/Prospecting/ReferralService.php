@@ -95,11 +95,7 @@ class ReferralService
             return false;
         }
 
-        $names = array_filter([
-            $lead->decisor_nome,
-            ...$lead->socios()->where(fn ($q) => $q->whereNull('tipo')->orWhere('tipo', '!=', 'pj'))->pluck('nome')->all(),
-        ]);
-        if (!collect($names)->contains(fn (string $nome) => NomeNormalizer::mesmaPessoa($perfil, $nome))) {
+        if (!collect(ContactRoleReader::ownerNames($lead))->contains(fn (string $nome) => NomeNormalizer::mesmaPessoa($perfil, $nome))) {
             return false;
         }
 

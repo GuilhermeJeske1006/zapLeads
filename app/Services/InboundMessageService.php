@@ -6,6 +6,7 @@ use App\Events\MessageStatusUpdated;
 use App\Events\NewMessageReceived;
 use App\Jobs\AutoRespondJob;
 use App\Jobs\ProcessInboundMessageJob;
+use App\Jobs\UpdateLeadMemoryJob;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
@@ -16,10 +17,14 @@ use App\Models\SequenceEnrollment;
 use App\Models\WhatsAppChannel;
 use App\Services\Agenda\MeetingService;
 use App\Services\Costs\UsageMeter;
+use App\Services\Prospecting\ContactRoleReader;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Prospecting\ReferralService;
 use App\Services\Transcription\AudioTranscriber;
+use App\Services\WhatsApp\WhatsAppCloudProvider;
 use App\Support\Phone;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -46,16 +51,25 @@ class InboundMessageService
      * Saves what $contact wrote to $channel's number: its conversation (opened if new), the chat
      * update, the reply credit on prospecting, then the background processing.
      *
-     * @param string $contact E.164, or "lid:<digits>" when WhatsApp hides the number
-     * @param array{base64: ?string, mime: string, seconds: int}|null $audio a voice note: $text is its
-     *        placeholder until it is transcribed; base64 is null when there is nothing to transcribe
+     * @param string $contact E.164, or "lid:<digits>" / "bsuid:<id>" when WhatsApp hides the number
+     * @param array{base64: ?string, mime: string, seconds: int, media_id?: string, channel_id?: int}|null $audio
+     *        a voice note: $text is its placeholder until it is transcribed. base64 is null when there
+     *        is nothing to transcribe, or (Cloud API) when media_id is still to be downloaded
+     * @param ?string $userId the Cloud API's business-scoped id of the contact
      */
-    public function store(WhatsAppChannel $channel, string $contact, string $text, ?string $providerMessageId, ?string $profileName, ?array $audio = null): Message
+    public function store(WhatsAppChannel $channel, string $contact, string $text, ?string $providerMessageId, ?string $profileName, ?array $audio = null, ?string $userId = null): Message
     {
         $empresa = $channel->empresa;
         $hidden = Phone::isLid($contact);
 
-        $conversation = Conversation::firstOrCreate(
+        // The business-scoped id finds the conversation Meta no longer sends the number of.
+        $byUserId = fn () => $userId === null ? null
+            : Conversation::where('empresa_id', $empresa->id)->where('provider_user_id', $userId)->first();
+        $conversation = $hidden
+            ? $byUserId()
+            : (Conversation::where('empresa_id', $empresa->id)->where('telefone_e164', $contact)->first() ?? $byUserId());
+
+        $conversation ??= Conversation::firstOrCreate(
             ['empresa_id' => $empresa->id, ...($hidden ? ['telefone' => $contact] : ['telefone_e164' => $contact])],
             [
                 'telefone'            => $contact,
@@ -65,37 +79,63 @@ class InboundMessageService
             ]
         );
 
-        // Replies leave through the number the contact wrote to when theirs can't send anymore.
-        if (!$conversation->whatsappChannel?->canSend() && $conversation->whatsapp_channel_id !== $channel->id) {
-            $conversation->update(['whatsapp_channel_id' => $channel->id]);
+        // The number of a contact known only by the id has now shown up.
+        if (!$hidden && $conversation->telefone_e164 === null) {
+            $conversation->update(['telefone' => $contact]);
+        }
+        if ($userId !== null && $conversation->provider_user_id !== $userId) {
+            $conversation->update(['provider_user_id' => $userId]);
         }
 
-        $message = Message::create([
-            'conversation_id'     => $conversation->id,
-            'sender'              => 'lead',
-            'message'             => $text,
-            'type'                => $audio ? 'audio' : 'text',
-            'status'              => 'delivered',
-            'provider_message_id' => $providerMessageId,
-        ]);
+        // A redelivery after a failure half way: the row is there, its processing may not be.
+        $saved = $providerMessageId === null ? null
+            : $conversation->messages()->where('sender', 'lead')->where('provider_message_id', $providerMessageId)->first();
+        if ($saved) {
+            if (!$conversation->messages()->where('id', '>', $saved->id)->exists()) {
+                $this->received($saved, ($audio['base64'] ?? null) || ($audio['media_id'] ?? null) ? $audio : null);
+            }
 
-        $conversation->update([
-            'last_message'    => $text,
-            'last_message_at' => now(),
-            'last_inbound_at' => now(),
-            'unread_count'    => $conversation->unread_count + 1,
-            // Compared with the decision maker's name to confirm the owner (ReferralService).
-            'perfil_nome'     => $profileName ?? $conversation->perfil_nome,
-        ]);
+            return $saved;
+        }
+
+        // Replies leave through the number the contact last wrote to: the thread they are reading,
+        // and the only one with an open 24h window on the official API.
+        if ($conversation->whatsapp_channel_id !== $channel->id && ($channel->canSend() || !$conversation->whatsappChannel?->canSend())) {
+            $conversation->update(['whatsapp_channel_id' => $channel->id]);
+            $conversation->unsetRelation('whatsappChannel');
+        }
+
+        // Together: a redelivery must find the message and its conversation update, or neither.
+        $message = DB::transaction(function () use ($conversation, $text, $audio, $providerMessageId, $profileName) {
+            $message = Message::create([
+                'conversation_id'     => $conversation->id,
+                'sender'              => 'lead',
+                'message'             => $text,
+                'type'                => $audio ? 'audio' : 'text',
+                'status'              => 'delivered',
+                'provider_message_id' => $providerMessageId,
+            ]);
+
+            $conversation->update([
+                'last_message'    => $text,
+                'last_message_at' => now(),
+                'last_inbound_at' => now(),
+                'unread_count'    => $conversation->unread_count + 1,
+                // Compared with the decision maker's name to confirm the owner (ReferralService).
+                'perfil_nome'     => $profileName ?? $conversation->perfil_nome,
+            ]);
+
+            return $message;
+        });
 
         broadcast(new NewMessageReceived($message, $conversation));
 
         // A hidden number can't be matched to a lead.
-        if (!$hidden) {
-            $this->outreach->markReplied($empresa->id, $contact);
+        if ($conversation->telefone_e164) {
+            $this->outreach->markReplied($empresa->id, $conversation->telefone_e164);
         }
 
-        $this->received($message, ($audio['base64'] ?? null) ? $audio : null);
+        $this->received($message, ($audio['base64'] ?? null) || ($audio['media_id'] ?? null) ? $audio : null);
 
         return $message;
     }
@@ -110,7 +150,7 @@ class InboundMessageService
      * Replaces a voice note's placeholder with what was said. Never fails the job: an audio nobody
      * heard stays as it is, and the bot asks the contact to write.
      *
-     * @param array{base64: string, mime: string, seconds: int} $audio
+     * @param array{base64: ?string, mime: string, seconds: int, media_id?: string, channel_id?: int} $audio
      */
     public function transcribe(Message $message, array $audio): void
     {
@@ -123,12 +163,18 @@ class InboundMessageService
         }
 
         try {
+            [$bytes, $mime, $seconds] = $this->audioContent($empresa, $audio);
+            // Unknown length on a downloaded file (not Ogg/Opus): it could not be capped or priced.
+            if ($seconds > (int) config('transcription.max_seconds') || ($seconds === 0 && $audio['base64'] === null)) {
+                return;
+            }
+
             $text = $this->meter->within(
                 ['empresa_id' => $empresa->id, 'lead_id' => $conversation->lead_id, 'origem' => 'conversa'],
                 fn () => $this->transcriber->transcribe(
-                    (string) base64_decode($audio['base64'], true),
-                    $audio['mime'],
-                    $audio['seconds'],
+                    $bytes,
+                    $mime,
+                    $seconds,
                     str_starts_with((string) $empresa->locale, 'es') ? 'es' : 'pt',
                 ),
             );
@@ -152,6 +198,25 @@ class InboundMessageService
         broadcast(new MessageStatusUpdated($message));
     }
 
+    /**
+     * The note's bytes, type and length. The Cloud API sends only a media id (downloaded here) and
+     * no length, which is read from the file.
+     *
+     * @param array{base64: ?string, mime: string, seconds: int, media_id?: string, channel_id?: int} $audio
+     * @return array{string, string, int}
+     */
+    private function audioContent(Empresa $empresa, array $audio): array
+    {
+        if ($audio['base64'] !== null) {
+            return [(string) base64_decode($audio['base64'], true), $audio['mime'], $audio['seconds']];
+        }
+
+        $channel = WhatsAppChannel::where('empresa_id', $empresa->id)->findOrFail($audio['channel_id'] ?? 0);
+        $media = app(WhatsAppCloudProvider::class)->downloadMedia($channel, (string) $audio['media_id'], (int) config('transcription.max_bytes'));
+
+        return [$media['bytes'], $media['mime'] ?: $audio['mime'], AudioTranscriber::oggSeconds($media['bytes'])];
+    }
+
     /** ProcessInboundMessageJob. A contact who already opted out gets neither a new confirmation nor the bot. */
     public function process(Message $message): void
     {
@@ -169,13 +234,20 @@ class InboundMessageService
         if (!$optedOut) {
             $this->identity->rejectWrongRecipient($message);
             $this->learnWhoTheOwnerIs($message);
+            $this->readWhoAnswers($conversation);
+            $this->scheduleMemory($conversation);
         }
 
-        if (!$optedOut && $empresa->bot_ativo && $conversation->botMayReply() && $this->isBotActiveNow($empresa)) {
+        if (!$optedOut && $empresa->bot_ativo && $conversation->botMayReply()) {
             $min = config('services.bot.reply_delay_min');
             $delay = random_int($min, max($min, config('services.bot.reply_delay_max')));
 
-            AutoRespondJob::dispatch($conversation, (string) $message->message, $message->id)->delay(now()->addSeconds($delay));
+            if ($this->isBotActiveNow($empresa)) {
+                AutoRespondJob::dispatch($conversation, (string) $message->message, $message->id)->delay(now()->addSeconds($delay));
+            } elseif ($empresa->piloto_ativo) {
+                $opening = $this->nextBotOpeningAt($empresa)->addSeconds($delay);
+                AutoRespondJob::dispatch($conversation, (string) $message->message, $message->id)->delay($opening);
+            }
         }
     }
 
@@ -192,6 +264,28 @@ class InboundMessageService
         }
     }
 
+    /** A few minutes later (one update per lead), so a burst of messages is summarized once. Never fails the job. */
+    private function scheduleMemory(Conversation $conversation): void
+    {
+        try {
+            if (config('prospecting.memoria_ia') && ($lead = ContactRoleReader::leadOf($conversation))) {
+                UpdateLeadMemoryJob::dispatch($lead->id)->delay(now()->addMinutes(2));
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Lead memory not scheduled', ['conversation_id' => $conversation->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** The role of whoever answers, kept on the conversation. Never fails the job. */
+    private function readWhoAnswers(Conversation $conversation): void
+    {
+        try {
+            ContactRoleReader::refresh($conversation->refresh());
+        } catch (\Throwable $e) {
+            Log::warning('Contact role not read', ['conversation_id' => $conversation->id, 'error' => $e->getMessage()]);
+        }
+    }
+
     /** Records the opt-out of the number, if that's what $text asks. */
     private function checkOptOut(Empresa $empresa, Conversation $conversation, string $text): bool
     {
@@ -202,9 +296,12 @@ class InboundMessageService
         // Before recording it: afterwards nothing can be sent to the number.
         $this->confirmOptOut($empresa, $conversation);
 
-        // Every lead of this empresa with the number, whatever format it was saved in.
+        // Every lead of this empresa with the number, whatever format it was saved in. A hidden
+        // number matches none by phone (a null E.164 would match every lead without one).
         $leadIds = Lead::where('empresa_id', $empresa->id)
-            ->where('telefone_e164', $conversation->telefone_e164)
+            ->where(fn ($query) => $conversation->telefone_e164
+                ? $query->where('telefone_e164', $conversation->telefone_e164)
+                : $query->where('id', $conversation->lead_id))
             ->whereNull('opted_out_at')
             ->pluck('id');
 
@@ -263,5 +360,18 @@ class InboundMessageService
         $now = now($empresa->timezone ?: config('app.timezone'))->format('H:i:s');
 
         return $now >= $empresa->bot_horario_inicio && $now <= $empresa->bot_horario_fim;
+    }
+
+    /** Next moment the bot's hours open again, converted to the application timezone. */
+    private function nextBotOpeningAt(Empresa $empresa): CarbonImmutable
+    {
+        $tz = $empresa->timezone ?: config('app.timezone');
+        $local = CarbonImmutable::now($tz);
+        $opening = $local->setTimeFromTimeString((string) $empresa->bot_horario_inicio);
+        if ($opening->lte($local)) {
+            $opening = $opening->addDay();
+        }
+
+        return $opening->setTimezone(config('app.timezone'));
     }
 }

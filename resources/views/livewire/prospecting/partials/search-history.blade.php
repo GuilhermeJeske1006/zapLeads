@@ -6,7 +6,11 @@
                 <p class="text-sm text-gray-100 truncate" title="{{ $item->tipo_cliente }}">{{ $item->tipo_cliente }}</p>
                 <p class="text-xs text-gray-400">
                     <time datetime="{{ $item->created_at->toIso8601String() }}">{{ $item->created_at->setTimezone($timezone)->format('d/m H:i') }}</time>
-                    · {{ number_format((float) $item->radius_km, 1, ',', '') }} km
+                    · @if (($item->filtros['fonte'] ?? null) === 'receita')
+                        {{ __('prospecting.source_receita') }}
+                    @else
+                        {{ number_format((float) $item->radius_km, 1, ',', '') }} km
+                    @endif
                     @if ($item->local_label) · <span class="break-words">{{ \Illuminate\Support\Str::limit($item->local_label, 40) }}</span> @endif
                     ·
                     @if ($item->status === 'failed')

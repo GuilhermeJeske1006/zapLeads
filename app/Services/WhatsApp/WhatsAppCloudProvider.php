@@ -4,7 +4,9 @@ namespace App\Services\WhatsApp;
 
 use App\Models\WhatsAppChannel;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
+use App\Support\Phone;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
 
@@ -15,6 +17,9 @@ use InvalidArgumentException;
  * Channel mapping:
  * - $channel->provider_account_id => Meta Phone Number ID
  * - $channel->provider_token      => Permanent / System User Bearer token
+ *
+ * A contact who took a WhatsApp username may come without a phone, only with a business-scoped
+ * user id: it is kept as "bsuid:<id>" and answered through `recipient` instead of `to`.
  */
 class WhatsAppCloudProvider implements WhatsAppProvider
 {
@@ -23,7 +28,7 @@ class WhatsAppCloudProvider implements WhatsAppProvider
         $data = $this->request($channel, 'POST', $this->endpoint($channel, '/messages'), [
             'messaging_product' => 'whatsapp',
             'recipient_type' => 'individual',
-            'to' => self::normalizeRecipient($to),
+            ...self::recipient($to),
             'type' => 'text',
             'text' => [
                 'preview_url' => false,
@@ -42,13 +47,15 @@ class WhatsAppCloudProvider implements WhatsAppProvider
         return false;
     }
 
+    /** $url is a public URL Meta downloads, or a data URL, uploaded to Meta first. */
     public function sendMedia(WhatsAppChannel $channel, string $to, string $type, string $url, ?string $caption, string $messageId): array
     {
         if ($type !== 'image') {
             throw new InvalidArgumentException("Unsupported media type {$type}");
         }
 
-        $image = ['link' => $url];
+        $recipient = self::recipient($to);
+        $image = str_starts_with($url, 'data:') ? ['id' => $this->uploadMedia($channel, $url)] : ['link' => $url];
         if ($caption !== null && trim($caption) !== '') {
             $image['caption'] = $caption;
         }
@@ -56,7 +63,7 @@ class WhatsAppCloudProvider implements WhatsAppProvider
         $data = $this->request($channel, 'POST', $this->endpoint($channel, '/messages'), [
             'messaging_product' => 'whatsapp',
             'recipient_type' => 'individual',
-            'to' => self::normalizeRecipient($to),
+            ...$recipient,
             'type' => 'image',
             'image' => $image,
         ]);
@@ -90,6 +97,45 @@ class WhatsAppCloudProvider implements WhatsAppProvider
         $name = trim((string) ($data['verified_name'] ?? ''));
 
         return $name !== '' ? mb_substr($name, 0, 255) : null;
+    }
+
+    /**
+     * The bytes of a media the contact sent: its id gives a URL (valid for 5 minutes) that takes
+     * the same token.
+     *
+     * @return array{bytes: string, mime: string}
+     * @throws WuzapiException when Meta refuses, or the file is larger than $maxBytes
+     */
+    public function downloadMedia(WhatsAppChannel $channel, string $mediaId, int $maxBytes): array
+    {
+        if (!preg_match('/^[A-Za-z0-9_-]+$/', $mediaId)) {
+            throw new WuzapiException('WhatsApp Cloud media id is invalid.', 'invalid_media');
+        }
+
+        // phone_number_id: Meta refuses media that didn't arrive at this number.
+        $media = $this->request($channel, 'GET', $this->graphUrl($mediaId), [
+            'phone_number_id' => (string) $channel->provider_account_id,
+        ]);
+
+        $url = (string) ($media['url'] ?? '');
+        if (!str_starts_with($url, 'https://')) {
+            throw new WuzapiException('WhatsApp Cloud media has no download URL.', 'invalid_media');
+        }
+        if ((int) ($media['file_size'] ?? 0) > $maxBytes) {
+            throw new WuzapiException('WhatsApp Cloud media is too large.', 'media_too_large');
+        }
+
+        try {
+            $response = $this->client($channel)->get($url);
+        } catch (ConnectionException $e) {
+            throw new WuzapiException('WhatsApp Cloud API connection error: ' . $e->getMessage(), 'connection_error', 0, $e);
+        }
+
+        if (!$response->successful() || $response->body() === '' || strlen($response->body()) > $maxBytes) {
+            throw new WuzapiException('WhatsApp Cloud media could not be downloaded.', 'invalid_media', $response->status());
+        }
+
+        return ['bytes' => $response->body(), 'mime' => (string) ($media['mime_type'] ?? $response->header('Content-Type'))];
     }
 
     public function createAccount(string $name, string $token, string $hmacKey): array
@@ -137,10 +183,14 @@ class WhatsAppCloudProvider implements WhatsAppProvider
     /**
      * Normalizes an official Meta WhatsApp Cloud webhook envelope into flat inbound messages
      * and delivery/read status updates (tenant resolution remains keyed on phone_number_id).
+     * Messages with nothing a person wrote (reactions, system notices, unsupported types) are left out.
+     *
+     * `from` is "+<digits>", "bsuid:<id>" when Meta gives no phone, or ''. `media` is the kind of
+     * attachment (as in the inbound_media_* strings); `contacts` are the shared contact cards.
      *
      * @param array<string, mixed> $payload
      * @return array{
-     *     messages: list<array{phone_number_id: string, provider_message_id: string, from: string, profile_name: ?string, type: string, text: ?string, timestamp: ?string}>,
+     *     messages: list<array{phone_number_id: string, provider_message_id: string, from: string, profile_name: ?string, type: string, text: ?string, media: ?string, media_id: ?string, mime: ?string, contacts: list<array{nome: ?string, telefones: list<string>}>, timestamp: ?string}>,
      *     statuses: list<array{phone_number_id: string, provider_message_id: string, recipient_id: string, status: string, error_code: ?string}>
      * }
      */
@@ -159,31 +209,18 @@ class WhatsAppCloudProvider implements WhatsAppProvider
 
                 $contactNames = [];
                 foreach ((array) ($value['contacts'] ?? []) as $contact) {
-                    $waId = (string) ($contact['wa_id'] ?? '');
-                    if ($waId !== '') {
-                        $contactNames[$waId] = isset($contact['profile']['name']) ? (string) $contact['profile']['name'] : null;
+                    $name = isset($contact['profile']['name']) ? (string) $contact['profile']['name'] : null;
+                    foreach (['wa_id', 'user_id'] as $key) {
+                        if ((string) ($contact[$key] ?? '') !== '') {
+                            $contactNames[(string) $contact[$key]] = $name;
+                        }
                     }
                 }
 
                 foreach ((array) ($value['messages'] ?? []) as $msg) {
-                    $from = preg_replace('/\D/', '', (string) ($msg['from'] ?? ''));
-                    $type = (string) ($msg['type'] ?? 'unknown');
-                    $text = match ($type) {
-                        'text' => isset($msg['text']['body']) ? (string) $msg['text']['body'] : null,
-                        'image' => isset($msg['image']['caption']) ? (string) $msg['image']['caption'] : null,
-                        'button' => isset($msg['button']['text']) ? (string) $msg['button']['text'] : null,
-                        default => null,
-                    };
-
-                    $messages[] = [
-                        'phone_number_id' => $phoneNumberId,
-                        'provider_message_id' => (string) ($msg['id'] ?? ''),
-                        'from' => $from !== '' ? '+' . $from : '',
-                        'profile_name' => $contactNames[$from] ?? null,
-                        'type' => $type,
-                        'text' => $text,
-                        'timestamp' => isset($msg['timestamp']) ? (string) $msg['timestamp'] : null,
-                    ];
+                    if (($message = self::normalizeMessage((array) $msg, $phoneNumberId, $contactNames)) !== null) {
+                        $messages[] = $message;
+                    }
                 }
 
                 foreach ((array) ($value['statuses'] ?? []) as $st) {
@@ -201,6 +238,106 @@ class WhatsAppCloudProvider implements WhatsAppProvider
         return ['messages' => $messages, 'statuses' => $statuses];
     }
 
+    /**
+     * @param array<string, mixed> $msg
+     * @param array<string, ?string> $contactNames by wa_id and user_id
+     * @return array<string, mixed>|null
+     */
+    private static function normalizeMessage(array $msg, string $phoneNumberId, array $contactNames): ?array
+    {
+        $type = (string) ($msg['type'] ?? '');
+        $text = $media = null;
+        $contacts = [];
+
+        switch ($type) {
+            case 'text':
+                $text = $msg['text']['body'] ?? null;
+                break;
+            case 'button':
+                $text = $msg['button']['text'] ?? null;
+                break;
+            case 'interactive':
+                $text = $msg['interactive']['button_reply']['title'] ?? $msg['interactive']['list_reply']['title'] ?? null;
+                break;
+            case 'image':
+            case 'video':
+            case 'document':
+            case 'sticker':
+                $media = $type;
+                $text = $msg[$type]['caption'] ?? null;
+                break;
+            case 'audio':
+                $media = !empty($msg['audio']['voice']) ? 'voice' : 'audio';
+                break;
+            case 'location':
+                $media = 'location';
+                break;
+            case 'contacts':
+                foreach ((array) ($msg['contacts'] ?? []) as $card) {
+                    $phones = array_values(array_filter(array_map(
+                        fn ($phone) => (string) (!empty($phone['wa_id']) ? '+' . $phone['wa_id'] : ($phone['phone'] ?? '')),
+                        (array) ($card['phones'] ?? []),
+                    )));
+                    $name = trim((string) ($card['name']['formatted_name'] ?? ''));
+                    $contacts[] = ['nome' => $name !== '' ? $name : null, 'telefones' => $phones];
+                }
+                $media = count($contacts) > 1 ? 'contacts' : 'contact';
+                break;
+        }
+
+        $text = trim((string) $text);
+        if ($text === '' && $media === null) {
+            return null;
+        }
+
+        $from = preg_replace('/\D/', '', (string) ($msg['from'] ?? ''));
+        $userId = trim((string) ($msg['from_user_id'] ?? ''));
+        $sender = match (true) {
+            $from !== '' => '+' . $from,
+            Phone::isLid("bsuid:{$userId}") => "bsuid:{$userId}",
+            default => '',
+        };
+
+        return [
+            'phone_number_id' => $phoneNumberId,
+            'provider_message_id' => (string) ($msg['id'] ?? ''),
+            'from' => $sender,
+            'user_id' => Phone::isLid("bsuid:{$userId}") ? $userId : null,
+            'profile_name' => $contactNames[$from] ?? $contactNames[$userId] ?? null,
+            'type' => $type,
+            'text' => $text !== '' ? $text : null,
+            'media' => $media,
+            'media_id' => isset($msg[$type]['id']) ? (string) $msg[$type]['id'] : null,
+            'mime' => isset($msg[$type]['mime_type']) ? (string) $msg[$type]['mime_type'] : null,
+            'contacts' => $contacts,
+            'timestamp' => isset($msg['timestamp']) ? (string) $msg['timestamp'] : null,
+        ];
+    }
+
+    /** @return string the id Meta gives the uploaded file (valid for 30 days) */
+    private function uploadMedia(WhatsAppChannel $channel, string $dataUrl): string
+    {
+        if (!preg_match('#^data:(image/(?:jpeg|png));base64,(.+)$#s', $dataUrl, $parts) || !($bytes = base64_decode($parts[2], true))) {
+            throw new InvalidArgumentException('WhatsApp Cloud takes only JPEG or PNG images.');
+        }
+
+        try {
+            $response = $this->client($channel)
+                ->attach('file', $bytes, $parts[1] === 'image/png' ? 'image.png' : 'image.jpg', ['Content-Type' => $parts[1]])
+                ->post($this->endpoint($channel, '/media'), ['messaging_product' => 'whatsapp', 'type' => $parts[1]]);
+        } catch (ConnectionException $e) {
+            throw new WuzapiException('WhatsApp Cloud API connection error: ' . $e->getMessage(), 'connection_error', 0, $e);
+        }
+
+        $id = (string) $response->json('id');
+        if (!$response->successful() || $id === '') {
+            $code = (string) ($response->json('error.code') ?? $response->status());
+            throw new WuzapiException("WhatsApp Cloud media upload failed ({$code}).", $code, $response->status());
+        }
+
+        return $id;
+    }
+
     private function endpoint(WhatsAppChannel $channel, string $suffix): string
     {
         $phoneNumberId = trim((string) $channel->provider_account_id);
@@ -208,22 +345,31 @@ class WhatsAppCloudProvider implements WhatsAppProvider
             throw new WuzapiException('WhatsApp Cloud channel missing valid phone_number_id in provider_account_id.', 'invalid_channel');
         }
 
-        $base = rtrim((string) config('services.whatsapp_cloud.base_url', 'https://graph.facebook.com'), '/');
-        $version = trim((string) config('services.whatsapp_cloud.api_version', 'v21.0'), '/');
-
-        return "{$base}/{$version}/{$phoneNumberId}{$suffix}";
+        return $this->graphUrl("{$phoneNumberId}{$suffix}");
     }
 
-    /** @param array<string, mixed> $payload @return array<string, mixed> */
-    private function request(WhatsAppChannel $channel, string $method, string $url, array $payload = []): array
+    private function graphUrl(string $path): string
+    {
+        $base = rtrim((string) config('services.whatsapp_cloud.base_url', 'https://graph.facebook.com'), '/');
+        $version = trim((string) config('services.whatsapp_cloud.api_version', 'v25.0'), '/');
+
+        return "{$base}/{$version}/{$path}";
+    }
+
+    private function client(WhatsAppChannel $channel): PendingRequest
     {
         $token = trim((string) $channel->provider_token);
         if ($token === '') {
             throw new WuzapiException('WhatsApp Cloud channel missing provider_token.', 'missing_token');
         }
 
-        $timeout = max(3, (int) config('services.whatsapp_cloud.timeout', 20));
-        $client = Http::withToken($token)->acceptJson()->timeout($timeout);
+        return Http::withToken($token)->acceptJson()->timeout(max(3, (int) config('services.whatsapp_cloud.timeout', 20)));
+    }
+
+    /** @param array<string, mixed> $payload @return array<string, mixed> */
+    private function request(WhatsAppChannel $channel, string $method, string $url, array $payload = []): array
+    {
+        $client = $this->client($channel);
 
         try {
             $response = strtoupper($method) === 'GET'
@@ -243,13 +389,23 @@ class WhatsAppCloudProvider implements WhatsAppProvider
         return $json;
     }
 
-    private static function normalizeRecipient(string $to): string
+    /**
+     * Where a message goes. The "+" matters: without it Meta reads the number as national and
+     * prepends the sender's country code.
+     *
+     * @return array{to: string}|array{recipient: string}
+     */
+    private static function recipient(string $to): array
     {
+        if (str_starts_with($to, 'bsuid:')) {
+            return ['recipient' => substr($to, 6)];
+        }
+
         $digits = preg_replace('/\D/', '', $to);
-        if ($digits === '' || strlen($digits) < 8) {
+        if (strlen($digits) < 8) {
             throw new InvalidArgumentException("Invalid WhatsApp Cloud recipient: {$to}");
         }
 
-        return $digits;
+        return ['to' => "+{$digits}"];
     }
 }

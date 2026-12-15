@@ -14,6 +14,8 @@ use App\Models\User;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\KillSwitchService;
 use App\Support\Net\SafeHttp;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -181,6 +183,18 @@ class ToolExecutor
             ? AgentRun::where('empresa_id', $empresa->id)->find($approval->toolRun->agent_run_id)
             : null;
         $payload = is_array($approval->payload_snapshot) ? $approval->payload_snapshot : [];
+        $encryptedKey = "approval_raw_payload:{$approval->id}";
+        $encrypted = Cache::get($encryptedKey);
+        if (is_string($encrypted) && $encrypted !== '') {
+            try {
+                $decoded = json_decode(Crypt::decryptString($encrypted), true);
+                if (is_array($decoded)) {
+                    $payload = $decoded;
+                }
+            } catch (\Throwable) {
+                // Fall back to snapshot if encrypted cache cannot be decrypted.
+            }
+        }
 
         $run = $this->execute(
             empresa: $empresa,
@@ -192,6 +206,8 @@ class ToolExecutor
             idempotencyKey: "approval:{$approval->id}",
             approval: $approval,
         );
+
+        Cache::forget($encryptedKey);
 
         app(AuditLogger::class)->record(
             action: 'approval.executed',
@@ -397,7 +413,7 @@ class ToolExecutor
                 'erro' => null,
             ]);
 
-            ApprovalRequest::create([
+            $approval = ApprovalRequest::create([
                 'empresa_id' => $empresa->id,
                 'tool_run_id' => $run->id,
                 'tool_id' => $tool->id,
@@ -408,6 +424,14 @@ class ToolExecutor
                 'status' => ApprovalRequest::STATUS_PENDING,
                 'expires_at' => now()->addMinutes(self::APPROVAL_TTL_MINUTES),
             ]);
+
+            if ($approval->payload_snapshot !== $input) {
+                Cache::put(
+                    "approval_raw_payload:{$approval->id}",
+                    Crypt::encryptString((string) json_encode($input, JSON_UNESCAPED_UNICODE)),
+                    now()->addMinutes(self::APPROVAL_TTL_MINUTES + 5),
+                );
+            }
 
             return $run->load('approvalRequest');
         });

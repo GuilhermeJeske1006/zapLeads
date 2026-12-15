@@ -22,12 +22,14 @@ class LineTypeStep implements EnrichmentStep
 
     public function run(Lead $lead, EnrichmentContext $ctx): void
     {
-        if (!config('twilio.lookup_enabled') || $lead->fitScore() < (int) config('services.enrichment.paid_min_score', 70)) {
+        if (! config('twilio.lookup_enabled') || $lead->fitScore() < (int) config('services.enrichment.paid_min_score', 70)) {
+            $ctx->recordStep('skipped', 'lookup_not_required');
+
             return;
         }
 
         foreach ($ctx->phones() as $e164) {
-            if (!in_array(Phone::lineType($e164), self::AMBIGUOUS, true)) {
+            if (! in_array(Phone::lineType($e164), self::AMBIGUOUS, true)) {
                 continue;
             }
 

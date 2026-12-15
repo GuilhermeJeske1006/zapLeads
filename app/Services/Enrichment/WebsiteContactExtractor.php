@@ -26,6 +26,27 @@ final class WebsiteContactExtractor
     /** Shorteners whose links redirect to a WhatsApp chat. */
     public const WHATSAPP_SHORTENERS = ['wa.link'];
 
+    /** Public ordering / delivery platforms detectable from outbound links on websites or bio pages. */
+    public const ORDERING_PLATFORMS = [
+        'ifood.com.br'       => 'iFood',
+        '99food.com'         => '99Food',
+        'rappi.com.br'       => 'Rappi',
+        'aiqfome.com'        => 'aiqfome',
+        'anota.ai'           => 'Anota AI',
+        'cardapioweb.com'    => 'Cardápio Web',
+        'goomer.app'         => 'Goomer',
+        'olaclick.com'       => 'OlaClick',
+        'saipos.com'         => 'Saipos',
+        'menudino.com'       => 'MenuDino',
+        'instadelivery.com.br' => 'InstaDelivery',
+        'deliverymuch.com.br' => 'Delivery Much',
+        'pedir.site'         => 'Pedir.site',
+        'jotaja.com'         => 'JotaJá',
+        'neemo.com.br'       => 'Neemo',
+        'consumer.com.br'    => 'Consumer',
+        'veddi.com.br'       => 'Veddi',
+    ];
+
     /** Site builders and error trackers put their own addresses in the page; subdomains included. */
     private const IGNORED_EMAIL_DOMAINS = ['example.com', 'sentry.io', 'wixpress.com', 'domain.com', 'email.com'];
 
@@ -55,8 +76,28 @@ final class WebsiteContactExtractor
             'links'         => self::sameSiteLinks($decoded, $pageUrl),
             'bio'           => self::linksTo($decoded, self::BIO_HOSTS),
             'wa_short'      => self::linksTo($decoded, self::WHATSAPP_SHORTENERS),
+            'platforms'     => self::detectPlatforms($decoded . "\n" . $pageUrl),
             'text'          => self::visibleText($html, withLayout: false),
         ];
+    }
+
+    /**
+     * Detects known marketplace or digital-menu platforms referenced in URLs/HTML so outreach can
+     * adapt its opening angle to verified channel evidence.
+     *
+     * @return list<string>
+     */
+    public static function detectPlatforms(string $content): array
+    {
+        $lower = strtolower($content);
+        $found = [];
+        foreach (self::ORDERING_PLATFORMS as $domain => $label) {
+            if (preg_match('#(?:https?://|//|www\.)(?:[a-z0-9-]+\.)*' . preg_quote($domain, '#') . '(?:/|["\'\s<>?\#]|$)#i', $lower) === 1) {
+                $found[] = $label;
+            }
+        }
+
+        return array_values(array_unique($found));
     }
 
     /** Whether $url is a page of a link-in-bio service ("https://beacons.ai/studiobella"). */

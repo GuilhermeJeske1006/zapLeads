@@ -187,7 +187,8 @@ class OutreachService
         }
         $draft->update($written + ['status' => 'draft', 'erro' => null]);
 
-        if ($draft->empresa->prospeccao_envio_automatico) {
+        // A number the lead's own team passed on may skip review on its own switch: someone there asked for the contact.
+        if ($draft->empresa->prospeccao_envio_automatico || ($draft->indicacao && $draft->empresa->indicacao_envio_automatico)) {
             try {
                 $this->approve($draft);
             } catch (OutreachException) {
@@ -240,7 +241,7 @@ class OutreachService
         $this->assertLinked($channel);
         $this->templateFor($draft, $channel);
 
-        $slot = $this->scheduler->nextSlot($channel, $draft->lead->horario_funcionamento);
+        $slot = $this->scheduler->nextSlot($channel, $draft->lead->horario_funcionamento, avoidWindows: ApproachProfile::avoidWindows($draft->lead));
 
         $draft->fill([
             'whatsapp_channel_id' => $channel->id,
@@ -278,7 +279,7 @@ class OutreachService
             }
 
             // Recover delayed workers without consuming another day's reserved capacity.
-            $slot = $this->scheduler->nextSlot($channel, $draft->lead->horario_funcionamento, $draft->id);
+            $slot = $this->scheduler->nextSlot($channel, $draft->lead->horario_funcionamento, $draft->id, ApproachProfile::avoidWindows($draft->lead));
             $draft->update(['scheduled_for' => $slot]);
             SendOutreachDraftJob::dispatch($draft->id)->delay($slot)->afterCommit();
 
@@ -577,7 +578,7 @@ class OutreachService
             $channel->isUnlinked() || $channel->isProspectingPaused()
         );
         $channel = $available->sortBy(function (WhatsAppChannel $channel) use ($draft) {
-            $slot = $this->scheduler->nextSlot($channel, $draft->lead->horario_funcionamento);
+            $slot = $this->scheduler->nextSlot($channel, $draft->lead->horario_funcionamento, avoidWindows: ApproachProfile::avoidWindows($draft->lead));
             $pending = OutreachDraft::where('whatsapp_channel_id', $channel->id)
                 ->whereIn('status', ['generating', 'draft'])->count();
 

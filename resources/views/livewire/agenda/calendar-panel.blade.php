@@ -1,5 +1,5 @@
-<div class="space-y-5" wire:poll.30s>
-    <div class="flex flex-wrap items-start justify-between gap-4">
+<div class="space-y-5 lg:flex lg:h-[calc(100dvh-7rem)] lg:min-h-[42rem] lg:flex-col lg:gap-5 lg:space-y-0" wire:poll.30s>
+    <div class="flex shrink-0 flex-wrap items-start justify-between gap-4">
         <div>
             <h1 class="text-2xl font-bold text-white">{{ __('calendar.title') }}</h1>
             <p class="mt-1 text-sm text-gray-400">{{ __('calendar.subtitle') }}</p>
@@ -11,7 +11,7 @@
     </div>
 
     @if (config('simulator.enabled'))
-        <div>
+        <div class="shrink-0">
             <label for="calendar-source" class="ui-label">{{ __('calendar.source') }}</label>
             <select id="calendar-source" wire:model.live="source" class="ui-control min-h-11 sm:w-auto">
                 <option value="real">{{ __('calendar.real') }}</option>
@@ -21,13 +21,13 @@
     @endif
 
     @if ($simulation)
-        <p role="status" class="rounded-xl border border-amber-700/50 bg-amber-950/30 p-4 text-sm text-amber-200">{{ __($simulationAvailable ? 'calendar.simulation_hint' : 'calendar.no_simulation') }}</p>
+        <p role="status" class="shrink-0 rounded-xl border border-amber-700/50 bg-amber-950/30 p-4 text-sm text-amber-200">{{ __($simulationAvailable ? 'calendar.simulation_hint' : 'calendar.no_simulation') }}</p>
     @elseif (!$enabled)
-        <p role="status" class="rounded-xl border border-amber-700/50 bg-amber-950/30 p-4 text-sm text-amber-200">{{ __('calendar.disabled') }}</p>
+        <p role="status" class="shrink-0 rounded-xl border border-amber-700/50 bg-amber-950/30 p-4 text-sm text-amber-200">{{ __('calendar.disabled') }}</p>
     @endif
 
-    <section aria-label="{{ __('calendar.title') }}" class="ui-card overflow-hidden p-0">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 p-4">
+    <section aria-label="{{ __('calendar.title') }}" class="ui-card overflow-hidden p-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
+        <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-800 p-4">
             <div aria-live="polite">
                 <h2 class="text-lg font-semibold capitalize">{{ $start->locale(app()->getLocale())->translatedFormat('F Y') }}</h2>
                 <p class="text-xs text-gray-400">{{ __('calendar.count', ['count' => $count]) }} · {{ $timezone }}</p>
@@ -38,17 +38,17 @@
                 <button type="button" wire:click="moveMonth(1)" aria-label="{{ __('calendar.next') }}" class="min-h-11 min-w-11 rounded-lg border border-gray-700 hover:bg-gray-800">›</button>
             </div>
         </div>
-        <div class="hidden grid-cols-7 border-b border-gray-800 lg:grid" aria-hidden="true">
+        <div class="hidden shrink-0 grid-cols-7 border-b border-gray-800 lg:grid" aria-hidden="true">
             @foreach (__('calendar.weekdays') as $weekday)
                 <div class="p-3 text-center text-xs font-medium text-gray-400">{{ $weekday }}</div>
             @endforeach
         </div>
-        <div class="lg:grid lg:grid-cols-7">
+        <div class="lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-7 lg:overflow-y-auto {{ $events->isEmpty() ? 'lg:auto-rows-fr' : 'lg:auto-rows-[minmax(8rem,1fr)]' }}">
             @foreach ($days as $day)
                 @php($dayEvents = $events->get($day->format('Y-m-d'), collect()))
                 <div wire:key="day-{{ $source }}-{{ $day->format('Y-m-d') }}"
-                     class="border-b border-gray-800 p-3 lg:min-h-32 lg:border-r {{ $day->format('Y-m') !== $month ? 'bg-gray-950/50' : '' }} {{ $dayEvents->isEmpty() ? 'hidden lg:block' : '' }}">
-                    <time datetime="{{ $day->format('Y-m-d') }}" class="mb-2 block text-sm {{ $day->isToday() ? 'font-bold text-green-400' : 'text-gray-400' }}">
+                     class="border-b border-gray-800 p-3 lg:min-h-0 lg:border-r lg:p-2 {{ $day->format('Y-m') !== $month ? 'bg-gray-950/50' : '' }} {{ $dayEvents->isEmpty() ? 'hidden lg:block lg:overflow-hidden' : 'lg:overflow-y-auto' }}">
+                    <time datetime="{{ $day->format('Y-m-d') }}" class="mb-2 block text-sm {{ $dayEvents->isEmpty() ? 'lg:mb-0' : '' }} {{ $day->isToday() ? 'font-bold text-green-400' : 'text-gray-400' }}">
                         <span class="lg:hidden">{{ $day->locale(app()->getLocale())->translatedFormat('D, d/m') }}</span>
                         <span class="hidden lg:inline">{{ $day->day }}</span>
                     </time>
@@ -77,7 +77,7 @@
             @endforeach
         </div>
         @if ($count === 0)
-            <p class="border-t border-gray-800 p-4 text-sm text-gray-400">{{ __('calendar.empty') }}</p>
+            <p class="shrink-0 border-t border-gray-800 p-4 text-sm text-gray-400">{{ __('calendar.empty') }}</p>
         @endif
     </section>
 </div>

@@ -7,10 +7,12 @@ use App\Models\Lead;
 use App\Models\Message;
 use App\Models\ScheduledCallback;
 use App\Models\WhatsAppChannel;
+use App\Services\Costs\UsageMeter;
 use App\Services\LeadMessenger;
 use App\Support\Phone;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /** Requested callbacks are independent of the cold cadence and keep their original recipient. */
@@ -121,6 +123,24 @@ class CallbackService
         return $count;
     }
 
+    private function resumeText(Lead $lead, Conversation $recipient, bool $referred): ?string
+    {
+        if (!config('prospecting.memoria_ia')) {
+            return null;
+        }
+
+        try {
+            return app(UsageMeter::class)->within(
+                ['empresa_id' => $lead->empresa_id, 'lead_id' => $lead->id, 'origem' => 'conversa'],
+                fn () => app(OutreachWriter::class)->callbackMessage($lead, $referred, $recipient->whatsappChannel),
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Callback message not written', ['lead_id' => $lead->id, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
     private function queue(int $id): bool
     {
         return DB::transaction(function () use ($id) {
@@ -150,9 +170,12 @@ class CallbackService
                 return false;
             }
             $locale = $source->empresa->locale ?: 'pt_BR';
-            $text = $recipient->id === $source->id
-                ? __('callbacks.follow_up', [], $locale)
-                : __('callbacks.referral_follow_up', ['empresa' => $lead->nome], $locale);
+            $referred = $recipient->id !== $source->id;
+            $fixed = $referred
+                ? __('callbacks.referral_follow_up', ['empresa' => $lead->nome], $locale)
+                : __('callbacks.follow_up', [], $locale);
+            // Taken up from what was said before; the fixed text when the AI is off or nothing passed review.
+            $text = $this->resumeText($lead, $recipient, $referred) ?? $fixed;
 
             // Send only after message_id is committed, so cancellation can stop a queued send.
             $outcome = app(LeadMessenger::class)->send($lead, $text, conversation: $recipient,

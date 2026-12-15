@@ -111,6 +111,25 @@ class AgentEngineTest extends TestCase
         $this->assertSame(1, $this->sentTextCount());
     }
 
+    public function test_an_agent_left_without_a_reply_falls_back_to_the_legacy_bot(): void
+    {
+        config(['agents.engine_enabled' => true]);
+        $this->fakeWuzapi();
+        $this->fakeClaude([
+            $this->answer(['mensagem' => '', 'precisa_humano' => false]),
+            $this->answer('Resposta legada'),
+        ]);
+
+        [$empresa, $conversation] = $this->customerConversation(['agent_engine_ativo' => true]);
+        $service = app(AgentService::class);
+        $service->publish($service->create($empresa, 'Suporte', ['instrucoes' => 'Ajude.', 'handoff' => false]));
+
+        AutoRespondJob::dispatchSync($conversation, 'Oi');
+
+        $this->assertSame('fallback', AgentRun::firstOrFail()->status);
+        $this->assertSame('Resposta legada', $conversation->messages()->where('sender', 'user')->firstOrFail()->message);
+    }
+
     public function test_prospecting_conversation_keeps_legacy_flow_even_with_agent_engine_on(): void
     {
         config(['agents.engine_enabled' => true]);

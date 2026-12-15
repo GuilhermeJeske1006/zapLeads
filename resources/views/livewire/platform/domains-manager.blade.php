@@ -8,6 +8,13 @@
         'failed' => 'Falha',
         'disabled' => 'Desativado',
     ];
+    $statusBadge = fn (string $s) => match ($s) {
+        'active' => 'ui-badge-green',
+        'verified', 'provisioning' => 'ui-badge-blue',
+        'failed' => 'ui-badge-red',
+        'pending' => 'ui-badge-amber',
+        default => 'ui-badge-neutral',
+    };
     $typeLabels = [
         'admin' => 'Administrativo',
         'product' => __('Subdomínio de Produto'),
@@ -19,7 +26,7 @@
 
 <div class="space-y-6">
     @if ($feedback !== '')
-        <div class="ui-alert ui-alert-success" role="status">
+        <div class="ui-alert ui-alert-success" role="status" aria-live="polite">
             {{ $feedback }}
         </div>
     @endif
@@ -30,9 +37,12 @@
             <div class="space-y-2">
                 @forelse ($brands as $b)
                     <div wire:key="brand-{{ $b->id }}" class="p-3 rounded-xl border border-gray-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div>
-                            <p class="text-sm font-medium text-white">{{ $b->nome }} <span class="text-gray-400">({{ $b->slug }})</span></p>
-                            <p class="text-gray-400">Tema: {{ $b->tema === 'light' ? 'Claro' : 'Escuro' }} · Cor: {{ $b->cor_primaria }} · {{ $b->domains_count }} domínios</p>
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="w-4 h-4 rounded-full border border-gray-700 shrink-0" style="background-color: {{ $b->cor_primaria }}" aria-hidden="true"></span>
+                            <div class="min-w-0">
+                                <p class="text-sm font-medium text-white truncate">{{ $b->nome }} <span class="text-gray-400">({{ $b->slug }})</span></p>
+                                <p class="text-gray-400">Tema: {{ $b->tema === 'light' ? 'Claro' : 'Escuro' }} · {{ $b->domains_count }} domínios</p>
+                            </div>
                         </div>
                         <div class="flex items-center gap-2">
                             <a href="{{ route('brand.panel.index', $b) }}" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Painel') }}</a>
@@ -127,7 +137,10 @@
         </section>
 
         <section class="ui-card space-y-4">
-            <h2 class="text-sm font-semibold text-white">{{ __('Cadastrar Domínio Personalizado') }}</h2>
+            <div>
+                <h2 class="text-sm font-semibold text-white">{{ __('Cadastrar Domínio Personalizado') }}</h2>
+                <p class="text-xs text-gray-400 mt-0.5">Cadastre o subdomínio ou domínio próprio do cliente; o sistema gera automaticamente TXT e CNAME para validação.</p>
+            </div>
             <form wire:submit="registerDomain" class="space-y-3">
                 <div>
                     <label for="dom-brand" class="ui-label">Marca</label>
@@ -168,18 +181,64 @@
     <section class="ui-card space-y-3">
         <h2 class="text-sm font-semibold text-white">Domínios ({{ $domains->count() }})</h2>
         @forelse ($domains as $d)
-            <div wire:key="dom-{{ $d->id }}" class="p-3 rounded-xl border border-gray-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div class="space-y-0.5">
-                    <p class="text-sm font-medium text-white">{{ $d->hostname }} <span class="text-gray-400">({{ $typeLabels[$d->tipo] ?? $d->tipo }})</span></p>
-                    <p class="text-gray-400">Marca: {{ $d->brand?->nome }} · Status: <strong>{{ $statusLabels[$d->status] ?? $d->status }}</strong> · TLS: <strong>{{ $statusLabels[$d->tls_status] ?? $d->tls_status }}</strong></p>
-                    <p class="font-mono text-[11px] text-gray-400">TXT {{ $d->txtRecordHost() }} = {{ $d->txtRecordValue() }}</p>
+            @php $dns = $d->dnsInstructions(); @endphp
+            <div wire:key="dom-{{ $d->id }}" class="p-4 rounded-xl border border-gray-800 bg-gray-950/40 space-y-3 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <p class="text-sm font-semibold text-white font-mono">{{ $d->hostname }}</p>
+                            <span class="ui-badge {{ $statusBadge($d->status) }}">{{ $statusLabels[$d->status] ?? $d->status }}</span>
+                            <span class="ui-badge ui-badge-neutral">TLS: {{ $statusLabels[$d->tls_status] ?? $d->tls_status }}</span>
+                        </div>
+                        <p class="text-gray-400">
+                            {{ $typeLabels[$d->tipo] ?? $d->tipo }} · Marca: <strong class="text-gray-200">{{ $d->brand?->nome }}</strong>
+                            @if ($d->empresa)
+                                · Empresa: <strong class="text-gray-200">{{ $d->empresa->nome }}</strong>
+                            @endif
+                        </p>
+                        @if ($d->last_error)
+                            <p class="text-red-400">Último erro: {{ $d->last_error }}</p>
+                        @endif
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" wire:click="verifyDns({{ $d->id }})" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Verificar DNS') }}</button>
+                        <button type="button" wire:click="provisionTls({{ $d->id }})" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary text-blue-300">{{ __('Provisionar TLS') }}</button>
+                        <button type="button" wire:click="disableDomain({{ $d->id }})"
+                                wire:confirm="Desativar '{{ $d->hostname }}', revogar TLS e rotacionar o token DNS?"
+                                class="ui-btn ui-btn-sm ui-btn-danger-soft">{{ __('Desativar') }}</button>
+                    </div>
                 </div>
-                <div class="flex flex-wrap gap-2">
-                    <button type="button" wire:click="verifyDns({{ $d->id }})" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Verificar DNS') }}</button>
-                    <button type="button" wire:click="provisionTls({{ $d->id }})" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary text-blue-300">{{ __('Provisionar TLS') }}</button>
-                    <button type="button" wire:click="disableDomain({{ $d->id }})"
-                            wire:confirm="Desativar '{{ $d->hostname }}', revogar TLS e rotacionar o token DNS?"
-                            class="ui-btn ui-btn-sm ui-btn-danger-soft">{{ __('Desativar') }}</button>
+
+                {{-- DNS Instructions (TXT + CNAME when required) with 1-click copy --}}
+                <div class="grid grid-cols-1 {{ $dns['cname'] ? 'md:grid-cols-2' : '' }} gap-2 pt-2 border-t border-gray-800/80">
+                    <div class="p-2.5 rounded-lg bg-gray-900 border border-gray-800 flex items-center justify-between gap-2" x-data="{ ok: false }">
+                        <div class="min-w-0 font-mono text-[11px]">
+                            <span class="text-violet-300 font-semibold">TXT</span>
+                            <span class="text-gray-300 break-all">{{ $dns['txt']['host'] }}</span>
+                            <span class="block text-gray-400 break-all">{{ $dns['txt']['value'] }}</span>
+                        </div>
+                        <button type="button"
+                                x-on:click="navigator.clipboard?.writeText(@js($dns['txt']['host'] . ' TXT ' . $dns['txt']['value'])); ok = true; setTimeout(() => ok = false, 2000)"
+                                class="ui-btn ui-btn-sm ui-btn-ghost shrink-0">
+                            <span x-show="!ok">Copiar</span>
+                            <span x-show="ok" x-cloak class="text-emerald-300">OK</span>
+                        </button>
+                    </div>
+                    @if ($dns['cname'])
+                        <div class="p-2.5 rounded-lg bg-gray-900 border border-gray-800 flex items-center justify-between gap-2" x-data="{ ok: false }">
+                            <div class="min-w-0 font-mono text-[11px]">
+                                <span class="text-blue-300 font-semibold">CNAME</span>
+                                <span class="text-gray-300 break-all">{{ $dns['cname']['host'] }}</span>
+                                <span class="block text-gray-400 break-all">→ {{ $dns['cname']['target'] }}</span>
+                            </div>
+                            <button type="button"
+                                    x-on:click="navigator.clipboard?.writeText(@js($dns['cname']['host'] . ' CNAME ' . $dns['cname']['target'])); ok = true; setTimeout(() => ok = false, 2000)"
+                                    class="ui-btn ui-btn-sm ui-btn-ghost shrink-0">
+                                <span x-show="!ok">Copiar</span>
+                                <span x-show="ok" x-cloak class="text-emerald-300">OK</span>
+                            </button>
+                        </div>
+                    @endif
                 </div>
             </div>
         @empty

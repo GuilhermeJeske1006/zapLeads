@@ -16,8 +16,9 @@ class ContactEligibility
         if ($conversation && (int) $conversation->empresa_id !== (int) $lead->empresa_id) {
             return 'recipient_mismatch';
         }
-        $conversation = $conversation?->fresh() ?? Conversation::where('empresa_id', $lead->empresa_id)
-            ->where('telefone_e164', $lead->telefone_e164)->first();
+        $conversation = $conversation?->fresh() ?? ($lead->telefone_e164
+            ? Conversation::where('empresa_id', $lead->empresa_id)->where('telefone_e164', $lead->telefone_e164)->first()
+            : null);
         $phone = $conversation?->telefone_e164 ?? $lead->telefone_e164;
 
         if ($lead->empresa()->value('operacao_pausada_at')) {

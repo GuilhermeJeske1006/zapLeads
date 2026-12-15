@@ -73,6 +73,15 @@
                     <p class="text-sm text-gray-400 mt-1">{{ __('messages.prospecting_profile_desc') }}</p>
                 </header>
 
+                <div>
+                    <label for="prospecting-source" class="block text-sm font-medium text-gray-200">{{ __('prospecting.discovery_source') }}</label>
+                    <select id="prospecting-source" wire:model.live="fonte" class="ui-control">
+                        <option value="mapas">{{ __('prospecting.source_maps') }}</option>
+                        <option value="receita">{{ __('prospecting.source_receita') }}</option>
+                    </select>
+                    @error('fonte') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                </div>
+
                 {{-- Cliente ideal --}}
                 <div x-data="{
                         tipos: $wire.entangle('tiposCliente'),
@@ -118,6 +127,12 @@
                     @error('descricaoEmpresa') <p id="descricao-empresa-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                 </div>
 
+                @if ($fonte === 'receita')
+                    @include('livewire.prospecting.partials.receita-filters')
+                @else
+                @if ($mapCoverage)
+                    <p class="text-xs text-gray-400">{{ __('prospecting.maps_coverage', ['area' => $mapCoverage]) }}</p>
+                @endif
                 {{-- Onde --}}
                 <fieldset class="space-y-3">
                     <legend class="text-sm font-medium text-gray-200">{{ __('messages.where_to_search') }}</legend>
@@ -137,7 +152,7 @@
                     </label>
 
                     <label class="flex items-start gap-3 cursor-pointer" for="f-prospecting-wizard-onde">
-                        <input type="radio" wire:model.live="onde" value="outro" class="mt-1 w-4 h-4 accent-emerald-500">
+                        <input id="f-prospecting-wizard-onde" type="radio" wire:model.live="onde" value="outro" class="mt-1 w-4 h-4 accent-emerald-500">
                         <span class="block text-sm text-gray-100">{{ __('messages.where_other_place') }}</span>
                     </label>
 
@@ -179,6 +194,8 @@
                     </div>
                 </fieldset>
 
+                @endif
+
                 <div class="flex flex-wrap items-center gap-3 pt-1">
                     <button type="submit" wire:loading.attr="disabled" wire:target="buscar"
                             class="ui-btn ui-btn-primary gap-2">
@@ -201,6 +218,7 @@
         @include('livewire.prospecting.partials.search-progress')
 
         <div class="grid grid-cols-1 lg:grid-cols-5 gap-5">
+            @if ($search->latitude !== null && $search->longitude !== null)
             {{-- Mapa (recolhível no celular) --}}
             <div class="lg:col-span-2" x-data="{ open: window.matchMedia('(min-width: 1024px)').matches }">
                 <button type="button" @click="open = !open" :aria-expanded="open.toString()" aria-controls="results-map"
@@ -223,8 +241,10 @@
                 </div>
             </div>
 
+            @endif
+
             {{-- Lista --}}
-            <section aria-labelledby="results-title" class="ui-card lg:col-span-3 p-0">
+            <section aria-labelledby="results-title" class="ui-card {{ $search->latitude === null ? 'lg:col-span-5' : 'lg:col-span-3' }} p-0">
                 <div class="px-4 sm:px-5 py-4 border-b border-gray-800 space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <h2 id="results-title" class="text-sm font-semibold text-white">

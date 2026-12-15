@@ -81,6 +81,13 @@ class OptOutTest extends TestCase
         $this->assertTrue($this->detector()->isOptOut('Pare de me mandar mensagem por favor'));
     }
 
+    public function test_cancelling_a_subscription_is_left_to_the_classifier(): void
+    {
+        $this->classifierAnswers('other', times: 1);
+
+        $this->assertFalse($this->detector()->isOptOut('Cancelar assinatura'));
+    }
+
     private function classifierAnswers(?string $intent, int $times): void
     {
         $this->mock(AIService::class, fn (MockInterface $ai) => $ai

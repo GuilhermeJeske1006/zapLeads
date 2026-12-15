@@ -61,7 +61,7 @@
                 @click.outside="open = false"
                 class="relative"
             >
-                <label class="ui-label">
+                <label class="ui-label" for="f-empresa-step-whatsapp">
                     WhatsApp <span class="text-red-400">*</span>
                 </label>
 

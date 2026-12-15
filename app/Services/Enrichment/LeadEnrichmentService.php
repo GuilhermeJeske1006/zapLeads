@@ -77,11 +77,11 @@ class LeadEnrichmentService
     public function chooseCompany(Lead $lead, ?string $cnpj): void
     {
         $lead->fill([
-            'cnpj'              => $cnpj,
+            'cnpj' => $cnpj,
             'cnpj_match_status' => $cnpj !== null ? CnpjMatchResult::ENCONTRADO : CnpjMatchResult::NAO_ENCONTRADO,
             'cnpj_match_metodo' => 'manual',
-            'cnpj_match_score'  => null,
-            'cnpj_candidatos'   => null,
+            'cnpj_match_score' => null,
+            'cnpj_candidatos' => null,
         ]);
 
         if ($lead->isDirty('cnpj')) {
@@ -135,8 +135,8 @@ class LeadEnrichmentService
 
         $steps = match (true) {
             $companyOnly => self::COMPANY_STEPS,
-            $free        => self::FREE_STEPS,
-            default      => self::STEPS,
+            $free => self::FREE_STEPS,
+            default => self::STEPS,
         };
 
         foreach ($steps as $step) {
@@ -144,9 +144,11 @@ class LeadEnrichmentService
                 break;
             }
 
+            $ctx->beginStep($step);
             try {
                 app($step)->run($lead, $ctx);
             } catch (\Throwable $e) {
+                $ctx->recordStep('failed', 'provider_error');
                 Log::warning('Enrichment step failed', ['lead_id' => $lead->id, 'step' => class_basename($step), 'error' => $e->getMessage()]);
             }
         }
@@ -165,7 +167,14 @@ class LeadEnrichmentService
             }
         }
 
-        $lead->fill(['enrichment_status' => 'done', 'enriched_at' => now()])->save();
+        $stepResults = array_replace($lead->dossie['enrichment']['steps'] ?? [], $ctx->steps);
+        $partial = collect($stepResults)->contains(fn ($result) => in_array($result['status'], ['failed', 'unavailable'], true));
+        $lead->dossie = array_merge($lead->dossie ?? [], ['enrichment' => [
+            'status' => $partial ? 'partial' : 'done',
+            'checked_at' => now()->toIso8601String(),
+            'steps' => $stepResults,
+        ]]);
+        $lead->fill(['enrichment_status' => $partial ? 'partial' : 'done', 'enriched_at' => now()])->save();
     }
 
     /**
@@ -189,7 +198,9 @@ class LeadEnrichmentService
     {
         $leads = Lead::where('empresa_id', $search->empresa_id)
             ->where('prospecting_search_id', $search->id)
-            ->where(fn ($q) => $q->whereNull('enriched_at')->orWhere('enriched_at', '<', now()->subDays(self::FRESH_DAYS)))
+            ->where(fn ($q) => $q->whereNull('enriched_at')->orWhere('enriched_at', '<', now()->subDays(self::FRESH_DAYS))
+                ->orWhere(fn ($retry) => $retry->whereIn('enrichment_status', ['partial', 'failed'])
+                    ->where('enriched_at', '<', now()->subHours(6))))
             ->get()
             ->sortByDesc(fn (Lead $lead) => $lead->fitScore())
             ->take((int) config('services.enrichment.top_n', 30))
@@ -197,6 +208,7 @@ class LeadEnrichmentService
 
         if ($leads->isEmpty()) {
             $search->advance('done');
+
             return;
         }
 
@@ -243,6 +255,7 @@ class LeadEnrichmentService
                 $evidencia = ['google_places' => 'Google Maps', 'overture' => 'Overture Maps'][$origem] ?? null;
                 $ctx->addPhone($lead->telefone, $origem, evidencia: $evidencia);
             }
+
             return;
         }
 

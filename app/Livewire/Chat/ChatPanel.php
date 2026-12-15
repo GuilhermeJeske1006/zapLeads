@@ -57,12 +57,18 @@ class ChatPanel extends Component
 
     public function getListeners(): array
     {
-        $empresaId = $this->empresa?->id;
-        return [
-            "echo-private:empresa.{$empresaId}.chat,.message.received" => 'onMessageReceived',
-            "echo-private:conversation.{$this->activeConversationId},.message.sent" => 'onMessageStatusUpdated',
-            "echo-private:conversation.{$this->activeConversationId},.message.status.updated" => 'onMessageStatusUpdated',
-        ];
+        $listeners = [];
+
+        if ($empresaId = $this->empresa?->id) {
+            $listeners["echo-private:empresa.{$empresaId}.chat,.message.received"] = 'onMessageReceived';
+        }
+
+        if ($this->activeConversationId) {
+            $listeners["echo-private:conversation.{$this->activeConversationId},.message.sent"] = 'onMessageStatusUpdated';
+            $listeners["echo-private:conversation.{$this->activeConversationId},.message.status.updated"] = 'onMessageStatusUpdated';
+        }
+
+        return $listeners;
     }
 
     public function selectConversation(int $id): void

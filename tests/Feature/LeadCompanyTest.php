@@ -90,7 +90,7 @@ class LeadCompanyTest extends TestCase
         app(LeadEnrichmentService::class)->chooseCompany($lead, '33444555000181');   // the queue runs it right away in tests
 
         $lead->refresh();
-        $this->assertSame(['MARCOS PEREIRA 03288979144', 'MEI', 'Marcos Pereira', 'done'], [$lead->razao_social, $lead->porte, $lead->decisor_nome, $lead->enrichment_status]);
+        $this->assertSame(['MARCOS PEREIRA 03288979144', 'MEI', 'Marcos Pereira', 'partial'], [$lead->razao_social, $lead->porte, $lead->decisor_nome, $lead->enrichment_status]);
         $this->assertSame('cnpj_receita_mei', $lead->contacts()->where('valor_e164', '+5547999887766')->sole()->origem);
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'googleapis') || str_contains($request->url(), 'mp.com.br'));
     }

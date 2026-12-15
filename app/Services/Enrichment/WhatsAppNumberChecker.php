@@ -3,6 +3,7 @@
 namespace App\Services\Enrichment;
 
 use App\Models\Empresa;
+use App\Models\WhatsAppChannel;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
 use App\Services\WhatsApp\WuzapiException;
 use Illuminate\Support\Facades\Cache;
@@ -43,8 +44,14 @@ class WhatsAppNumberChecker
             return $results;
         }
 
-        $channel = $empresa->defaultChannel();
-        if ($channel === null || $channel->status !== 'ready') {
+        // Only a linked device answers this: the Cloud API has no lookup, and its token must not
+        // reach the WuzAPI server.
+        $channel = $empresa->whatsappChannels()->sendable()
+            ->where('provider', WhatsAppChannel::PROVIDER_WUZAPI)
+            ->where('status', 'ready')
+            ->orderByDesc('is_default')->orderBy('id')
+            ->first();
+        if ($channel === null) {
             Log::info('WhatsApp numbers not checked: the empresa has no linked WhatsApp', ['empresa_id' => $empresa->id]);
             return $results;
         }

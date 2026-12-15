@@ -96,7 +96,7 @@ class FunnelReportTest extends TestCase
         $this->actingAs($this->empresa->user);
         Livewire::test(ProspectingMetrics::class, ['empresa' => $this->empresa])
             ->assertSeeInOrder([__('messages.funnel_stage_buscados'), '1', __('messages.funnel_stage_abordados'), '1'])
-            ->assertSee(__('messages.ab_collecting', ['sent' => 1, 'min' => 30]))
+            ->assertSee(__('messages.ab_collecting', ['sent' => 0, 'min' => 30]))
             ->set('buscaId', (string) $foreign->id)
             ->assertViewHas('funil', fn (array $funil) => $funil['buscados'] === 1)
             ->set('periodo', '9999')

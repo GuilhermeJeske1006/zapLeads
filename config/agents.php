@@ -21,4 +21,8 @@ return [
     // Per-conversation concurrency lock wait window in AutoRespondJob.
     'conversation_lock_seconds' => (int) env('AGENT_CONVERSATION_LOCK_SECONDS', 90),
     'conversation_lock_wait_seconds' => (int) env('AGENT_CONVERSATION_LOCK_WAIT_SECONDS', 10),
+
+    // Per-lead lock: one lead's conversations (front desk, owner) are answered one at a time.
+    // Busy past this wait: the job goes back to the queue (20 s, up to 3 times).
+    'lead_lock_wait_seconds' => (int) env('AGENT_LEAD_LOCK_WAIT_SECONDS', 15),
 ];

@@ -40,30 +40,34 @@ class CnpjStep implements EnrichmentStep
 
     public function run(Lead $lead, EnrichmentContext $ctx): void
     {
-        if ($ctx->region !== 'BR' || !$lead->cnpj) {
+        if ($ctx->region !== 'BR' || ! $lead->cnpj) {
+            $ctx->recordStep('skipped', 'no_cnpj');
+
             return;
         }
 
         $data = $this->lookup->find($lead->cnpj);
+        $ctx->recordStep($this->lookup->lastStatus, source: $this->lookup->lastSource);
         if ($data === null) {
             return;
         }
 
         $lead->fill([
-            'razao_social'       => $data['razao_social'],
-            'porte'              => $data['porte'],
-            'data_abertura'      => $data['data_abertura'],
+            'razao_social' => $data['razao_social'],
+            'porte' => $data['porte'],
+            'data_abertura' => $data['data_abertura'],
             'situacao_cadastral' => $data['situacao'],
-            'is_mei'             => $data['porte'] !== null ? $data['porte'] === 'MEI' : null,
-            'natureza_juridica'  => $data['natureza_juridica'] ?? null,
-            'dossie'             => array_merge($lead->dossie ?? [], array_filter([
-                'cnae'          => $data['cnae'],
+            'is_mei' => $data['porte'] !== null ? $data['porte'] === 'MEI' : null,
+            'natureza_juridica' => $data['natureza_juridica'] ?? null,
+            'dossie' => array_merge($lead->dossie ?? [], array_filter([
+                'cnae' => $data['cnae'],
                 'nome_fantasia' => $data['nome_fantasia'],
             ])),
         ]);
 
         if ($data['situacao'] !== null && $data['situacao'] !== 'ATIVA') {
-            $ctx->discard('cnpj_' . Str::slug($data['situacao'], '_'));
+            $ctx->discard('cnpj_'.Str::slug($data['situacao'], '_'));
+
             return;
         }
 
@@ -100,9 +104,9 @@ class CnpjStep implements EnrichmentStep
         $dossie = $lead->dossie ?? [];
         unset($dossie['capital_social'], $dossie['filiais'], $dossie['outras_empresas'], $dossie['homonimos_ignorados']);
         $lead->dossie = array_merge($dossie, array_filter([
-            'capital_social'      => $profile['capital_social'],
-            'filiais'             => $profile['filiais'],
-            'outras_empresas'     => $related['empresas'],
+            'capital_social' => $profile['capital_social'],
+            'filiais' => $profile['filiais'],
+            'outras_empresas' => $related['empresas'],
             'homonimos_ignorados' => $related['homonimos'],
         ]));
 
@@ -111,9 +115,9 @@ class CnpjStep implements EnrichmentStep
 
         foreach ($related['empresas'] as $company) {
             $origem = match (true) {
-                $company['confianca'] !== 'confirmada'              => 'cnpj_socio_provavel',
+                $company['confianca'] !== 'confirmada' => 'cnpj_socio_provavel',
                 $company['mei'] || $company['vinculo'] === 'titular' => 'cnpj_socio_mei',
-                default                                              => 'cnpj_socio',
+                default => 'cnpj_socio',
             };
             $evidencia = Str::limit("Receita: outra empresa de {$company['pessoa']} ({$company['nome']}, CNPJ {$company['cnpj']})", 250);
 
@@ -131,7 +135,7 @@ class CnpjStep implements EnrichmentStep
 
         // Numbers from an earlier run's companies that no longer are the owner's.
         foreach (['cnpj_socio', 'cnpj_socio_mei', 'cnpj_socio_provavel'] as $origem) {
-            $this->dropOrigins($lead, [$origem], fn (string $e164) => !in_array($e164, $current[$origem] ?? [], true));
+            $this->dropOrigins($lead, [$origem], fn (string $e164) => ! in_array($e164, $current[$origem] ?? [], true));
         }
     }
 
@@ -153,7 +157,7 @@ class CnpjStep implements EnrichmentStep
             $current = $contact->origens ?: [$contact->origem];
             $left = array_values(array_diff($current, $origens));
             // What the conversation or the user proved stays.
-            if (count($left) === count($current) || $contact->dono_confirmado_em || !$matches($contact->valor_e164)) {
+            if (count($left) === count($current) || $contact->dono_confirmado_em || ! $matches($contact->valor_e164)) {
                 continue;
             }
             $left === [] ? $contact->delete() : $contact->update(['origens' => $left, 'origem' => $left[0]]);
@@ -182,18 +186,20 @@ class CnpjStep implements EnrichmentStep
             $area = self::areaCodes([Phone::canonical($phone, $ctx->region)]);
             if ($accountant || ($data['porte'] !== 'MEI' && $leadAreas !== [] && $area !== [] && array_intersect($area, $leadAreas) === [])) {
                 $skipped ??= 'outra_regiao';
+
                 continue;
             }
             if (in_array($phone, $shared, true)) {
                 $skipped ??= 'compartilhado';
                 $e164 = Phone::canonical($phone, $ctx->region);
                 $this->dropOrigins($lead, ['cnpj_receita', 'cnpj_receita_mei'], fn (string $number) => $number === $e164);
+
                 continue;
             }
             $ctx->addPhone($phone, $origem, decisor: $ownersPhone, evidencia: $evidencia);
         }
 
-        if ($email !== null && !$accountant) {
+        if ($email !== null && ! $accountant) {
             $ctx->add('email', $email, 'cnpj_receita', $evidencia);
         }
 
@@ -243,7 +249,6 @@ class CnpjStep implements EnrichmentStep
         return array_values(array_unique($areas));
     }
 
-
     /**
      * The registry's partners, replacing those of an earlier run. Name, role and age range only:
      * the registry masks the CPF and it is never stored.
@@ -254,14 +259,14 @@ class CnpjStep implements EnrichmentStep
 
         foreach (array_slice($socios, 0, self::MAX_SOCIOS) as $socio) {
             $lead->socios()->create([
-                'empresa_id'          => $lead->empresa_id,
-                'nome'                => mb_substr($socio['nome'], 0, 255),
-                'tipo'                => self::TIPOS_SOCIO[$socio['identificador'] ?? 0] ?? null,
+                'empresa_id' => $lead->empresa_id,
+                'nome' => mb_substr($socio['nome'], 0, 255),
+                'tipo' => self::TIPOS_SOCIO[$socio['identificador'] ?? 0] ?? null,
                 'qualificacao_codigo' => $socio['qualificacao_codigo'] ?: null,
-                'qualificacao'        => $socio['qualificacao'] ?: null,
-                'faixa_etaria'        => $socio['faixa_etaria'] ?? null,
-                'data_entrada'        => $socio['data_entrada'] ?? null,
-                'origem'              => 'cnpj_receita',
+                'qualificacao' => $socio['qualificacao'] ?: null,
+                'faixa_etaria' => $socio['faixa_etaria'] ?? null,
+                'data_entrada' => $socio['data_entrada'] ?? null,
+                'origem' => 'cnpj_receita',
             ]);
         }
     }

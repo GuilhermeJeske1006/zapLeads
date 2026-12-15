@@ -214,7 +214,8 @@ class WhatsAppService
         return $this->provider ??= app(WhatsAppProvider::class);
     }
 
-    private function providerFor(WhatsAppChannel $channel): WhatsAppProvider
+    /** The adapter that holds $channel's credentials: a channel's token only goes to its own server. */
+    public function providerFor(WhatsAppChannel $channel): WhatsAppProvider
     {
         if ($channel->provider === WhatsAppChannel::PROVIDER_CLOUD) {
             return app(WhatsAppCloudProvider::class);
@@ -262,7 +263,14 @@ class WhatsAppService
     private function dialable(string $phone, WhatsAppChannel $channel): ?string
     {
         if (Phone::isLid($phone)) {
-            return strtolower(trim($phone));
+            // Only the API that handed out the id can write to it: on the other one a LID's digits
+            // would read as a stranger's phone. A business-scoped user id is case-sensitive.
+            $bsuid = str_starts_with($phone, 'bsuid:');
+            if ($channel->provider !== ($bsuid ? WhatsAppChannel::PROVIDER_CLOUD : WhatsAppChannel::PROVIDER_WUZAPI)) {
+                return null;
+            }
+
+            return $bsuid ? $phone : strtolower(trim($phone));
         }
 
         $e164 = Phone::canonical($phone, $channel->empresa?->country ?? 'BR');

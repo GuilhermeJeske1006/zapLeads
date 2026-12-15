@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="{{ app(\App\Services\WhiteLabel\BrandContext::class)->theme() }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,7 @@
     <meta name="description" content="{{ $loja->nome }} - {{ __('messages.digital_catalog') }}">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css'])
+    <x-brand-theme />
     <style>
         body { font-family: 'Inter', sans-serif; }
         .product-card:hover .product-img { transform: scale(1.05); }

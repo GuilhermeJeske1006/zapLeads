@@ -4,7 +4,7 @@ namespace App\Services\WhatsApp;
 
 use App\Models\Empresa;
 use App\Models\WhatsAppChannel;
-use App\Services\WhatsApp\Contracts\WhatsAppProvider;
+use App\Services\WhatsAppService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -18,7 +18,7 @@ final class SenderIdentity
                 // Cache misses too, so an unavailable name doesn't cause a request per message.
                 Cache::remember("whatsapp-profile:{$channel->id}", now()->addMinutes(5), function () use ($channel) {
                     try {
-                        $name = app(WhatsAppProvider::class)->getProfileName($channel);
+                        $name = app(WhatsAppService::class)->providerFor($channel)->getProfileName($channel);
                         if ($name !== null && trim($name) !== '') {
                             $channel->update(['profile_name' => mb_substr(trim($name), 0, 255)]);
                         }

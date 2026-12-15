@@ -111,7 +111,7 @@ return [
     // access token in provider_token.
     'whatsapp_cloud' => [
         'base_url'     => env('WHATSAPP_CLOUD_BASE_URL', 'https://graph.facebook.com'),
-        'api_version'  => env('WHATSAPP_CLOUD_API_VERSION', 'v21.0'),
+        'api_version'  => env('WHATSAPP_CLOUD_API_VERSION', 'v25.0'),
         'app_secret'   => env('WHATSAPP_CLOUD_APP_SECRET'),
         'verify_token' => env('WHATSAPP_CLOUD_VERIFY_TOKEN'),
         'timeout'      => (int) env('WHATSAPP_CLOUD_TIMEOUT', 20),

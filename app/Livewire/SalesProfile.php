@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Models\Empresa;
+use App\Services\Prospecting\ApproachProfile;
 use App\Services\Prospecting\CommercialContext;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -29,6 +30,8 @@ class SalesProfile extends Component
     public string $ofertaDeEntrada = '';
     public string $segmentosExcluidos = '';
     public array $contextoComercial = [];
+    /** @var list<array{segmentos: string, foco?: string, exemplos?: string}> */
+    public array $abordagensSegmento = [];
 
     public function mount(): void
     {
@@ -45,6 +48,20 @@ class SalesProfile extends Component
             array_fill_keys(array_keys(CommercialContext::FIELDS), ''),
             CommercialContext::data($this->empresa),
         );
+        $this->abordagensSegmento = ApproachProfile::normalize($this->empresa->abordagens_segmento);
+    }
+
+    public function addAbordagem(): void
+    {
+        if (count($this->abordagensSegmento) < ApproachProfile::MAX_OVERRIDES) {
+            $this->abordagensSegmento[] = ['segmentos' => '', 'foco' => '', 'exemplos' => ''];
+        }
+    }
+
+    public function removeAbordagem(int $index): void
+    {
+        unset($this->abordagensSegmento[$index]);
+        $this->abordagensSegmento = array_values($this->abordagensSegmento);
     }
 
     public function salvar(): void
@@ -59,6 +76,10 @@ class SalesProfile extends Component
             'provasSociais'      => 'nullable|string|max:3000',
             'ofertaDeEntrada'    => 'nullable|string|max:255',
             'segmentosExcluidos' => 'nullable|string|max:500',
+            'abordagensSegmento' => 'array|max:' . ApproachProfile::MAX_OVERRIDES,
+            'abordagensSegmento.*.segmentos' => 'nullable|string|max:200',
+            'abordagensSegmento.*.foco' => 'nullable|string|max:500',
+            'abordagensSegmento.*.exemplos' => 'nullable|string|max:800',
             'contextoComercial' => 'array:'.implode(',', array_keys(CommercialContext::FIELDS)),
             ...collect(CommercialContext::FIELDS)->mapWithKeys(
                 fn (int $limit, string $field) => ["contextoComercial.{$field}" => "nullable|string|max:{$limit}"],
@@ -86,7 +107,10 @@ class SalesProfile extends Component
             'oferta_de_entrada'    => self::nullable($this->ofertaDeEntrada),
             'segmentos_excluidos'  => self::nullable($this->segmentosExcluidos),
             'contexto_comercial'   => CommercialContext::normalize($this->contextoComercial) ?: null,
+            'abordagens_segmento'  => ApproachProfile::normalize($this->abordagensSegmento) ?: null,
         ]);
+
+        $this->abordagensSegmento = ApproachProfile::normalize($this->abordagensSegmento);
 
         $this->provasSociais = implode("\n", $provas);
         $this->dispatch('toast', type: 'success', message: __('messages.sales_saved'));

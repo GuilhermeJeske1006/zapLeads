@@ -7,6 +7,7 @@ use App\Models\Empresa;
 use App\Models\Message;
 use App\Services\Agents\AgentEngine;
 use App\Services\Agents\ProspectingAgentAdapter;
+use App\Services\Autopilot\OwnerWhatsAppNotifier;
 use App\Services\Tenancy\TenantContext;
 use App\Services\Workflows\WorkflowEngine;
 use App\Services\Agenda\AvailabilityService;
@@ -14,6 +15,7 @@ use App\Services\Agenda\MeetingService;
 use App\Services\AIService;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Prospecting\CallbackService;
+use App\Services\Prospecting\ContactRoleReader;
 use App\Services\Prospecting\ReferralService;
 use App\Services\Prospecting\ReplyPlaybook;
 use App\Services\Prospecting\SilenceFollowUp;
@@ -44,10 +46,16 @@ class AutoRespondJob implements ShouldQueue
     /** How fast the bot "types" while the contact sees "digitando…". */
     private const TYPING_CHARS_PER_SECOND = 25;
 
+    /** Times this job went back to the queue because another conversation of the same lead was being answered. */
+    private const MAX_DEFERRALS = 3;
+
+    private const DEFERRAL_DELAY_SECONDS = 20;
+
     public function __construct(
         private Conversation $conversation,
         private string $incomingText,
         private ?int $messageId = null,
+        private int $deferrals = 0,
     ) {}
 
     public function handle(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability, TenantContext $tenants): void
@@ -82,11 +90,46 @@ class AutoRespondJob implements ShouldQueue
                     return;
                 }
 
-                $this->respond($ai, $whatsApp, $outreach, $meetings, $availability, $freshEmpresa);
+                // One lead, one speaker: the front desk's and the owner's conversations are answered one at
+                // a time, so two bots never book the same meeting, ask the same question or contradict each other.
+                $leadLock = $this->conversation->lead_id
+                    ? Cache::lock($tenants->cacheKey("auto_respond:lead:{$this->conversation->lead_id}"), $ttl)
+                    : null;
+                if ($leadLock && !$this->acquireConversationLock($leadLock, max(0, (int) config('agents.lead_lock_wait_seconds', 15)))) {
+                    $this->deferForLead($empresa->id);
+
+                    return;
+                }
+
+                try {
+                    $this->conversation->refresh()->unsetRelation('empresa');
+                    if (!$this->conversation->empresa?->bot_ativo || !$this->conversation->botMayReply()) {
+                        return;
+                    }
+                    $this->respond($ai, $whatsApp, $outreach, $meetings, $availability, $this->conversation->empresa);
+                } finally {
+                    $leadLock?->release();
+                }
             } finally {
                 $lock->release();
             }
         });
+    }
+
+    /** The lead is being answered in another conversation: try again shortly instead of dropping this message. */
+    private function deferForLead(int $empresaId): void
+    {
+        $context = ['empresa_id' => $empresaId, 'conversation_id' => $this->conversation->id, 'message_id' => $this->messageId];
+
+        if ($this->deferrals >= self::MAX_DEFERRALS) {
+            Log::warning('AutoRespondJob gave up: lead busy in another conversation', $context);
+
+            return;
+        }
+
+        Log::info('AutoRespondJob deferred: lead busy in another conversation', $context + ['deferrals' => $this->deferrals]);
+        dispatch(new self($this->conversation, $this->incomingText, $this->messageId, $this->deferrals + 1))
+            ->delay(now()->addSeconds(self::DEFERRAL_DELAY_SECONDS));
     }
 
     private function acquireConversationLock(Lock $lock, int $waitSeconds): bool
@@ -119,6 +162,8 @@ class AutoRespondJob implements ShouldQueue
         if ($sentToday >= self::DAILY_LIMIT) {
             if ($playbook) {
                 $outreach->askForHuman($this->conversation, $playbook['lead']);
+            } else {
+                $this->escalateNonProspectToHuman($empresa, $outreach, 'Limite diário de respostas automáticas atingido.');
             }
             return;
         }
@@ -137,6 +182,8 @@ class AutoRespondJob implements ShouldQueue
             ->where('created_at', '>', now()->subDay())->exists()) {
             if ($playbook) {
                 $outreach->askForHuman($this->conversation, $playbook['lead']);
+            } else {
+                $this->escalateNonProspectToHuman($empresa, $outreach, 'Áudios recebidos não puderam ser transcritos.');
             }
             return;
         }
@@ -156,6 +203,10 @@ class AutoRespondJob implements ShouldQueue
             }
             $aiResponse = $reply['mensagem'] ?? '';
             $lead = $playbook['lead'];
+            // What the contact said of themselves moves the role from the next reply on.
+            if ($reply) {
+                ContactRoleReader::declare($this->conversation, $lead, $reply['papel_declarado'] ?? null);
+            }
             $material = $playbook['materials'][$reply['material_id'] ?? 0] ?? null;
 
             $callbackRequest = in_array($reply['retorno']['acao'] ?? null, ['agendar', 'cancelar'], true);
@@ -214,15 +265,21 @@ class AutoRespondJob implements ShouldQueue
                 $this->conversation->lead,
             );
             if ($workflowResult['handoff']) {
-                return;
-            }
-
-            // The empresa's configurable agent when switched on; otherwise (and on failure) the legacy bot.
-            $answer = app(AgentEngine::class)->reply($this->conversation, $this->incomingText, $this->messageId);
-            $aiResponse = $answer['mensagem'];
-            if ($answer['handoff']) {
-                $this->conversation->requestHuman();
+                $this->escalateNonProspectToHuman($empresa, $outreach, $workflowResult['handoff_motivo'] ?: 'Triagem automática encaminhou para humano.');
+                $handoffMsg = trim((string) ($workflowResult['handoff_message'] ?? ''));
+                if ($handoffMsg === '') {
+                    return;
+                }
+                $aiResponse = $handoffMsg;
                 $handingOver = true;
+            } else {
+                // The empresa's configurable agent when switched on; otherwise (and on failure) the legacy bot.
+                $answer = app(AgentEngine::class)->reply($this->conversation, $this->incomingText, $this->messageId);
+                $aiResponse = $answer['mensagem'];
+                if ($answer['handoff']) {
+                    $this->escalateNonProspectToHuman($empresa, $outreach, 'Agente de atendimento solicitou intervenção humana.');
+                    $handingOver = true;
+                }
             }
         }
 
@@ -335,5 +392,30 @@ class AutoRespondJob implements ShouldQueue
         sort($chosen);
 
         return implode('; ', array_map(fn (CarbonImmutable $slot) => $availability->label($empresa, $slot), $chosen));
+    }
+
+    /**
+     * Pauses automation on non-prospect handoffs and notifies the tenant owner (email via ProspectNeedsYou
+     * when a lead exists, plus WhatsApp when notificar_dono_whatsapp is enabled), deduplicated per conversation.
+     */
+    private function escalateNonProspectToHuman(Empresa $empresa, OutreachService $outreach, string $motivo): void
+    {
+        $lead = $this->conversation->lead;
+        if ($lead) {
+            $outreach->askForHuman($this->conversation, $lead);
+        } else {
+            $this->conversation->requestHuman();
+        }
+
+        if ($empresa->notificar_dono_whatsapp) {
+            $contact = $lead?->nome ?: ($this->conversation->perfil_nome ?: $this->conversation->telefone);
+            $text = "[{$empresa->nome}] Atendimento precisa de humano ({$contact}): {$motivo}";
+            app(OwnerWhatsAppNotifier::class)->send(
+                $empresa,
+                $text,
+                dedupeKey: "handoff:conv:{$this->conversation->id}",
+                cooldownMinutes: 30,
+            );
+        }
     }
 }

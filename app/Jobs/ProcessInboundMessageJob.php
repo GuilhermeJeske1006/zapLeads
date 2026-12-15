@@ -25,7 +25,7 @@ class ProcessInboundMessageJob implements ShouldQueue, ShouldBeEncrypted
 
     public function __construct(
         public readonly int $messageId,
-        /** @var array{base64: string, mime: string, seconds: int}|null */
+        /** @var array{base64: ?string, mime: string, seconds: int, media_id?: string, channel_id?: int}|null */
         public readonly ?array $audio = null,
     ) {}
 

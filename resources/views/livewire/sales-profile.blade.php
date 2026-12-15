@@ -54,6 +54,36 @@
         @error('contextoComercial') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
     </div>
 
+    <div class="border-t border-gray-700 pt-4 space-y-4">
+        <div>
+            <h3 class="ui-label">{{ __('messages.sales_approaches') }}</h3>
+            <p class="text-sm text-gray-400">{{ __('messages.sales_approaches_hint') }}</p>
+        </div>
+        @foreach ($abordagensSegmento as $i => $row)
+            <div class="grid grid-cols-1 md:grid-cols-[1fr_2fr_auto] gap-3 items-start" wire:key="abordagem-{{ $i }}">
+                <div>
+                    <label for="sales-abordagem-{{ $i }}-segmentos" class="ui-label">{{ __('messages.sales_approach_segments') }}</label>
+                    <input id="sales-abordagem-{{ $i }}-segmentos" type="text" maxlength="200" wire:model="abordagensSegmento.{{ $i }}.segmentos"
+                           placeholder="{{ __('messages.sales_approach_segments_placeholder') }}" class="{{ $input }}">
+                </div>
+                <div>
+                    <label for="sales-abordagem-{{ $i }}-foco" class="ui-label">{{ __('messages.sales_approach_focus') }}</label>
+                    <textarea id="sales-abordagem-{{ $i }}-foco" rows="2" maxlength="500" wire:model="abordagensSegmento.{{ $i }}.foco"
+                              placeholder="{{ __('messages.sales_approach_focus_placeholder') }}" class="{{ $input }} resize-y"></textarea>
+                    <label for="sales-abordagem-{{ $i }}-exemplos" class="ui-label mt-2">{{ __('messages.sales_approach_examples') }}</label>
+                    <textarea id="sales-abordagem-{{ $i }}-exemplos" rows="3" maxlength="800" wire:model="abordagensSegmento.{{ $i }}.exemplos"
+                              placeholder="{{ __('messages.sales_approach_examples_placeholder') }}" class="{{ $input }} resize-y"></textarea>
+                </div>
+                <button type="button" wire:click="removeAbordagem({{ $i }})" class="ui-btn ui-btn-ghost md:mt-6"
+                        aria-label="{{ __('messages.sales_approach_remove') }}">{{ __('messages.sales_approach_remove') }}</button>
+            </div>
+        @endforeach
+        @error('abordagensSegmento') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+        @if (count($abordagensSegmento) < \App\Services\Prospecting\ApproachProfile::MAX_OVERRIDES)
+            <button type="button" wire:click="addAbordagem" class="ui-btn ui-btn-secondary">{{ __('messages.sales_approach_add') }}</button>
+        @endif
+    </div>
+
     <div class="flex justify-end">
         <button type="submit" wire:loading.attr="disabled"
                 class="ui-btn ui-btn-primary">

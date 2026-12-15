@@ -13,16 +13,23 @@ use Illuminate\Support\Facades\Log;
 class CnpjLookup
 {
     private const PROVIDERS = [
-        'receita'      => ReceitaLocalCnpjProvider::class,
-        'brasilapi'    => BrasilApiCnpjProvider::class,
+        'receita' => ReceitaLocalCnpjProvider::class,
+        'brasilapi' => BrasilApiCnpjProvider::class,
         'minhareceita' => MinhaReceitaCnpjProvider::class,
     ];
 
     private const LOCAL = 'receita';
 
+    public string $lastStatus = 'not_found';
+
+    public ?string $lastSource = null;
+
     /** @return array|null see CnpjProviderInterface::lookup() */
     public function find(string $cnpj): ?array
     {
+        $this->lastStatus = 'not_found';
+        $this->lastSource = null;
+        $failed = false;
         // v3: answers carry uf, municipio, natureza_juridica and the partners' age range and entry date.
         $key = "cnpj:v3:{$cnpj}";
 
@@ -35,6 +42,9 @@ class CnpjLookup
 
             // One cache for every public API: a provider that is down isn't asked again for a cached CNPJ.
             if ($name !== self::LOCAL && Cache::has($key)) {
+                $this->lastStatus = 'completed';
+                $this->lastSource = 'api_cache';
+
                 return Cache::get($key);
             }
 
@@ -43,17 +53,24 @@ class CnpjLookup
                 $provider = app($class);
                 $data = $provider->lookup($cnpj);
             } catch (\Throwable $e) {
+                $failed = true;
                 Log::info('CNPJ provider failed', ['provider' => $name, 'error' => $e->getMessage()]);
+
                 continue;
             }
 
             if ($data !== null) {
+                $this->lastStatus = 'completed';
+                $this->lastSource = $name;
                 if ($name !== self::LOCAL) {
                     Cache::put($key, $data, now()->addDays(30));
                 }
+
                 return $data;
             }
         }
+
+        $this->lastStatus = $failed ? 'unavailable' : 'not_found';
 
         return null;
     }

@@ -98,7 +98,7 @@ class EvolutionCompletionTest extends TestCase
         $this->assertSame(2, WhatsAppChannel::sendable()->count());
 
         Http::fake([
-            'https://graph.facebook.com/v21.0/9988776655/messages' => Http::response([
+            'https://graph.facebook.com/v25.0/9988776655/messages' => Http::response([
                 'messaging_product' => 'whatsapp',
                 'messages' => [['id' => 'wamid.cloud.out.1']],
             ], 200),

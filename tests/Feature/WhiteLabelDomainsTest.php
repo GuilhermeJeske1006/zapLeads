@@ -85,6 +85,11 @@ class WhiteLabelDomainsTest extends TestCase
         // Authenticated UI renders different sidebar menus for A and B.
         $dashA = $this->actingAs($userA)->get('http://imob.plataforma.example/')->assertOk();
         $dashA->assertSee('Imob Alpha');
+        $dashA->assertSee('--brand-primary: #2563eb', false)
+            ->assertSee('--brand-bg: #0f172a', false)
+            ->assertSee('--color-green-600: var(--brand-solid)', false)
+            ->assertSee('--color-emerald-500: var(--brand-primary)', false)
+            ->assertDontSee('--brand-primary: #dc2626', false);
         $navA = $this->extractNav($dashA->getContent());
         $this->assertStringContainsString('/chat', $navA);
         $this->assertStringNotContainsString('/prospeccao', $navA);
@@ -92,6 +97,9 @@ class WhiteLabelDomainsTest extends TestCase
 
         $dashB = $this->actingAs($userB)->get('http://app.beta.example/')->assertOk();
         $dashB->assertSee('Comercial Beta');
+        $dashB->assertSee('--brand-primary: #dc2626', false)
+            ->assertSee('--brand-bg: #18181b', false)
+            ->assertDontSee('--brand-primary: #2563eb', false);
         $navB = $this->extractNav($dashB->getContent());
         $this->assertStringContainsString('/prospeccao', $navB);
         $this->assertStringContainsString('/produtos', $navB);
@@ -340,9 +348,35 @@ class WhiteLabelDomainsTest extends TestCase
             ->assertOk()
             ->assertSee('data-theme="light"', false)
             ->assertSee('--brand-primary: #2563eb', false)
+            ->assertSee('--brand-bg: #0f172a', false)
+            ->assertSee('--color-gray-950: var(--brand-bg)', false)
+            ->assertSee('--focus: var(--brand-text)', false)
+            ->assertSee('--color-green-600: var(--brand-solid)', false)
+            ->assertDontSee('background-color: #f8fafc !important', false)
             ->assertSee('var(--brand-primary, #16a34a)', false)
             ->assertSee('https://suporte.parceiro.example', false)
             ->assertSee('https://termos.parceiro.example', false);
+    }
+
+    public function test_onboarding_and_public_catalog_apply_brand_colors(): void
+    {
+        config(['domains.enabled' => true]);
+        [, $empresa] = $this->userWithEmpresa();
+        $empresa->update(['slug' => 'loja-cores', 'ativo' => true]);
+        $brand = Brand::create([
+            'slug' => 'cores', 'nome' => 'Marca Cores',
+            'cor_primaria' => '#dc2626', 'cor_fundo' => '#fff7ed', 'tema' => 'light',
+        ]);
+        $this->activateDomain('cores.cliente.example', $brand, Domain::TYPE_TENANT_CUSTOM, $empresa);
+
+        foreach (['/onboarding/conta', '/loja/loja-cores'] as $path) {
+            $this->get('http://cores.cliente.example'.$path)
+                ->assertOk()
+                ->assertSee('data-theme="light"', false)
+                ->assertSee('--brand-primary: #dc2626', false)
+                ->assertSee('--brand-bg: #fff7ed', false)
+                ->assertSee('--color-gray-950: var(--brand-bg)', false);
+        }
     }
 
     public function test_domains_manage_artisan_command_lifecycle(): void

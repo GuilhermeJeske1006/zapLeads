@@ -162,7 +162,7 @@ class LeadScoringTest extends TestCase
         app(LeadEnrichmentService::class)->enrich($lead);
 
         $lead->refresh();
-        $this->assertSame('done', $lead->enrichment_status);
+        $this->assertSame('partial', $lead->enrichment_status);
         $this->assertSame(40, $lead->contact_confidence);
         $this->assertFalse($lead->ai_insights['score_breakdown']['contatabilidade_estimada']);
         $this->assertSame(48, $lead->lead_score); // 0.40*80 + 0.25*40 + 0.20*30 (no reviews: pain capped)

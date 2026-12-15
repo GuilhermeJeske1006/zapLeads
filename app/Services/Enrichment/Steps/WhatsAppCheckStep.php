@@ -26,6 +26,10 @@ class WhatsAppCheckStep implements EnrichmentStep
 
         if ($phones !== [] && $lead->empresa !== null) {
             $ctx->whatsapp = $this->checker->check($lead->empresa, $phones);
+            $missing = array_diff($phones, array_keys($ctx->whatsapp));
+            $ctx->recordStep($missing ? 'unavailable' : 'completed', $missing ? 'whatsapp_unchecked' : null, 'whatsapp');
+        } else {
+            $ctx->recordStep('skipped', 'no_phone');
         }
     }
 }

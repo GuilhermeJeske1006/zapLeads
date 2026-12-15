@@ -259,7 +259,7 @@ class OverturePlacesTest extends TestCase
 
         Http::assertNothingSent();
         $this->assertSame([['overture', 'Overture Maps']], $lead->contacts()->get()->map(fn ($c) => [$c->origem, $c->evidencia])->all());
-        $this->assertSame('done', $lead->fresh()->enrichment_status);
+        $this->assertSame('partial', $lead->fresh()->enrichment_status);
     }
 
     private function import(array $lines): void

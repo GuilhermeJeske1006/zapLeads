@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\TenantOperationsController;
+use App\Models\ApiUsage;
 use App\Models\AuditLog;
 use App\Models\Brand;
 use App\Models\Domain;
@@ -48,16 +49,28 @@ class OperationsController extends Controller
 
         app(TemplateCatalog::class)->syncDefaults();
 
+        $since = now()->subDays($days);
+        $empresas = Empresa::with(['brand:id,nome', 'quota', 'user:id,name,email', 'domains:id,empresa_id,hostname,status'])
+            ->withCount(['agents', 'workflows'])
+            ->orderBy('nome')
+            ->limit(100)
+            ->get();
+
+        $anthropicByEmpresa = ApiUsage::where('created_at', '>=', $since)
+            ->where('servico', 'anthropic')
+            ->whereIn('empresa_id', $empresas->modelKeys())
+            ->groupBy('empresa_id')
+            ->selectRaw('empresa_id, sum(custo_usd) as usd, sum(quantidade) as calls')
+            ->get()
+            ->keyBy('empresa_id');
+
         return view('admin.operations.index', [
             'days' => $days,
             'metrics' => $this->observability->metrics(null, $days),
             'brands' => Brand::withCount(['empresas', 'domains'])->orderBy('nome')->get(),
             'domains' => Domain::with(['brand:id,nome', 'empresa:id,nome'])->orderBy('hostname')->limit(50)->get(),
-            'empresas' => Empresa::with(['brand:id,nome', 'quota', 'user:id,name,email'])
-                ->withCount(['agents', 'workflows'])
-                ->orderBy('nome')
-                ->limit(100)
-                ->get(),
+            'empresas' => $empresas,
+            'anthropicByEmpresa' => $anthropicByEmpresa,
             'templates' => SolutionTemplate::where('ativo', true)->orderBy('id')->get(),
             'auditLogs' => AuditLog::latest('id')->limit(50)->get(),
         ]);
@@ -119,11 +132,25 @@ class OperationsController extends Controller
             ? $tenants->runAs($empresa, fn () => $operations->viewData($request->user(), $empresa))
             : null;
 
+        $anthropic30dUsd = (float) ApiUsage::where('empresa_id', $empresa->id)
+            ->where('servico', 'anthropic')
+            ->where('created_at', '>=', now()->subDays(30))
+            ->sum('custo_usd');
+
+        $studioCounts = [
+            'agentes' => $empresa->agents()->count(),
+            'workflows' => $empresa->workflows()->count(),
+            'integracoes' => \App\Models\Integration::where('empresa_id', $empresa->id)->count(),
+            'conhecimento' => \App\Models\KnowledgeBase::where('empresa_id', $empresa->id)->count(),
+        ];
+
         return view('platform.studio', [
             'empresa' => $empresa,
             'allEmpresas' => Empresa::orderBy('nome')->get(['id', 'nome']),
             'tab' => $tab,
             'operationsData' => $operationsData,
+            'studioCounts' => $studioCounts,
+            'anthropic30dUsd' => $anthropic30dUsd,
             'superadminMode' => true,
             'userRole' => 'superadmin',
             'canAdmin' => true,

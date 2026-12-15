@@ -186,9 +186,22 @@ class AIServiceTest extends TestCase
 
         $reply = $ai->conduzirProspeccao($conversation, ReplyPlaybook::for($conversation));
 
-        $this->assertSame(['leitura' => '', 'mensagem' => '', 'etapa' => 'agendada', 'reuniao_quando' => 'quinta à tarde', 'reuniao_inicio' => null, 'reuniao_cancelada' => false], $reply);
+        $this->assertSame(['leitura' => '', 'mensagem' => '', 'etapa' => 'agendada', 'reuniao_quando' => 'quinta à tarde', 'reuniao_inicio' => null, 'reuniao_cancelada' => false, 'papel_declarado' => null], $reply);
         $this->assertCount(2, $this->sent);
         $this->assertStringContainsString('tem link', $this->sentBody(1)['messages'][0]['content']);
+    }
+
+    public function test_only_a_role_the_contact_can_declare_comes_back(): void
+    {
+        $this->fakeClaude([
+            $this->answer(['etapa' => 'diagnostico', 'mensagem' => 'Entendi! Com quem falo sobre isso?', 'papel_declarado' => 'funcionario']),
+            $this->answer(['etapa' => 'diagnostico', 'mensagem' => 'Entendi! Como vocês fazem hoje?', 'papel_declarado' => 'admin']),
+        ]);
+        [$conversation] = $this->prospect();
+        $ai = app(AIService::class);
+
+        $this->assertSame('funcionario', $ai->conduzirProspeccao($conversation, ReplyPlaybook::for($conversation))['papel_declarado']);
+        $this->assertNull($ai->conduzirProspeccao($conversation, ReplyPlaybook::for($conversation))['papel_declarado']);
     }
 
     public function test_the_bot_books_the_meeting_the_prospect_accepted(): void

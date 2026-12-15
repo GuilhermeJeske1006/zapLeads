@@ -143,11 +143,11 @@ class P1PlatformExtensionsTest extends TestCase
         $this->assertInstanceOf(WuzapiProvider::class, app(WhatsAppProvider::class));
 
         Http::fake([
-            'https://graph.facebook.com/v21.0/99887766/messages' => Http::response([
+            'https://graph.facebook.com/v25.0/99887766/messages' => Http::response([
                 'messaging_product' => 'whatsapp',
                 'messages' => [['id' => 'wamid.HBgM5547999990001']],
             ], 200),
-            'https://graph.facebook.com/v21.0/99887766*' => Http::response([
+            'https://graph.facebook.com/v25.0/99887766*' => Http::response([
                 'display_phone_number' => '+55 47 99999-0001',
                 'verified_name' => 'Veddi Oficial',
             ], 200),

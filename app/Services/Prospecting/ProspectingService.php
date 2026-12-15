@@ -2,8 +2,8 @@
 
 namespace App\Services\Prospecting;
 
-use App\Models\Lead;
 use App\Models\Empresa;
+use App\Models\Lead;
 use App\Models\ProspectingSearch;
 use App\Services\AIService;
 use App\Services\Costs\UsageMeter;
@@ -31,6 +31,7 @@ class ProspectingService
     private const MAX_PAGES_NEW_ONLY = 25;
 
     private PlacesProviderInterface $places;
+
     private bool $placesEnabled = false;
 
     public function __construct(
@@ -41,14 +42,14 @@ class ProspectingService
         private readonly UsageMeter $meter,
         PlacesDatabase $database,
     ) {
-        $googleKey   = (string) config('services.google_places.key');
+        $googleKey = (string) config('services.google_places.key');
         $mapboxToken = (string) config('services.mapbox.token');
 
         // Chosen explicitly: a missing local copy never falls back to a paid provider.
         [$this->places, $this->placesEnabled] = match ((string) config('places.provider')) {
             'google' => [new GooglePlacesProvider($googleKey), $googleKey !== ''],
             'mapbox' => [new MapboxPlacesProvider($mapboxToken), $mapboxToken !== ''],
-            default  => [new OvertureProvider($database), $database->exists()],
+            default => [new OvertureProvider($database), $database->exists()],
         };
     }
 
@@ -70,7 +71,23 @@ class ProspectingService
         $empresa = $search->empresa;
         $radiusKm = (float) $search->radius_km;
 
-        if (!$this->placesEnabled) {
+        if (($search->filtros['fonte'] ?? null) === 'receita') {
+            $search->update(['status' => 'running']);
+            $search->advance('searching');
+            try {
+                $leads = app(ReceitaProspecting::class)->discover($search, $maxResults)->all();
+
+                return $this->completeSearch($search, $leads);
+            } catch (\Throwable $e) {
+                Log::warning('Registry prospecting failed', ['search_id' => $search->id, 'exception' => $e::class]);
+                $key = in_array($e->getMessage(), ['prospecting.receita_brazil_only', 'prospecting.receita_no_coverage', 'prospecting.receita_unavailable'], true)
+                    ? $e->getMessage() : 'prospecting.receita_search_failed';
+
+                return $this->fail($search, $key);
+            }
+        }
+
+        if (! $this->placesEnabled) {
             return $this->fail($search, $this->places instanceof CategorySearchProvider
                 ? 'messages.search_error_places_not_imported'
                 : 'messages.search_error_no_provider');
@@ -81,7 +98,7 @@ class ProspectingService
             $searchCity = $this->locationLabelToCity($customLocationLabel);
         } else {
             $coords = $this->ensureStoreCoords($empresa);
-            if (!$coords) {
+            if (! $coords) {
                 return $this->fail($search, 'messages.search_error_no_address');
             }
             $searchCity = $empresa->cidade;
@@ -123,7 +140,7 @@ class ProspectingService
                 } catch (\Throwable $e) {
                     Log::warning('ProspectingService upsertLeadFromPlace failed', [
                         'place_name' => $p['name'] ?? '?',
-                        'error'      => $e->getMessage(),
+                        'error' => $e->getMessage(),
                     ]);
                 }
             }
@@ -132,31 +149,39 @@ class ProspectingService
 
             Log::debug('ProspectingService leads upserted', ['count' => count($leads), 'empresa_id' => $empresa->id]);
 
-            // Fit and pain from the AI, then lead_score. If the AI fails, leads are still scored by
-            // contact and distance (and keep the fit an earlier search found).
-            $search->advance('ranking', ['empresas' => count($leads)]);
-            $this->scoring->evaluate($empresa, $leads);
-
-            // Contacts, decision maker and context for the best-fit leads, in the background (stage
-            // "enriching"). Queued before "done" so the results the screen loads already show them as pending.
-            $this->enrichment->queueSearch($search);
-
-            $search = $search->fresh();
-            $search->update([
-                'status'        => 'done',
-                'results_count' => count($leads),
-            ]);
-            $search->broadcastProgress();
-
-            return $search;
+            return $this->completeSearch($search, $leads);
         } catch (PlacesProviderException $e) {
             // Without this the search would end "done" with 0 results and no hint why.
             Log::error('ProspectingService places key refused', ['empresa_id' => $empresa->id, 'provider' => $this->places->name(), 'error' => $e->getMessage()]);
+
             return $this->fail($search, 'messages.search_error_places_denied');
         } catch (\Throwable $e) {
             Log::error('ProspectingService run failed', ['empresa_id' => $empresa->id, 'error' => $e->getMessage()]);
+
             return $this->fail($search, 'messages.search_failed_generic');
         }
+    }
+
+    private function completeSearch(ProspectingSearch $search, array $leads): ProspectingSearch
+    {
+        $empresa = $search->empresa;
+        // Fit and pain from the AI, then lead_score. If the AI fails, leads are still scored by
+        // contact and distance (and keep the fit an earlier search found).
+        $search->advance('ranking', ['empresas' => count($leads)]);
+        $this->scoring->evaluate($empresa, $leads);
+
+        // Contacts, decision maker and context for the best-fit leads, in the background (stage
+        // "enriching"). Queued before "done" so the results the screen loads already show them as pending.
+        $this->enrichment->queueSearch($search);
+
+        $search = $search->fresh();
+        $search->update([
+            'status' => 'done',
+            'results_count' => count($leads),
+        ]);
+        $search->broadcastProgress();
+
+        return $search;
     }
 
     /** $error is a translation key: the screen shows it in the user's language. */
@@ -243,7 +268,7 @@ class ProspectingService
             ->where(fn ($q) => $q->whereNull('prospecting_search_id')->orWhere('prospecting_search_id', '!=', $search->id));
 
         return [
-            'ids'    => array_fill_keys((clone $leads)->where('external_source', $this->places->name())->pluck('external_id')->filter()->all(), true),
+            'ids' => array_fill_keys((clone $leads)->where('external_source', $this->places->name())->pluck('external_id')->filter()->all(), true),
             'phones' => array_fill_keys((clone $leads)->pluck('telefone_e164')->filter()->all(), true),
         ];
     }
@@ -269,7 +294,7 @@ class ProspectingService
     {
         $lat = (float) ($place['lat'] ?? 0);
         $lng = (float) ($place['lng'] ?? 0);
-        if (!$lat || !$lng) {
+        if (! $lat || ! $lng) {
             return null;
         }
 
@@ -308,7 +333,7 @@ class ProspectingService
 
         // Known by its number from another provider or typed by hand: the same business, not a new
         // lead (it may be in conversation, discarded or opted out).
-        if (!$lead && ($e164 = Phone::canonical($payload['telefone'], $empresa->country ?? 'BR'))) {
+        if (! $lead && ($e164 = Phone::canonical($payload['telefone'], $empresa->country ?? 'BR'))) {
             $known = Lead::query()
                 ->where('empresa_id', $empresa->id)
                 ->where('telefone_e164', $e164)
@@ -318,6 +343,7 @@ class ProspectingService
 
             if ($known) {
                 $known->update(['prospecting_search_id' => $search->id, 'distancia_km' => $payload['distancia_km'], 'is_nearby' => $isNearby]);
+
                 return $known->fresh();
             }
         }
@@ -329,6 +355,7 @@ class ProspectingService
                 unset($payload['telefone']);
             }
             $lead->update($payload + ['ai_insights' => array_merge($lead->ai_insights ?? [], $placeInsights)]);
+
             return $lead->fresh();
         }
 
@@ -358,7 +385,7 @@ class ProspectingService
         // All name words in one term: they catch miscategorized places without taking turns from the categories.
         return $nomes === []
             ? $chosen['categorias']
-            : [...$chosen['categorias'], CategorySearchProvider::NOME . implode(CategorySearchProvider::OU, $nomes)];
+            : [...$chosen['categorias'], CategorySearchProvider::NOME.implode(CategorySearchProvider::OU, $nomes)];
     }
 
     private static function meters(float $radiusKm): int
@@ -373,9 +400,9 @@ class ProspectingService
             return ['lat' => (float) $empresa->latitude, 'lng' => (float) $empresa->longitude];
         }
 
-        $query = trim(($empresa->endereco ?? '') . ' ' . ($empresa->cidade ?? ''));
+        $query = trim(($empresa->endereco ?? '').' '.($empresa->cidade ?? ''));
         $hit = $this->geo->geocode($query);
-        if (!$hit) {
+        if (! $hit) {
             return null;
         }
 
@@ -394,6 +421,7 @@ class ProspectingService
         if ($tipoCliente === '') {
             return ['lojas', 'empresas', 'serviços'];
         }
+
         return array_values(array_filter(array_map('trim', preg_split('/[,;\n]/', $tipoCliente) ?: [])));
     }
 
@@ -405,7 +433,7 @@ class ProspectingService
         $parts = array_values(array_filter(
             // Mapbox puts the postal code beside the state ("Paraná 87013") or on its own.
             array_map(fn (string $part) => trim(preg_replace('/\b\d{5}(-?\d{3})?\b/', '', $part)), explode(',', $label)),
-            fn (string $part) => !in_array(mb_strtolower($part), ['', 'brasil', 'brazil'], true),
+            fn (string $part) => ! in_array(mb_strtolower($part), ['', 'brasil', 'brazil'], true),
         ));
 
         for ($i = count($parts) - 1; $i >= 0; $i--) {

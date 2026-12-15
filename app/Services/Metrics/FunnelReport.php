@@ -2,9 +2,13 @@
 
 namespace App\Services\Metrics;
 
+use App\Models\ApiUsage;
 use App\Models\Empresa;
 use App\Models\Lead;
+use App\Models\LeadMilestone;
+use App\Models\OpportunityTask;
 use App\Models\OutreachAttempt;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -18,7 +22,9 @@ class FunnelReport
 
     /** Lead statuses at or past each stage ("descartado" says nothing about how far the lead got). */
     private const APPROACHED = ['abordado', 'respondeu', 'reuniao', 'proposta', 'convertido'];
+
     private const REPLIED = ['respondeu', 'reuniao', 'proposta', 'convertido'];
+
     private const MEETING = ['reuniao', 'proposta', 'convertido'];
 
     /**
@@ -34,7 +40,7 @@ class FunnelReport
         $empresa->leads()
             ->where('source', 'internet')
             ->when($searchId, fn ($q) => $q->where('prospecting_search_id', $searchId))
-            ->when(!$searchId && $days, fn ($q) => $q->where('created_at', '>=', now()->subDays($days)))
+            ->when(! $searchId && $days, fn ($q) => $q->where('created_at', '>=', now()->subDays($days)))
             ->select(['id', 'status', 'enrichment_status', 'contact_confidence', 'telefone_e164'])
             ->with('milestones')
             ->withExists(['meetings as teve_reuniao'])
@@ -94,19 +100,67 @@ class FunnelReport
     }
 
     /** Event counts use event dates; acquisition cohorts remain available through funnel(). */
-    public function outcomes(int $empresaId, ?\Carbon\CarbonInterface $since = null): array
+    public function outcomes(int $empresaId, ?CarbonInterface $since = null): array
     {
         $metrics = [];
         foreach (['interesse' => 'interested', 'compareceu' => 'attended', 'proposta' => 'proposals', 'convertidos' => 'won'] as $stage => $key) {
-            $metrics[$key] = \App\Models\LeadMilestone::where('empresa_id', $empresaId)->where('stage', $stage)
+            $metrics[$key] = LeadMilestone::where('empresa_id', $empresaId)->where('stage', $stage)
                 ->when($since, fn ($q) => $q->where('reached_at', '>=', $since))->count();
         }
-        $metrics['overdue'] = \App\Models\OpportunityTask::where('empresa_id', $empresaId)->where('status', 'open')->where('due_at', '<', now())->count();
-        $cost = (float) \App\Models\ApiUsage::where('empresa_id', $empresaId)
+        $metrics['overdue'] = OpportunityTask::where('empresa_id', $empresaId)->where('status', 'open')->where('due_at', '<', now())->count();
+        $cost = (float) ApiUsage::where('empresa_id', $empresaId)
             ->when($since, fn ($q) => $q->where('created_at', '>=', $since))->sum('custo_usd');
         $metrics['cost_per_attended'] = $metrics['attended'] ? 'US$ '.number_format($cost / $metrics['attended'], 4) : '—';
 
         return $metrics;
+    }
+
+    /** Acquisition cohorts; only attributed API costs, with shared search costs split across its leads. */
+    public function segments(Empresa $empresa, string $dimension = 'source', ?int $days = null, ?int $searchId = null): array
+    {
+        if (! in_array($dimension, ['source', 'city', 'cnae', 'size'], true)) {
+            $dimension = 'source';
+        }
+        $groups = [];
+        $empresa->leads()->where('source', 'internet')->select('leads.*')
+            ->when($searchId, fn ($q) => $q->where('prospecting_search_id', $searchId))
+            ->when(! $searchId && $days, fn ($q) => $q->where('created_at', '>=', now()->subDays($days)))
+            ->selectSub(ApiUsage::query()->selectRaw('coalesce(sum(custo_usd), 0)')
+                ->where('empresa_id', $empresa->id)->whereColumn('lead_id', 'leads.id'), 'lead_cost')
+            ->selectSub(ApiUsage::query()->selectRaw('coalesce(sum(custo_usd), 0)')
+                ->where('empresa_id', $empresa->id)->whereNull('lead_id')
+                ->whereColumn('prospecting_search_id', 'leads.prospecting_search_id'), 'search_cost')
+            ->selectSub(Lead::query()->from('leads as cohort')->selectRaw('count(*)')
+                ->where('cohort.empresa_id', $empresa->id)->where('cohort.source', 'internet')
+                ->whereColumn('cohort.prospecting_search_id', 'leads.prospecting_search_id'), 'search_leads')
+            ->with('milestones')->lazyById(500)->each(function (Lead $lead) use (&$groups, $dimension) {
+                $label = match ($dimension) {
+                    'city' => $lead->cidade,
+                    'cnae' => $lead->dossie['cnae'] ?? null,
+                    'size' => $lead->is_mei ? 'MEI' : $lead->porte,
+                    default => $lead->external_source,
+                };
+                if (is_array($label)) {
+                    $label = $label['codigo'] ?? null;
+                }
+                if ($dimension === 'cnae' && is_string($label) && preg_match('/^(\d{4})-?(\d)\/?(\d{2})/', $label, $code)) {
+                    $label = $code[1].$code[2].$code[3];
+                }
+                $label = (string) ($label ?: '—');
+                $groups[$label] ??= ['segment' => $label, 'leads' => 0, 'attended' => 0, 'won' => 0, 'cost_usd' => 0.0];
+                $row = &$groups[$label];
+                $row['leads']++;
+                $stages = $lead->milestones->filter(fn ($m) => $m->empresa_id === $lead->empresa_id && $m->reached_at->gte($lead->created_at))->pluck('stage');
+                $row['attended'] += (int) $stages->contains('compareceu');
+                $row['won'] += (int) $stages->contains('convertidos');
+                $row['cost_usd'] += (float) $lead->lead_cost + ($lead->search_leads ? (float) $lead->search_cost / $lead->search_leads : 0);
+            });
+        foreach ($groups as &$row) {
+            $row['cost_per_attended'] = $row['attended'] ? $row['cost_usd'] / $row['attended'] : null;
+            $row['cost_per_won'] = $row['won'] ? $row['cost_usd'] / $row['won'] : null;
+        }
+
+        return array_values(collect($groups)->sortByDesc('leads')->all());
     }
 
     private static function rate(string $label, int $envios, int $respostas, string $key): array

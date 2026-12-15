@@ -7,8 +7,12 @@
 @source '../../app/Livewire/**/*.php';
 
 html, body {
+    min-height: 100%;
+}
+
+.app-layout {
+    height: 100dvh;
     overflow: hidden;
-    height: 100%;
 }
 
 @theme {
@@ -76,7 +80,7 @@ html[data-theme="light"] {
 }
 
 /* `text-white` is "primary text" on surfaces but real white on solid accent backgrounds. */
-html[data-theme="light"] :is([class*="bg-green-5"], [class*="bg-green-6"], [class*="bg-emerald-5"], [class*="bg-emerald-6"], [class*="bg-red-5"], [class*="bg-red-6"], [class*="bg-violet-5"], [class*="bg-violet-6"], [class*="bg-blue-5"], [class*="bg-blue-6"], [class*="bg-indigo-5"], [class*="bg-indigo-6"], [style*="--brand-primary"]).text-white {
+html[data-theme="light"] :is([class*="bg-green-5"], [class*="bg-green-6"], [class*="bg-emerald-5"], [class*="bg-emerald-6"], [class*="bg-amber-5"], [class*="bg-amber-6"], [class*="bg-red-5"], [class*="bg-red-6"], [class*="bg-violet-5"], [class*="bg-violet-6"], [class*="bg-blue-5"], [class*="bg-blue-6"], [class*="bg-indigo-5"], [class*="bg-indigo-6"], [style*="--brand-primary"]).text-white {
     color: #ffffff;
 }
 
@@ -101,7 +105,7 @@ html[data-theme="light"] :is([class*="bg-green-5"], [class*="bg-green-6"], [clas
 @layer components {
     /* ---------- form controls ---------- */
     .ui-control {
-        @apply block w-full min-h-10 rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100 placeholder-gray-500 transition-colors;
+        @apply block w-full min-w-0 max-w-full min-h-10 rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100 placeholder-gray-500 transition-colors;
     }
     .ui-control:hover:not(:disabled) {
         @apply border-gray-600;
@@ -169,10 +173,39 @@ html[data-theme="light"] :is([class*="bg-green-5"], [class*="bg-green-6"], [clas
     .ui-btn-danger-soft {
         @apply border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20;
     }
+    .ui-btn-accent {
+        @apply bg-violet-600 text-white hover:bg-violet-500;
+    }
+    .ui-btn-warning {
+        @apply bg-amber-600 text-white hover:bg-amber-500;
+    }
+
+    /* ---------- progress & collapsibles ---------- */
+    .ui-progress {
+        @apply h-1.5 w-full overflow-hidden rounded-full bg-gray-800;
+    }
+    .ui-progress-bar {
+        @apply h-full rounded-full transition-all duration-300;
+    }
+    .ui-collapsible {
+        @apply rounded-xl border border-gray-800 bg-gray-950/40;
+    }
+    .ui-collapsible summary {
+        @apply flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-gray-200 select-none hover:text-white;
+    }
+    .ui-collapsible summary::-webkit-details-marker {
+        display: none;
+    }
+    .ui-collapsible[open] summary .ui-chevron {
+        transform: rotate(180deg);
+    }
+    .ui-chevron {
+        @apply h-4 w-4 shrink-0 text-gray-400 transition-transform duration-200;
+    }
 
     /* ---------- surfaces ---------- */
     .ui-card {
-        @apply rounded-2xl border border-gray-800 bg-gray-900 p-5;
+        @apply min-w-0 rounded-2xl border border-gray-800 bg-gray-900 p-4 sm:p-5;
     }
     .ui-alert {
         @apply rounded-xl border px-4 py-3 text-sm;
@@ -241,6 +274,13 @@ html[data-theme="light"] :is([class*="bg-green-5"], [class*="bg-green-6"], [clas
     }
 }
 
+@media (prefers-reduced-motion: reduce) {
+    .ui-progress-bar,
+    .ui-chevron {
+        transition: none;
+    }
+}
+
 /* Native checkbox/radio take the brand color instead of the browser blue. */
 input[type="checkbox"],
 input[type="radio"] {
@@ -254,4 +294,8 @@ input[type="radio"] {
     .ui-table th[scope="row"] {
         @apply text-sm font-normal tracking-normal text-gray-200 normal-case;
     }
+}
+
+@media (hover: none) {
+    .product-action { opacity: 1; }
 }

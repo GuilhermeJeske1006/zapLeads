@@ -1,0 +1,6 @@
+# External watchdog (run from a SECOND host/monitor, not the app server):
+# Replace URL and token with your production values; pipe non-zero exit to your alerting tool.
+*/5 * * * * OPERATIONS_HEALTH_URL="https://seu-dominio.com/operations/health" OPERATIONS_HEALTH_TOKEN="SEU_TOKEN_SECRETO_32_CHARS" /usr/bin/php /srv/zapleads/scripts/operations-watchdog.php >> /var/log/zapleads-watchdog.log 2>&1
+
+# Daily consistent SQLite backup (on the app server, if using SQLite; keep copies off-host):
+30 3 * * * /usr/bin/php /srv/zapleads/scripts/backup-sqlite.php /srv/zapleads/database/database.sqlite /var/backups/zapleads/database-$(date +\%F).sqlite >> /var/log/zapleads-backup.log 2>&1

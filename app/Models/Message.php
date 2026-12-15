@@ -30,6 +30,7 @@ class Message extends Model
         'server_unavailable' => 'messages.error_server_unavailable',
         'connection_failed'  => 'messages.error_server_unavailable',
         '63016'              => 'messages.error_63016',
+        '131047'             => 'messages.error_63016',
         '63024'              => 'messages.error_63024',
         '63049'              => 'messages.error_63049',
     ];

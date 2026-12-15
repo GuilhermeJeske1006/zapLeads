@@ -88,7 +88,8 @@ class DomainsManager extends Component
         try {
             if ($this->editingBrandId) {
                 $brand = Brand::findOrFail($this->editingBrandId);
-                $normalized = BrandConfig::normalize(array_merge($payload, ['slug' => $brand->slug]));
+                $existing = $brand->only(['slug', 'logo_path', 'favicon_path', 'login_titulo', 'login_subtitulo', 'modulos', 'ativo']);
+                $normalized = BrandConfig::normalize(array_merge($existing, $payload, ['slug' => $brand->slug]));
                 $brand->update($normalized);
                 $action = 'brand.updated';
                 $msg = "Marca '{$brand->nome}' atualizada.";

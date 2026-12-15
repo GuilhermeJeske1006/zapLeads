@@ -14,7 +14,7 @@
         </svg>
         {{ __('messages.enrichment_running') }}
     </span>
-@elseif ($status === 'done' && $confidence !== null)
+@elseif (in_array($status, ['done', 'partial'], true) && $confidence !== null)
     @php $noWhatsApp = $confidence < \App\Models\LeadContact::minWhatsAppConfidence(); @endphp
     <span tabindex="0"
           class="group relative inline-flex items-center gap-1.5 mt-0.5 px-1.5 py-0.5 rounded text-xs border
@@ -52,4 +52,8 @@
             @endif
         </span>
     </span>
+@endif
+
+@if ($status === 'partial')
+    <span class="block text-xs text-amber-300">{{ __('prospecting.enrichment_partial') }}</span>
 @endif

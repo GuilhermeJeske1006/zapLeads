@@ -55,6 +55,8 @@ class ProspectingSimulator
             // Pausing the real operation must not block a simulation: nothing here is ever sent.
             'operacao_pausada_at'         => null,
             'agenda_ativa'                => $agenda,
+            // The sandbox has no brands table rows: a copied brand_id breaks the foreign key.
+            'brand_id'                    => null,
         ]);
 
         // The real sellers and their calendars (read only): the free times are the real ones. No
@@ -123,7 +125,13 @@ class ProspectingSimulator
                 $draft->save();
             }
             // Inline queue: approving sends at once, ignoring the business-hours slot.
-            app(OutreachService::class)->approve($draft, $texto);
+            $outreach = app(OutreachService::class);
+            $outreach->approve($draft, $texto);
+            // Scheduled jobs may defer to a future slot or an outer transaction's commit.
+            // The sandbox must finish this fictitious send before restoring real providers.
+            if ($draft->refresh()->status === 'approved') {
+                $outreach->send($draft);
+            }
         });
     }
 
