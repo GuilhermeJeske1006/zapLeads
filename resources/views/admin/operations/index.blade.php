@@ -6,9 +6,12 @@
             <div>
                 <p class="font-semibold text-violet-200 uppercase tracking-wider">Área Exclusiva Superadmin</p>
                 <p class="mt-0.5 text-gray-300">
-                    Controle global de empresas (tenants), provisionamento via template, configuração exclusiva de <strong>Agentes IA</strong>, <strong>Fluxos (Workflows)</strong> e integrações por empresa, marcas/domínios, franquias, custos e kill switch.
+                    Controle global de empresas (tenants), criação guiada de novas empresas, configuração exclusiva de <strong>Agentes IA</strong>, <strong>Fluxos (Workflows)</strong> e integrações por empresa, marcas/domínios, franquias, custos e kill switch.
                 </p>
             </div>
+            <a href="{{ route('admin.tenants.create') }}" class="ui-btn ui-btn-sm ui-btn-primary shrink-0">
+                + Nova Empresa
+            </a>
         </div>
 
         @if (session('status'))
@@ -18,7 +21,7 @@
         @endif
 
         @if ($errors->any())
-            <div class="ui-alert ui-alert-danger text-xs" role="alert">
+            <div class="ui-alert ui-alert-error text-xs" role="alert">
                 {{ $errors->first() }}
             </div>
         @endif
@@ -71,13 +74,32 @@
             </section>
 
             <section class="ui-card space-y-3">
-                <h2 class="text-sm font-semibold text-white">Empresas / Tenants ({{ $empresas->count() }})</h2>
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-semibold text-white">Empresas / Tenants ({{ $empresas->count() }})</h2>
+                    <a href="{{ route('admin.tenants.create') }}" class="ui-btn ui-btn-sm ui-btn-primary shrink-0">
+                        + Nova Empresa
+                    </a>
+                </div>
+                @if ($empresas->isEmpty())
+                    <div class="p-4 rounded-xl border border-dashed border-gray-800 bg-gray-950/40 text-center space-y-2.5">
+                        <p class="text-sm font-medium text-gray-200">Nenhuma empresa cadastrada ainda</p>
+                        <p class="text-xs text-gray-400">
+                            Use o assistente para criar a primeira empresa já com conta do proprietário, módulos, agente IA e fluxo prontos.
+                        </p>
+                        <a href="{{ route('admin.tenants.create') }}" class="ui-btn ui-btn-sm ui-btn-primary">
+                            Criar Primeira Empresa →
+                        </a>
+                    </div>
+                @else
                 <ul class="divide-y divide-gray-800 text-sm">
                     @foreach ($empresas as $emp)
                         <li class="py-2.5 flex flex-wrap items-center justify-between gap-3">
                             <div class="min-w-0">
                                 <span class="text-gray-200 font-medium">{{ $emp->nome }}</span>
                                 <span class="block text-xs text-gray-400">
+                                    @if ($emp->user?->email)
+                                        {{ $emp->user->email }} ·
+                                    @endif
                                     {{ $emp->brand?->nome ?? 'Padrão' }} ·
                                     {{ $emp->agents_count ?? 0 }} agente(s) · {{ $emp->workflows_count ?? 0 }} fluxo(s) ·
                                     {{ $emp->quota?->kill_switch_active ? 'KILL SWITCH ATIVO' : 'Ativo' }}
@@ -111,6 +133,7 @@
                         </li>
                     @endforeach
                 </ul>
+                @endif
             </section>
         </div>
 
@@ -224,40 +247,47 @@
             </section>
         </div>
 
-            <section class="ui-card space-y-4">
+        <section class="ui-card space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h2 class="text-sm font-semibold text-white">Provisionar Nova Empresa via Template (Exclusivo Superadmin)</h2>
-                    <p class="text-xs text-gray-400 mt-1">Cria um novo tenant independente com agentes, fluxos e campos iniciais clonados do template escolhido.</p>
+                    <h2 class="text-sm font-semibold text-white">Provisionar Nova Empresa</h2>
+                    <p class="text-xs text-gray-400 mt-1">
+                        Para criar empresa com <strong>novo usuário proprietário</strong>, escolha de módulos, marca e franquias, use o assistente completo. Abaixo fica o atalho rápido para usuários já cadastrados.
+                    </p>
                 </div>
-                <form method="POST" action="{{ route('admin.operations.tenants.provision') }}" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs items-end">
-                    @csrf
-                    <div>
-                        <label for="sa-prov-template" class="block text-gray-400 mb-1">Template Comercial</label>
-                        <select id="sa-prov-template" name="template_slug" required class="ui-control">
-                            @foreach ($templates as $tpl)
-                                <option value="{{ $tpl->slug }}" @selected(old('template_slug') === $tpl->slug)>{{ $tpl->nome }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div>
-                        <label for="sa-prov-nome" class="block text-gray-400 mb-1">Nome da nova empresa</label>
-                        <input id="sa-prov-nome" type="text" name="empresa_nome" value="{{ old('empresa_nome') }}" required placeholder="Ex.: Clínica Saúde Total" class="ui-control">
-                    </div>
-                    <div>
-                        <label for="sa-prov-email" class="block text-gray-400 mb-1">E-mail do proprietário (usuário existente)</label>
-                        <input id="sa-prov-email" type="email" name="owner_email" value="{{ old('owner_email') }}" required placeholder="dono@empresa.com" class="ui-control">
-                    </div>
-                    <div class="md:col-span-2 flex items-center gap-2 text-gray-300">
-                        <input id="sa-prov-kb" type="checkbox" name="create_knowledge_base" value="1" checked>
-                        <label for="sa-prov-kb">Criar base de conhecimento inicial vinculada ao agente</label>
-                    </div>
-                    <div class="flex md:justify-end">
-                        <button type="submit" class="ui-btn ui-btn-sm ui-btn-primary">
-                            Provisionar Nova Empresa
-                        </button>
-                    </div>
-                </form>
-            </section>
+                <a href="{{ route('admin.tenants.create') }}" class="ui-btn ui-btn-sm ui-btn-primary shrink-0">
+                    Abrir Assistente Completo →
+                </a>
+            </div>
+            <form method="POST" action="{{ route('admin.operations.tenants.provision') }}" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs items-end pt-3 border-t border-gray-800">
+                @csrf
+                <div>
+                    <label for="sa-prov-template" class="block text-gray-400 mb-1">Template Comercial</label>
+                    <select id="sa-prov-template" name="template_slug" required class="ui-control">
+                        @foreach ($templates as $tpl)
+                            <option value="{{ $tpl->slug }}" @selected(old('template_slug') === $tpl->slug)>{{ $tpl->nome }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label for="sa-prov-nome" class="block text-gray-400 mb-1">Nome da nova empresa</label>
+                    <input id="sa-prov-nome" type="text" name="empresa_nome" value="{{ old('empresa_nome') }}" required placeholder="Ex.: Clínica Saúde Total" class="ui-control">
+                </div>
+                <div>
+                    <label for="sa-prov-email" class="block text-gray-400 mb-1">E-mail do proprietário (usuário existente)</label>
+                    <input id="sa-prov-email" type="email" name="owner_email" value="{{ old('owner_email') }}" required placeholder="dono@empresa.com" class="ui-control">
+                </div>
+                <div class="md:col-span-2 flex items-center gap-2 text-gray-300">
+                    <input id="sa-prov-kb" type="checkbox" name="create_knowledge_base" value="1" checked>
+                    <label for="sa-prov-kb">Criar base de conhecimento inicial vinculada ao agente</label>
+                </div>
+                <div class="flex md:justify-end">
+                    <button type="submit" class="ui-btn ui-btn-sm ui-btn-secondary">
+                        Provisionar Rápido
+                    </button>
+                </div>
+            </form>
+        </section>
 
         <section class="ui-card space-y-3">
             <h2 class="text-sm font-semibold text-white">Auditoria Recente (PII redigida)</h2>

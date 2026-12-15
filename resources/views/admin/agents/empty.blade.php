@@ -9,8 +9,11 @@
                 Provisione ou cadastre uma empresa primeiro para configurar agentes IA, fluxos personalizados, integrações e templates para ela.
             </p>
         </div>
-        <div>
-            <a href="{{ route('admin.operations.index') }}" class="ui-btn ui-btn-sm ui-btn-primary">
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="{{ route('admin.tenants.create') }}" class="ui-btn ui-btn-sm ui-btn-primary">
+                + Criar Nova Empresa
+            </a>
+            <a href="{{ route('admin.operations.index') }}" class="ui-btn ui-btn-sm ui-btn-secondary">
                 Ir para Operações &amp; Empresas →
             </a>
         </div>

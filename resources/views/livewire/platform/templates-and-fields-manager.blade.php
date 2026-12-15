@@ -37,7 +37,12 @@
 
             @if ($isSuperAdmin)
                 <form wire:submit="provisionTenant" class="pt-4 border-t border-gray-800 space-y-3">
-                    <h3 class="text-xs font-semibold uppercase tracking-wider text-violet-300">{{ __('Provisionar Nova Empresa via Template (Exclusivo Superadmin)') }}</h3>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-violet-300">{{ __('Provisionar Nova Empresa via Template (Exclusivo Superadmin)') }}</h3>
+                        <a href="{{ route('admin.tenants.create') }}" class="text-xs text-emerald-400 hover:underline">
+                            {{ __('Abrir assistente completo →') }}
+                        </a>
+                    </div>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
                             <label for="prov-tpl" class="ui-label">{{ __('Template') }}</label>

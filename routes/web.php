@@ -178,6 +178,7 @@ Route::middleware(['auth', 'set.locale', 'master.admin', 'domain.access'])->pref
     Route::post('/operacoes/fila/recuperar', [AdminOperationsController::class, 'recoverQueue'])->name('operations.queue-recover');
     Route::post('/operacoes/quotas', [AdminOperationsController::class, 'updateQuota'])->name('operations.quotas.update');
     Route::post('/operacoes/empresas/provisionar', [AdminOperationsController::class, 'provisionTenant'])->name('operations.tenants.provision');
+    Route::get('/empresas/nova', [AdminOperationsController::class, 'createTenant'])->name('tenants.create');
     Route::get('/empresas/{empresa}/plataforma', [AdminOperationsController::class, 'tenantStudio'])->name('tenants.studio');
     Route::get('/dominios', fn () => view('admin.domains.index'))->name('domains.index');
 });

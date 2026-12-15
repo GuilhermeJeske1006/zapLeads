@@ -53,7 +53,7 @@ class OperationsController extends Controller
             'metrics' => $this->observability->metrics(null, $days),
             'brands' => Brand::withCount(['empresas', 'domains'])->orderBy('nome')->get(),
             'domains' => Domain::with(['brand:id,nome', 'empresa:id,nome'])->orderBy('hostname')->limit(50)->get(),
-            'empresas' => Empresa::with(['brand:id,nome', 'quota'])
+            'empresas' => Empresa::with(['brand:id,nome', 'quota', 'user:id,name,email'])
                 ->withCount(['agents', 'workflows'])
                 ->orderBy('nome')
                 ->limit(100)
@@ -61,6 +61,16 @@ class OperationsController extends Controller
             'templates' => SolutionTemplate::where('ativo', true)->orderBy('id')->get(),
             'auditLogs' => AuditLog::latest('id')->limit(50)->get(),
         ]);
+    }
+
+    /**
+     * Dedicated guided wizard for creating and provisioning a new Empresa (Superadmin only).
+     */
+    public function createTenant(TemplateCatalog $catalog): View
+    {
+        $catalog->syncDefaults();
+
+        return view('admin.tenants.create');
     }
 
     /**
