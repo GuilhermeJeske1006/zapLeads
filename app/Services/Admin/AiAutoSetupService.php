@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Agency\ProjectDeployment;
 use App\Services\AIService;
 use App\Services\Agents\AgentService;
+use App\Services\Anthropic\AnthropicKeyResolver;
 use App\Services\Costs\UsageMeter;
 use App\Services\Knowledge\KnowledgeService;
 use App\Services\Operations\AuditLogger;
@@ -210,7 +211,7 @@ Regras:
 - Nunca invente e-mail ou WhatsApp que não foram mencionados: se não estiver no texto, retorne null.
 - Sempre inclua "dashboard", "leads", "chat", "empresa" em modulos; adicione "agenda", "produtos", "prospeccao", "piloto" conforme o negócio descrito.
 - Escreva agent.instrucoes claras, práticas e específicas para o negócio descrito (sem inventar preços ou garantias que não estejam no briefing).
-- Extraia fatos concretos citados no briefing (horários, convênios, serviços, políticas, endereço) para knowledge_documents (até 5 documentos objetivos).
+- Extraia apenas fatos concretos citados no briefing (horários, convênios, serviços, políticas, endereço) para knowledge_documents. Gere até 5 documentos curtos e use [] quando faltarem fatos.
 - Use tier "quality" por padrão, ou "fast" se o briefing pedir economia máxima.
 - domain_hostname: apenas o hostname limpo sem https:// (ou null se não foi pedido domínio/link próprio).
 - workflow_handoff_keyword: palavra-chave de transferência imediata para humano se o briefing mencionar alguma (ex: "cancelar", "urgente", "falar com médico"), senão null.
@@ -218,11 +219,18 @@ SYS;
 
         $result = app(UsageMeter::class)->within(
             ['origem' => 'setup_ia'],
-            fn () => $this->ai->structured('quality', $system, "BRIEFING DO SUPERADMIN:\n{$briefing}", $schema, 2500, 'low'),
+            fn () => $this->ai->structured('quality', $system, "BRIEFING DO SUPERADMIN:\n{$briefing}", $schema, 8192, 'low'),
         );
 
-        if (!is_array($result) || empty(trim((string) ($result['empresa_nome'] ?? '')))) {
-            throw new InvalidArgumentException('A IA não conseguiu estruturar o briefing. Verifique ANTHROPIC_API_KEY ou detalhe melhor o nome da empresa.');
+        if ($result === null) {
+            $message = app(AnthropicKeyResolver::class)->fallbackKey() === null
+                ? 'Configure a chave Anthropic da plataforma (ANTHROPIC_API_KEY) para gerar a prévia da nova empresa.'
+                : 'A Anthropic não retornou uma prévia completa. Seu briefing foi mantido. Tente gerar a prévia novamente.';
+            throw new InvalidArgumentException($message);
+        }
+
+        if (trim((string) ($result['empresa_nome'] ?? '')) === '') {
+            throw new InvalidArgumentException('Informe o nome comercial da empresa no briefing e gere a prévia novamente.');
         }
 
         return $this->normalizeTenantPlan($result);

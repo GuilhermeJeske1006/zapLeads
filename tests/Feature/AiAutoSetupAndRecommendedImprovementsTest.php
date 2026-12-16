@@ -31,6 +31,7 @@ use App\Support\Net\SafeHttp;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -46,6 +47,7 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
     public function test_reviewed_ai_briefing_creates_inactive_tenant_with_agent_and_workflow_drafts(): void
     {
         $superadmin = $this->createSuperadmin();
+        $requests = [];
 
         $this->fakeClaude([[
             'resumo_executivo' => 'Cria a Clínica Sorriso com atendente odontológico, base de convênios, triagem de urgência e subdomínio.',
@@ -80,7 +82,7 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
                 ['key' => 'plano_saude', 'label' => 'Plano de Saúde', 'field_type' => 'string'],
             ],
             'workflow_handoff_keyword' => 'emergencia',
-        ]]);
+        ]], requests: $requests);
 
         $wizard = Livewire::actingAs($superadmin)
             ->test(CreateTenantWizard::class)
@@ -91,6 +93,8 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             ->call('analyzeBriefing')
             ->assertHasNoErrors()
             ->assertSet('aiPlanPreview.empresa_nome', 'Clínica Sorriso Total');
+        $body = json_decode((string) $requests[0]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(8192, $body['max_tokens']);
 
         $this->assertDatabaseMissing('empresas', ['nome' => 'Clínica Sorriso Total']);
 
@@ -134,6 +138,24 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
         // Anthropic setup call is metered under origem = setup_ia.
         $this->assertTrue(ApiUsage::where('servico', 'anthropic')->where('origem', 'setup_ia')->exists());
         $this->assertTrue(AuditLog::where('action', 'superadmin.tenant_auto_created_by_ai')->where('empresa_id', $empresa->id)->exists());
+    }
+
+    public function test_truncated_tenant_briefing_keeps_input_and_reports_incomplete_response(): void
+    {
+        config(['services.anthropic.key' => 'test-key']);
+        $this->fakeClaude([['empresa_nome' => 'Parcial']], stopReason: 'max_tokens');
+        $briefing = 'Crie a empresa Oficina Exemplo e um agente que recebe pedidos de revisão.';
+
+        Livewire::actingAs($this->createSuperadmin())
+            ->test(CreateTenantWizard::class)
+            ->call('openAiMode')
+            ->set('aiBriefing', $briefing)
+            ->call('analyzeBriefing')
+            ->assertHasErrors('aiBriefing')
+            ->assertSet('aiBriefing', $briefing)
+            ->assertSet('aiPlanPreview', null)
+            ->assertSee('A Anthropic não retornou uma prévia completa.');
+        $this->assertDatabaseMissing('empresas', ['nome' => 'Parcial']);
     }
 
     public function test_ai_auto_setup_transcribes_uploaded_audio_into_briefing(): void
@@ -488,7 +510,7 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
     }
 
     /** @param list<array<string, mixed>> $payloads */
-    private function fakeClaude(array $payloads): void
+    private function fakeClaude(array $payloads, string $stopReason = 'end_turn', ?array &$requests = null): void
     {
         $responses = array_map(
             fn (array $payload) => new Response(200, ['Content-Type' => 'application/json'], json_encode([
@@ -497,7 +519,7 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
                 'role' => 'assistant',
                 'model' => 'claude-sonnet-5-5',
                 'content' => [['type' => 'text', 'text' => json_encode($payload, JSON_UNESCAPED_UNICODE)]],
-                'stop_reason' => 'end_turn',
+                'stop_reason' => $stopReason,
                 'stop_sequence' => null,
                 'usage' => ['input_tokens' => 450, 'output_tokens' => 320],
             ])),
@@ -505,6 +527,9 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
         );
 
         $stack = HandlerStack::create(new MockHandler($responses));
+        if ($requests !== null) {
+            $stack->push(Middleware::history($requests));
+        }
         $this->app->instance(AnthropicClient::class, new AnthropicClient(
             apiKey: 'fake-key',
             requestOptions: ['transporter' => new GuzzleClient(['handler' => $stack]), 'maxRetries' => 0],
