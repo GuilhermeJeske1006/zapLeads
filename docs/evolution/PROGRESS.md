@@ -1,5 +1,37 @@
 # Progresso e Relatórios por Fase
 
+## Plano de evolução da agência v2
+
+Branch `evolucao/zapleads-agencia-v2`, a partir da referência auditada `2f1df965f1b438f37b840fb4a3521942a814dca5`. A suíte da referência passou com 897 testes e 4.515 asserções, e `npm run build` concluiu. Executamos o PHPUnit com `php -d memory_limit=1G vendor/bin/phpunit` porque a configuração local de 128 MiB esgotou memória.
+
+Na referência, os controles de pausa, a publicação versionada e o piloto de atendimento já existiam. Os testes e a leitura dos pontos de entrada confirmaram que o fallback de prospecção após bloqueio, as reservas de cota e escrita feitas tarde demais, o acoplamento de geração e envio, e o escopo incompleto da pausa continuavam vigentes. A eficácia em produção e a escrita verificável no calendário ficaram inconclusivas sem homologação. A sequência abaixo registra a situação após as mudanças.
+
+- **P0.1 concluído em sandbox.** A prospecção distingue configuração desligada, bloqueio e erro de execução. Bloqueio, falta de cota ou erro no adaptador habilitado encerram a execução. A reserva anterior à chamada paga usa lock da empresa e conserva reservas incertas. Passaram 51 testes focados e 898 testes na suíte completa, com 4.520 asserções. Em PostgreSQL, 20 disputas admitiram um único worker cada, sendo dez no limite de execuções e dez no limite financeiro.
+- **P0.2 concluído em sandbox.** A resposta gravada serve como outbox. Geração e entrega têm estados próprios, e o worker revalida canal, pausa, opt-out e a mensagem de origem antes do envio. Uma entrega ambígua abre incidente e fica retida para reconciliação. Passaram 119 testes focados e 899 na suíte completa, com 4.524 asserções. Em PostgreSQL e Redis, dez disputas entre dois workers produziram uma chamada simulada cada. Um worker interrompido depois da chamada gerou incidente sem repetir o envio.
+- **P0.3 concluído em sandbox.** O `ToolRun` é reservado antes da escrita e reaproveitado na aprovação. O workflow reserva o início por mensagem e a retomada por checkpoint. Os resultados externos incertos ficam retidos para reconciliação. Passaram 899 testes e 4.525 asserções. Em PostgreSQL e Redis, vinte disputas de escrita e aprovação tiveram um efeito simulado cada. Um timeout após o efeito reteve a repetição. Dez disputas de início e dez de retomada de workflow produziram uma execução por entrada.
+- **P0.4 concluído em sandbox.** O gate de release é reavaliado na execução. A liberação disponível cobre atendimento no canal e na versão aprovados. O piloto exige contato de teste e entrada posterior ao início. Campanhas, prospecção autônoma, triggers e escritas de ferramentas em empresas com projeto ficam bloqueados até existir aprovação desses escopos. Empresas sem projeto mantêm o fluxo legado com pausa e kill switches. O reset bloqueou uma resposta que já estava enfileirada. Passaram 133 testes focados e 899 na suíte completa, com 4.531 asserções.
+- **P0.5 parcial.** A reserva local revalida lead, vendedor, configuração e sobreposição sob lock da empresa. Uma falha na atualização do iCal impede a reserva mesmo com cache anterior. Vinte disputas em PostgreSQL com intervalos sobrepostos e disponibilidade inicial simulada produziram uma única reserva cada. Ainda faltam `BookingIntent` com aceite explícito, integração OAuth e escrita idempotente com leitura do evento externo. O calendário utilizado pelo responsável e a conta de teste não estavam disponíveis. A jornada Alex e as fases P1 e P2 ficam pendentes pelo critério crítico do plano.
+
+Os cenários externos usaram dados sintéticos e provedores simulados. A execução não enviou mensagens a terceiros, conectou contas reais, ativou automações reais ou fez cobranças. Os fakes exercitam a reação a falhas. A verificação de evento real continua pendente.
+
+A suíte final passou com 900 testes e 4.535 asserções. O build de frontend e `git diff --check` também passaram.
+
+### Arquivos e controles
+
+`git diff 2f1df96..HEAD` mostra o diff da execução. `git diff --name-status 2f1df96..HEAD` lista os arquivos. Os principais pontos de entrada são `AutoRespondJob`, `DeliverAutomatedReplyJob`, `OutboundMessagePolicy`, `ProjectDeployment`, `AgentEngine`, `ToolExecutor`, `WorkflowEngine` e `MeetingService`.
+
+`AGENT_ENGINE_ENABLED` e `empresas.agent_engine_ativo` habilitam conjuntamente o motor de atendimento. `AGENT_PROSPECTING_ENABLED` e `empresas.agent_prospecting_ativo` controlam o adaptador de prospecção. `AGENT_WORKFLOWS_ENABLED` controla o disparo de workflows a partir da conversa. As flags globais continuam desligadas por padrão. A flag de motor não substitui a autorização do projeto e do canal.
+
+`operations:manage kill-switch-ativar --scope=all` interrompe os fluxos automáticos em emergência. Os escopos `agent_engine`, `prospecting`, `tools` e `workflows` permitem bloqueios direcionados. A pausa por empresa segue disponível. O escopo `prospecting` bloqueia os envios automatizados além do atendimento, incluindo os lembretes e retornos que passam pelo mesmo controle.
+
+### Migração, deploy e rollback
+
+- `2026_12_18_000007_add_whatsapp_channel_agent_routing.php` já existia. A aplicação em PostgreSQL limpo falhava tentando remover um índice legado ausente. A remoção agora verifica a existência do índice.
+- `2026_12_18_000008_add_automation_reply_state_to_messages.php` adiciona o estado da entrega automática. `2026_12_18_000009_add_source_message_to_workflow_runs.php` adiciona a referência opcional à mensagem de origem e sua restrição de unicidade por workflow.
+- As três migrações passaram por aplicação, rollback e reaplicação em PostgreSQL isolado. Um `pg_dump` do sandbox foi restaurado em um segundo banco, com 96 migrações registradas no ponto da cópia.
+- Em homologação, faça backup do banco, aplique `php artisan migrate --force`, reinicie workers com `php artisan queue:restart` e confira o scheduler com `php artisan schedule:list`. O scheduler recupera entregas automáticas e escritas de ferramentas interrompidas. Mantenha as flags desativadas para iniciar e habilite somente o tenant e o canal de teste necessários após revisar o release.
+- Para voltar o código, pause as operações afetadas. Reconcilie entregas e escritas em andamento e confirme que não há jobs `DeliverAutomatedReplyJob` pendentes antes de remover os workers que os conhecem. Preserve as colunas aditivas durante o rollback do código. Remover essas colunas perde o estado de reconciliação. A reversão de `000007` restaura unicidade entre canais e pode colidir com históricos que hoje coexistem. Verifique os dados e use o backup homologado se for preciso reverter o esquema.
+
 ## Resumo de Status
 
 | Fase | Status | Gate / Aceite |

@@ -12,7 +12,6 @@ use App\Notifications\SellerMeetingInvite;
 use App\Services\Prospecting\FollowUpCadence;
 use App\Services\Prospecting\LeadFunnel;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 
@@ -35,71 +34,98 @@ class MeetingService
      */
     public function book(Lead $lead, string $slot, ?Conversation $conversation = null, string $origem = 'bot'): ?Meeting
     {
+        $lead->refresh();
         $empresa = $lead->empresa;
-        if (!$empresa || $lead->isOptedOut() || !in_array($lead->status ?? 'novo', self::BOOKABLE, true)) {
+        if (!$empresa || $lead->isOptedOut() || !in_array($lead->status ?? 'novo', self::BOOKABLE, true)
+            || ($conversation && ((int) $conversation->empresa_id !== (int) $empresa->id
+                || ($conversation->lead_id !== null && (int) $conversation->lead_id !== (int) $lead->id)))) {
             return null;
         }
 
         $current = $this->upcoming($lead);
         $tz = $empresa->timezone ?: config('app.timezone');
-        // The model repeats the agreed time in later turns: that is the same meeting.
-        if ($current && $current->starts_at->setTimezone($tz)->format('Y-m-d H:i') === trim($slot)) {
+        $slot = trim($slot);
+        if ($current && $current->starts_at->setTimezone($tz)->format('Y-m-d H:i') === $slot) {
             return $current;
         }
 
-        $start = $this->availability->find($empresa, $slot);
+        $start = $this->availability->find($empresa, $slot)?->setTimezone(config('app.timezone'));
         if ($start === null) {
             return null;
         }
-        $start = $start->setTimezone(config('app.timezone'));
 
-        // The chat still shows the old confirmation, and the model may repeat it.
-        if ($origem === 'bot' && $lead->meetings()->where('cancelled_by_owner', true)->where('starts_at', $start)->exists()) {
-            return null;
-        }
-
-        // null: the empresa has no sellers and the agenda is a single one.
+        // Read external calendars before taking database locks.
         $sellers = $empresa->sellers()->active()->exists() ? $this->inTurn($empresa, $start, $current) : [null];
+        $availabilityFields = array_flip(['timezone', 'agenda_dias', 'agenda_inicio', 'agenda_fim',
+            'agenda_duracao', 'agenda_antecedencia_horas', 'agenda_horizonte_dias']);
 
-        $meeting = null;
-        foreach ($sellers as $seller) {
-            try {
-                $meeting = DB::transaction(function () use ($empresa, $lead, $conversation, $origem, $start, $current, $seller) {
-                    $current?->update(['status' => Meeting::CANCELLED, 'slot_key' => null]);
-
-                    return Meeting::create([
-                        'empresa_id'      => $empresa->id,
-                        'lead_id'         => $lead->id,
-                        'conversation_id' => $conversation?->id,
-                        'seller_id'       => $seller?->id,
-                        'starts_at'       => $start,
-                        'ends_at'         => $start->addMinutes(max(10, (int) $empresa->agenda_duracao)),
-                        'slot_key'        => $start->format('Y-m-d H:i') . ($seller ? "#{$seller->id}" : ''),
-                        'origem'          => $origem,
-                    ]);
-                });
-                break;
-            } catch (UniqueConstraintViolationException) {
-                // Another conversation took this seller's time a moment ago.
-                $current?->refresh();
+        [$meeting, $replaced, $created] = DB::transaction(function () use ($empresa, $lead, $conversation, $origem, $start, $sellers, $availabilityFields) {
+            $tenant = Empresa::whereKey($empresa->id)->lockForUpdate()->firstOrFail();
+            $lockedLead = $tenant->leads()->whereKey($lead->id)->lockForUpdate()->first();
+            if (!$lockedLead || $lockedLead->isOptedOut() || !in_array($lockedLead->status ?? 'novo', self::BOOKABLE, true)
+                || array_intersect_key($tenant->getRawOriginal(), $availabilityFields) !== array_intersect_key($empresa->getRawOriginal(), $availabilityFields)
+                || ($origem === 'bot' && ($tenant->operacao_pausada_at
+                    || $lockedLead->meetings()->where('cancelled_by_owner', true)->where('starts_at', $start)->exists()))) {
+                return [null, null, false];
             }
-        }
-        if ($meeting === null) {
-            return null;
-        }
+            $current = $this->upcoming($lockedLead);
+            if ($current && $current->starts_at->eq($start)) {
+                return [$current, null, false];
+            }
 
-        if ($current) {
-            $this->tellSeller($current);
-        }
-        $this->tellSeller($meeting);
+            // A stale availability check cannot reserve a new, overlapping interval.
+            $end = $start->addMinutes(max(10, (int) $tenant->agenda_duracao));
+            foreach ($sellers as $candidate) {
+                $active = $tenant->sellers()->active();
+                if ($candidate) {
+                    $seller = $active->find($candidate->id);
+                    if (!$seller || $seller->calendar_url !== $candidate->calendar_url) {
+                        continue;
+                    }
+                } elseif ($active->exists()) {
+                    continue;
+                }
+                $conflict = Meeting::scheduled()->where('empresa_id', $tenant->id)
+                    ->when($current, fn ($query) => $query->whereKeyNot($current->id))
+                    ->when($candidate, fn ($query) => $query->where(fn ($sameResource) => $sameResource
+                        ->where('seller_id', $candidate->id)->orWhereNull('seller_id')))
+                    ->where('starts_at', '<', $end)->where('ends_at', '>', $start)->exists();
+                if ($conflict) {
+                    continue;
+                }
 
-        $lead->update([
-            'reuniao_quando'       => $this->availability->label($empresa, $meeting->starts_at),
-            'reuniao_combinada_em' => now(),
-        ]);
-        $this->funnel->move($lead, 'reuniao');
-        $antes = $current ? $this->availability->label($empresa, $current->starts_at) : null;
-        $this->tellOwner($lead, ProspectNeedsYou::SCHEDULED, $meeting, $antes);
+                $current?->update(['status' => Meeting::CANCELLED, 'slot_key' => null]);
+                $meeting = Meeting::create([
+                    'empresa_id' => $tenant->id,
+                    'lead_id' => $lockedLead->id,
+                    'conversation_id' => $conversation?->id,
+                    'seller_id' => $candidate?->id,
+                    'starts_at' => $start,
+                    'ends_at' => $end,
+                    'slot_key' => $start->format('Y-m-d H:i') . ($candidate ? "#{$candidate->id}" : ''),
+                    'origem' => $origem,
+                ]);
+                $lockedLead->update([
+                    'reuniao_quando' => $this->availability->label($tenant, $meeting->starts_at),
+                    'reuniao_combinada_em' => now(),
+                ]);
+                $this->funnel->move($lockedLead, 'reuniao');
+
+                return [$meeting, $current, true];
+            }
+
+            return [null, null, false];
+        });
+
+        if ($created) {
+            $lead->refresh();
+            if ($replaced) {
+                $this->tellSeller($replaced);
+            }
+            $this->tellSeller($meeting);
+            $antes = $replaced ? $this->availability->label($empresa, $replaced->starts_at) : null;
+            $this->tellOwner($lead, ProspectNeedsYou::SCHEDULED, $meeting, $antes);
+        }
 
         return $meeting;
     }

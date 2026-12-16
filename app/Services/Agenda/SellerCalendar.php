@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Log;
 /**
  * When a seller is busy elsewhere, from the iCal address of their calendar. Read at most every
  * FRESH_MINUTES (and again when booking); if it can't be read, the last good reading serves for
- * STALE_MINUTES and after that the seller is not offered at all.
+ * STALE_MINUTES for display. Final booking requires a fresh successful read.
  */
 class SellerCalendar
 {
@@ -64,7 +64,7 @@ class SellerCalendar
         if ($busy === null) {
             Cache::put("{$key}:failed", true, now()->addMinutes(self::RETRY_MINUTES));
 
-            return $usable(self::STALE_MINUTES) ? $cached['busy'] : null;
+            return !$fresh && $usable(self::STALE_MINUTES) ? $cached['busy'] : null;
         }
 
         Cache::forget("{$key}:failed");

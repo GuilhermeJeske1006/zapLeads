@@ -108,6 +108,17 @@ class SellerAgendaTest extends TestCase
         $this->assertContains('2026-12-03 15:00', $this->slots());
     }
 
+    public function test_a_cached_calendar_does_not_confirm_a_booking_after_the_calendar_fails(): void
+    {
+        $seller = $this->seller('Thiago', $this->event('DTSTART:20261204T120000Z', 'DTEND:20261204T130000Z'));
+        $this->assertContains('2026-12-03 15:00', $this->slots());
+        unset($this->calendars[parse_url($seller->calendar_url, PHP_URL_PATH)]);
+
+        $this->assertNull($this->meetings()->book($this->prospect(), '2026-12-03 15:00'));
+        $this->assertSame('unreachable', $seller->fresh()->calendar_error);
+        $this->assertDatabaseCount('meetings', 0);
+    }
+
     public function test_the_reader_expands_recurrences_and_ignores_what_does_not_block(): void
     {
         $ics = "BEGIN:VCALENDAR\r\n"
