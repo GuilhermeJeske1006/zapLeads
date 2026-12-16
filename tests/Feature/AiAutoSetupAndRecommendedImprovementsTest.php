@@ -151,7 +151,7 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             ->set('audioFile', $fakeAudio)
             ->assertHasNoErrors()
             ->assertSet('aiBriefing', 'Crie a Padaria Pão Quente em Blumenau com atendimento rápido no WhatsApp.')
-            ->assertSee('Áudio transcrito!');
+            ->assertSee('Revise o briefing e gere a prévia.');
     }
 
     public function test_agents_manager_generates_and_publishes_tailored_agent_from_briefing(): void
