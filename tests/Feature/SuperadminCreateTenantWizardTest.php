@@ -110,7 +110,7 @@ class SuperadminCreateTenantWizardTest extends TestCase
             ->set('implantationNotes', 'Pacote imobiliário inicial')
             ->call('createTenant')
             ->assertHasNoErrors()
-            ->assertSee('Empresa criada e pronta para operar')
+            ->assertSee('Empresa criada')
             ->assertSee('Imobiliária Estrela Sul')
             ->assertSee('carlos@estrelasul.example')
             ->assertSee($password);
@@ -211,7 +211,7 @@ class SuperadminCreateTenantWizardTest extends TestCase
             ->set('agentEngineAtivo', false)
             ->call('createTenant')
             ->assertHasNoErrors()
-            ->assertSee('Empresa criada e pronta para operar')
+            ->assertSee('Empresa criada')
             ->assertSee('Usuário existente vinculado');
 
         $empresa = Empresa::where('nome', 'Consultoria Costa')->firstOrFail();
@@ -320,7 +320,7 @@ class SuperadminCreateTenantWizardTest extends TestCase
             ->set('implantationStatus', 'paid')
             ->call('createTenant')
             ->assertHasNoErrors()
-            ->assertSee('Empresa criada e pronta para operar')
+            ->assertSee('Empresa criada')
             ->assertSee($generatedPassword);
 
         // Resetting wizard via startAnother works cleanly for a next company.

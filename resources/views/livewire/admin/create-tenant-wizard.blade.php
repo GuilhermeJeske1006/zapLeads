@@ -48,7 +48,7 @@
         <section class="ui-card space-y-6 border-emerald-500/30" role="status" aria-live="polite">
             <div class="flex flex-wrap items-start justify-between gap-4 border-b border-gray-800 pb-5">
                 <div class="space-y-1">
-                    <span class="ui-badge ui-badge-green">Empresa criada e pronta para operar</span>
+                    <span class="ui-badge ui-badge-green">{{ !empty($createdSummary['deployment_draft']) ? 'Projeto criado em rascunho' : 'Empresa criada' }}</span>
                     <h2 class="text-xl font-bold text-white mt-2">
                         {{ $createdSummary['empresa_nome'] }}
                         <span class="text-sm font-normal text-gray-400">(#{{ $createdSummary['empresa_id'] }})</span>
@@ -132,7 +132,7 @@
                         <li class="flex items-center justify-between gap-2">
                             <span class="text-gray-400">Motor de Agentes IA:</span>
                             <span class="ui-badge {{ $createdSummary['agent_engine_ativo'] ? 'ui-badge-green' : 'ui-badge-neutral' }}">
-                                {{ $createdSummary['agent_engine_ativo'] ? 'Ativado' : 'Desativado (bot padrão)' }}
+                                {{ $createdSummary['agent_engine_ativo'] ? 'Ativado' : 'Desativado' }}
                             </span>
                         </li>
                         <li class="flex items-center justify-between gap-2">
@@ -255,8 +255,11 @@
             {{-- Next steps checklist --}}
             <div class="space-y-3">
                 <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">
-                    Próximos passos recomendados
+                    {{ !empty($createdSummary['deployment_draft']) ? 'Checklist de homologação' : 'Próximos passos recomendados' }}
                 </h3>
+                @if (!empty($createdSummary['deployment_draft']))
+                    <p class="text-sm text-gray-300">Simule o agente no estúdio, valide canal e integrações e confira DNS e TLS. Depois da aprovação, publique as versões e habilite o atendimento para o piloto.</p>
+                @endif
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <a href="{{ route('admin.tenants.studio', ['empresa' => $createdSummary['empresa_id'], 'tab' => 'agentes']) }}"
                        class="p-3.5 rounded-xl border border-gray-800 bg-gray-950/40 hover:border-violet-500/40 hover:bg-violet-500/5 transition-colors space-y-1">
@@ -283,7 +286,7 @@
         </section>
     @elseif ($aiMode)
         {{-- =======================================================================
-             AI AUTO-SETUP MODE: Type, Dictate by Mic, or Send Audio -> Creates Everything!
+             Briefing, preview and draft provisioning
              ======================================================================= --}}
         @if ($aiFeedback !== '')
             <div class="ui-alert ui-alert-success text-xs" role="status" aria-live="polite">
@@ -410,13 +413,9 @@
 
             {{-- Action buttons --}}
             <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-gray-800">
-                <button type="button" wire:click="analyzeBriefing" wire:loading.attr="disabled" class="ui-btn ui-btn-secondary">
-                    <span wire:loading.remove wire:target="analyzeBriefing">Gerar Prévia Antes</span>
-                    <span wire:loading wire:target="analyzeBriefing">Analisando com Claude...</span>
-                </button>
-                <button type="button" wire:click="autoCreateFromBriefing" wire:loading.attr="disabled" class="ui-btn ui-btn-primary">
-                    <span wire:loading.remove wire:target="autoCreateFromBriefing">Criar Tudo Automaticamente Agora</span>
-                    <span wire:loading wire:target="autoCreateFromBriefing">Criando empresa, agente e base...</span>
+                <button type="button" wire:click="analyzeBriefing" wire:loading.attr="disabled" class="ui-btn ui-btn-primary">
+                    <span wire:loading.remove wire:target="analyzeBriefing">Gerar prévia</span>
+                    <span wire:loading wire:target="analyzeBriefing">Analisando briefing...</span>
                 </button>
             </div>
 
@@ -426,7 +425,8 @@
                     <div class="flex flex-wrap items-start justify-between gap-3">
                         <div>
                             <span class="ui-badge ui-badge-green">Prévia Pronta</span>
-                            <h3 class="text-sm font-semibold text-white mt-1">{{ $aiPlanPreview['empresa_nome'] }}</h3>
+                            <label class="mt-1 block text-xs text-gray-300" for="ai-project-name">Nome da empresa</label>
+                            <input id="ai-project-name" type="text" maxlength="120" class="ui-input mt-1" wire:model="aiPlanPreview.empresa_nome">
                             @if (!empty($aiPlanPreview['resumo_executivo']))
                                 <p class="text-xs text-gray-300 mt-0.5">{{ $aiPlanPreview['resumo_executivo'] }}</p>
                             @endif
@@ -436,7 +436,7 @@
                                 Editar no Formulário
                             </button>
                             <button type="button" wire:click="confirmAiPlan" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-primary">
-                                Confirmar e Criar Tudo Agora
+                                Criar projeto em rascunho
                             </button>
                         </div>
                     </div>

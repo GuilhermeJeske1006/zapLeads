@@ -157,7 +157,8 @@ class CreateTenantWizard extends Component
         $this->aiBriefing = trim($this->aiBriefing) !== ''
             ? trim($this->aiBriefing) . "\n" . $transcript
             : $transcript;
-        $this->aiFeedback = 'Áudio transcrito! Revise se quiser ou clique em "Criar Tudo Automaticamente Agora".';
+        $this->aiPlanPreview = null;
+        $this->aiFeedback = 'Áudio transcrito. Revise o briefing e gere a prévia.';
     }
 
     public function updatedAudioFile(): void
@@ -171,11 +172,19 @@ class CreateTenantWizard extends Component
     {
         $this->authorizeSuperAdmin();
         $this->aiFeedback = '';
+        $this->aiPlanPreview = null;
         $this->resetErrorBag('aiBriefing');
+
+        if ($this->audioFile && trim($this->aiBriefing) === '') {
+            $this->transcribeAudioFile();
+            if ($this->getErrorBag()->has('audioFile')) {
+                return;
+            }
+        }
 
         try {
             $this->aiPlanPreview = app(AiAutoSetupService::class)->planTenantFromBriefing($this->aiBriefing);
-            $this->aiFeedback = 'Plano estruturado pela IA! Revise abaixo e clique em Confirmar e Criar Tudo.';
+            $this->aiFeedback = 'Revise o plano antes de criar o projeto em rascunho.';
         } catch (InvalidArgumentException $e) {
             $this->addError('aiBriefing', $e->getMessage());
             $this->aiPlanPreview = null;
@@ -186,10 +195,9 @@ class CreateTenantWizard extends Component
     {
         $this->authorizeSuperAdmin();
         if (!is_array($this->aiPlanPreview)) {
-            $this->analyzeBriefing();
-            if (!is_array($this->aiPlanPreview)) {
-                return;
-            }
+            $this->addError('aiBriefing', 'Gere e revise a prévia antes de confirmar.');
+
+            return;
         }
 
         try {
@@ -206,34 +214,10 @@ class CreateTenantWizard extends Component
         $this->aiBriefing = '';
     }
 
-    /** 1-click end-to-end: transcribes if needed, plans with Claude, and creates everything atomically. */
-    public function autoCreateFromBriefing(): void
+    public function updatedAiBriefing(): void
     {
-        $this->authorizeSuperAdmin();
-        $this->aiFeedback = '';
-        $this->resetErrorBag('aiBriefing');
-
-        if ($this->audioFile) {
-            $this->transcribeAudioFile();
-            if ($this->getErrorBag()->has('audioFile')) {
-                return;
-            }
-        }
-
-        try {
-            $service = app(AiAutoSetupService::class);
-            $plan = $service->planTenantFromBriefing($this->aiBriefing);
-            $summary = $service->executeTenantPlan($plan, auth()->user());
-        } catch (InvalidArgumentException $e) {
-            $this->addError('aiBriefing', $e->getMessage());
-
-            return;
-        }
-
-        $this->registeredDomain = $summary['registered_domain'] ?? null;
-        $this->createdSummary = $summary;
         $this->aiPlanPreview = null;
-        $this->aiBriefing = '';
+        $this->aiFeedback = '';
     }
 
     public function applyPlanToForm(): void

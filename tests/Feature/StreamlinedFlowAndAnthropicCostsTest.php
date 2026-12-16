@@ -139,7 +139,7 @@ class StreamlinedFlowAndAnthropicCostsTest extends TestCase
             ->set('ownerPassword', 'SenhaSegura99')
             ->call('createTenant')
             ->assertHasNoErrors()
-            ->assertSee('Empresa criada e pronta para operar');
+            ->assertSee('Empresa criada');
 
         $this->assertDatabaseHas('users', ['email' => 'pedro@otica.example']);
         $this->assertDatabaseHas('empresas', ['nome' => 'Ótica Visão Rápida']);

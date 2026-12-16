@@ -39,7 +39,7 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_ai_auto_setup_from_text_creates_company_owner_agent_knowledge_workflow_fields_quota_and_domain_in_one_click(): void
+    public function test_reviewed_ai_briefing_creates_inactive_tenant_with_agent_and_workflow_drafts(): void
     {
         $superadmin = $this->createSuperadmin();
 
@@ -78,32 +78,44 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             'workflow_handoff_keyword' => 'emergencia',
         ]]);
 
-        Livewire::actingAs($superadmin)
+        $wizard = Livewire::actingAs($superadmin)
             ->test(CreateTenantWizard::class)
             ->call('openAiMode')
             ->assertSet('aiMode', true)
             ->set('aiBriefing', 'Cria a Clínica Sorriso Total em Joinville, dono Dr. Marcos marcos@sorrisototal.example, aceita Unimed e Bradesco, subdomínio sorriso.plataforma.example, se falar emergencia transfere para humano.')
-            ->call('autoCreateFromBriefing')
+            ->call('confirmAiPlan')->assertHasErrors('aiBriefing')
+            ->call('analyzeBriefing')
             ->assertHasNoErrors()
-            ->assertSee('Empresa criada e pronta para operar')
-            ->assertSee('Clínica Sorriso Total')
+            ->assertSet('aiPlanPreview.empresa_nome', 'Clínica Sorriso Total');
+
+        $this->assertDatabaseMissing('empresas', ['nome' => 'Clínica Sorriso Total']);
+
+        $wizard->set('aiPlanPreview.empresa_nome', 'Clínica Sorriso Total Revisada')
+            ->call('confirmAiPlan')
+            ->assertHasNoErrors()
+            ->assertSee('Projeto criado em rascunho')
+            ->assertSee('Checklist de homologação')
+            ->assertSee('Clínica Sorriso Total Revisada')
             ->assertSee('sorriso.plataforma.example')
             ->assertSee('TXT');
 
-        $empresa = Empresa::where('nome', 'Clínica Sorriso Total')->firstOrFail();
+        $empresa = Empresa::where('nome', 'Clínica Sorriso Total Revisada')->firstOrFail();
         $owner = User::where('email', 'marcos@sorrisototal.example')->firstOrFail();
         $this->assertSame($owner->id, (int) $empresa->user_id);
+        $this->assertFalse((bool) $empresa->bot_ativo);
+        $this->assertFalse($empresa->agent_engine_ativo);
 
         $agent = Agent::where('empresa_id', $empresa->id)->sole();
         $this->assertSame('Recepcionista Sorriso', $agent->nome);
-        $this->assertNotNull($agent->published_version_id);
-        $this->assertStringContainsString('Clínica Sorriso Total', $agent->publishedVersion()->config['instrucoes']);
+        $this->assertNull($agent->published_version_id);
+        $this->assertStringContainsString('Clínica Sorriso Total', $agent->versions()->where('status', 'draft')->sole()->config['instrucoes']);
 
         $this->assertSame(2, Document::where('empresa_id', $empresa->id)->count());
         $this->assertTrue(CustomFieldDefinition::where('empresa_id', $empresa->id)->where('key', 'plano_saude')->exists());
 
         $workflow = Workflow::where('empresa_id', $empresa->id)->sole();
-        $this->assertNotNull($workflow->published_version_id);
+        $this->assertNull($workflow->published_version_id);
+        $this->assertSame('draft', $workflow->versions()->sole()->status);
 
         $domain = Domain::where('empresa_id', $empresa->id)->where('hostname', 'sorriso.plataforma.example')->firstOrFail();
         $this->assertSame(Domain::STATUS_PENDING, $domain->status);

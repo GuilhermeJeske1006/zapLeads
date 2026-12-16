@@ -48,6 +48,7 @@ class TenantProvisioner
      *   modulos?: list<string>|null,
      *   bot_ativo?: bool,
      *   agent_engine_ativo?: bool,
+     *   publish_template?: bool,
      *   create_knowledge_base?: bool,
      *   quota?: array<string, mixed>|null
      * } $options
@@ -281,7 +282,9 @@ class TenantProvisioner
                     $agentCfg['base_conhecimento_ids'] = [$knowledgeBase->id];
                 }
                 $agent = $this->agents->create($empresa, (string) ($cfg['agent']['nome'] ?? 'Atendimento'), $agentCfg);
-                $this->agents->publish($agent);
+                if ($options['publish_template'] ?? true) {
+                    $this->agents->publish($agent);
+                }
             }
 
             $workflow = null;
@@ -294,7 +297,9 @@ class TenantProvisioner
                     (string) ($wf['trigger_type'] ?? 'message.received'),
                     isset($wf['slug']) ? (string) $wf['slug'] : null,
                 );
-                $this->workflows->publish($workflow);
+                if ($options['publish_template'] ?? true) {
+                    $this->workflows->publish($workflow);
+                }
             }
 
             $quota = null;
