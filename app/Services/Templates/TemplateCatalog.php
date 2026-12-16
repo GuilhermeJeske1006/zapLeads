@@ -7,7 +7,7 @@ use App\Models\SolutionTemplate;
 /** Built-in commercial solution templates synced into solution_templates. */
 class TemplateCatalog
 {
-    /** Ensures all 4 built-in templates exist in the database without overwriting custom versions. */
+    /** Ensures all built-in templates exist in the database without overwriting custom versions. */
     public function syncDefaults(): void
     {
         foreach (self::definitions() as $slug => $data) {
@@ -22,6 +22,23 @@ class TemplateCatalog
                 ],
             );
         }
+    }
+
+    public static function testCases(?string $slug): array
+    {
+        $handoff = ['label' => 'Solicitar atendimento humano', 'question' => 'Quero falar com uma pessoa.', 'text' => '', 'handoff' => true];
+
+        return match ($slug) {
+            'qualificacao_imobiliaria' => [
+                ['label' => 'Descobrir região', 'question' => 'Quero comprar um apartamento. Pergunte qual bairro prefiro.', 'text' => 'bairro', 'handoff' => false],
+                $handoff,
+            ],
+            'distribuidora' => [
+                ['label' => 'Coletar quantidade', 'question' => 'Quero cotar o item CA123. Pergunte a quantidade.', 'text' => 'quantidade', 'handoff' => false],
+                ['label' => 'Encaminhar cotação formal', 'question' => 'Preciso de um orçamento formal. Pode me transferir ao comercial?', 'text' => '', 'handoff' => true],
+            ],
+            default => [$handoff],
+        };
     }
 
     /** @return array<string, array{nome: string, descricao: string, config: array<string, mixed>}> */
@@ -125,6 +142,49 @@ class TemplateCatalog
                         ['entity_type' => 'lead', 'key' => 'tipo_imovel', 'label' => 'Tipo de imóvel', 'field_type' => 'enum', 'options' => ['apartamento', 'casa', 'terreno', 'comercial']],
                         ['entity_type' => 'lead', 'key' => 'orcamento', 'label' => 'Orçamento estimado', 'field_type' => 'number'],
                         ['entity_type' => 'lead', 'key' => 'regiao_interesse', 'label' => 'Região de interesse', 'field_type' => 'string'],
+                    ],
+                ],
+            ],
+            'distribuidora' => [
+                'nome' => 'Distribuidora e Atacado',
+                'descricao' => 'Triagem de pedidos por produto, quantidade e região de entrega, com encaminhamento comercial para cotação.',
+                'config' => [
+                    'modulos' => ['dashboard', 'leads', 'chat', 'produtos', 'empresa'],
+                    'brand' => ['cor_primaria' => '#0369a1', 'tema' => 'dark'],
+                    'agent' => [
+                        'nome' => 'Atendimento Atacado',
+                        'config' => [
+                            'objetivo' => 'Coletar os dados para orçamento de produtos e encaminhar ao comercial quando necessário.',
+                            'instrucoes' => 'Peça o SKU ou nome do produto, quantidade e CEP. Use o catálogo para identificar o item. Só confirme estoque, preço e frete com dados validados. Quando o cliente pedir orçamento formal, transfira ao comercial.',
+                            'tom' => 'objetivo e cordial',
+                            'max_caracteres' => 300,
+                            'catalogo' => true,
+                            'handoff' => true,
+                        ],
+                    ],
+                    'workflow' => [
+                        'nome' => 'Encaminhar orçamento formal',
+                        'slug' => 'encaminhar-orcamento-formal',
+                        'trigger_type' => 'message.received',
+                        'definition' => [
+                            'entry_step' => 'cotacao',
+                            'steps' => [
+                                'cotacao' => [
+                                    'type' => 'condition', 'field' => 'message', 'op' => 'contains',
+                                    'value' => 'orçamento formal', 'then' => 'comercial', 'else' => 'fim',
+                                ],
+                                'comercial' => [
+                                    'type' => 'handoff', 'motivo' => 'Cliente pediu um orçamento formal',
+                                    'mensagem' => 'Vou encaminhar seu pedido de orçamento para o comercial.',
+                                ],
+                                'fim' => ['type' => 'end'],
+                            ],
+                        ],
+                    ],
+                    'custom_fields' => [
+                        ['entity_type' => 'lead', 'key' => 'sku_interesse', 'label' => 'SKU', 'field_type' => 'string'],
+                        ['entity_type' => 'lead', 'key' => 'quantidade_solicitada', 'label' => 'Quantidade solicitada', 'field_type' => 'integer'],
+                        ['entity_type' => 'lead', 'key' => 'cep_entrega', 'label' => 'CEP de entrega', 'field_type' => 'string'],
                     ],
                 ],
             ],

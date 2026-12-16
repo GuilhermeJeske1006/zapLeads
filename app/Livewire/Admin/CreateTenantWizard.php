@@ -9,12 +9,14 @@ use App\Models\SolutionTemplate;
 use App\Models\TenantQuota;
 use App\Models\User;
 use App\Services\Admin\AiAutoSetupService;
+use App\Services\Agency\ProjectDeployment;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\RoleAccessService;
 use App\Services\Templates\TemplateCatalog;
 use App\Services\Templates\TenantProvisioner;
 use App\Services\WhiteLabel\DomainService;
 use App\Services\WhiteLabel\ModuleRegistry;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Livewire\Component;
@@ -81,6 +83,7 @@ class CreateTenantWizard extends Component
     public bool $createKnowledgeBase = true;
     public bool $agentEngineAtivo = true;
     public bool $botAtivo = true;
+    public bool $agencyDraft = false;
     public string $monthlyAgentRunsLimit = '';
     public string $monthlyDelegationsLimit = '';
     public string $monthlyCostUsdLimit = '';
@@ -435,20 +438,28 @@ class CreateTenantWizard extends Component
         $plainPassword = $this->ownerMode === 'new' ? $this->ownerPassword : null;
 
         try {
-            $result = app(TenantProvisioner::class)->provisionWithOwner($ownerData, $templateSlug, [
-                'empresa_nome' => trim($this->empresaNome),
-                'whatsapp' => trim($this->whatsapp) !== '' ? trim($this->whatsapp) : null,
-                'country' => $this->country,
-                'cidade' => trim($this->cidade) !== '' ? trim($this->cidade) : null,
-                'descricao_empresa' => trim($this->descricaoEmpresa) !== '' ? trim($this->descricaoEmpresa) : null,
-                'anthropic_api_key' => trim($this->anthropicApiKey) !== '' ? trim($this->anthropicApiKey) : null,
-                'brand_id' => $this->brandId !== '' ? (int) $this->brandId : null,
-                'modulos' => $modulos,
-                'bot_ativo' => $this->botAtivo,
-                'agent_engine_ativo' => $this->agentEngineAtivo,
-                'create_knowledge_base' => $this->createKnowledgeBase,
-                'quota' => $quotaData,
-            ]);
+            $result = DB::transaction(function () use ($ownerData, $templateSlug, $modulos, $quotaData) {
+                $provisioned = app(TenantProvisioner::class)->provisionWithOwner($ownerData, $templateSlug, [
+                    'empresa_nome' => trim($this->empresaNome),
+                    'whatsapp' => trim($this->whatsapp) !== '' ? trim($this->whatsapp) : null,
+                    'country' => $this->country,
+                    'cidade' => trim($this->cidade) !== '' ? trim($this->cidade) : null,
+                    'descricao_empresa' => trim($this->descricaoEmpresa) !== '' ? trim($this->descricaoEmpresa) : null,
+                    'anthropic_api_key' => trim($this->anthropicApiKey) !== '' ? trim($this->anthropicApiKey) : null,
+                    'brand_id' => $this->brandId !== '' ? (int) $this->brandId : null,
+                    'modulos' => $modulos,
+                    'bot_ativo' => !$this->agencyDraft && $this->botAtivo,
+                    'agent_engine_ativo' => !$this->agencyDraft && $this->agentEngineAtivo,
+                    'publish_template' => !$this->agencyDraft,
+                    'create_knowledge_base' => $this->createKnowledgeBase,
+                    'quota' => $quotaData,
+                ]);
+                if ($this->agencyDraft) {
+                    app(ProjectDeployment::class)->start($provisioned['empresa'], auth()->user(), $templateSlug);
+                }
+
+                return $provisioned;
+            });
         } catch (InvalidArgumentException $e) {
             $msg = $e->getMessage();
             if (str_contains(mb_strtolower($msg), 'e-mail') || str_contains(mb_strtolower($msg), 'usuário') || str_contains(mb_strtolower($msg), 'proprietário') || str_contains(mb_strtolower($msg), 'senha')) {
@@ -504,6 +515,7 @@ class CreateTenantWizard extends Component
             'custom_fields_count' => (int) ($result['custom_fields_count'] ?? 0),
             'agent_engine_ativo' => (bool) $empresa->agent_engine_ativo,
             'has_quota' => $result['quota'] !== null,
+            'deployment_draft' => $this->agencyDraft,
         ];
 
         // Clear secrets from form properties immediately.

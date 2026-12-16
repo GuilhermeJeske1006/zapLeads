@@ -373,9 +373,13 @@ class TenantProvisioner
             throw new InvalidArgumentException("Template não encontrado ou inativo: {$templateSlug}");
         }
 
-        $cfg = (array) $template->config;
+        return $this->applyConfiguration($empresa, (array) $template->config);
+    }
 
+    public function applyConfiguration(Empresa $empresa, array $cfg): array
+    {
         return DB::transaction(function () use ($empresa, $cfg) {
+            Empresa::whereKey($empresa->id)->lockForUpdate()->firstOrFail();
             $fieldsCreated = 0;
             foreach ((array) ($cfg['custom_fields'] ?? []) as $field) {
                 $entityType = (string) $field['entity_type'];

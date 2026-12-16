@@ -116,7 +116,7 @@ class ProjectDeployment
             && $this->channelReady($project, $project->pilot_channel_id)
             && !app(KillSwitchService::class)->isHalted($project->empresa)
             && $this->versionReady($project)
-            && ($messageId === null || $conversation->messages()->whereKey($messageId)->where('sender', 'lead')
+            && ($messageId !== null && $conversation->messages()->whereKey($messageId)->where('sender', 'lead')
                 ->where('created_at', '>=', $project->pilot_started_at)->exists());
     }
 
@@ -139,6 +139,7 @@ class ProjectDeployment
             'Bases vinculadas com conteúdo' => $basesReady,
             'Domínio com DNS e TLS verificados, quando configurado' => (!$project->domain_required || $domains->isNotEmpty())
                 && $domains->every(fn ($domain) => $domain->isActive()),
+            'Fluxos ativos publicados' => !$tenant->workflows()->where('ativo', true)->whereNull('published_version_id')->exists(),
             'Integrações ativas testadas' => !$tenant->integrations()->where('ativo', true)
                 ->where(fn ($query) => $query->whereNull('last_test_ok')->orWhere('last_test_ok', false))->exists(),
         ];

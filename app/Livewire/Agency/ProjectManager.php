@@ -8,13 +8,18 @@ use App\Models\AgentVersion;
 use App\Models\Empresa;
 use App\Models\User;
 use App\Services\Agency\ProjectDeployment;
+use App\Services\Agency\ProjectManifest;
+use App\Services\Agency\ProjectMetrics;
 use App\Services\Agents\AgentEngine;
 use App\Services\Autopilot\OperationHealth;
 use App\Services\Costs\UsageMeter;
+use App\Services\Templates\TemplateCatalog;
+use App\Services\Templates\TenantProvisioner;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProjectManager extends Component
 {
@@ -31,6 +36,8 @@ class ProjectManager extends Component
     public ?int $channelId = null;
     public string $pilotPhone = '';
     public bool $operationalChecks = false;
+    public string $manifest = '';
+    public ?string $manifestFeedback = null;
 
     public function mount(Empresa $empresa): void
     {
@@ -41,6 +48,21 @@ class ProjectManager extends Component
     public function openProject(ProjectDeployment $deployment): void
     {
         $deployment->start($this->empresa, $this->actor());
+        $this->resetErrorBag();
+    }
+
+    public function loadTemplateCase(int $index): void
+    {
+        $this->actor();
+        $project = $this->project();
+        abort_unless($project?->status === AgencyProject::REVIEW, 409);
+        $case = TemplateCatalog::testCases($project->template_slug)[$index] ?? null;
+        abort_unless($case, 404);
+
+        $this->question = $case['question'];
+        $this->expectedText = $case['text'];
+        $this->expectedHandoff = $case['handoff'];
+        $this->simulation = null;
         $this->resetErrorBag();
     }
 
@@ -110,13 +132,38 @@ class ProjectManager extends Component
         $this->resetErrorBag();
     }
 
-    public function render(ProjectDeployment $deployment, OperationHealth $health): View
+    public function exportManifest(ProjectManifest $manifests): StreamedResponse
+    {
+        $data = $manifests->export($this->empresa, $this->actor());
+        $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+        return response()->streamDownload(static function () use ($json): void {
+            echo $json;
+        }, "projeto-{$this->empresa->id}.json", ['Content-Type' => 'application/json']);
+    }
+
+    public function importManifest(ProjectManifest $manifests, TenantProvisioner $provisioner): void
+    {
+        $actor = $this->actor();
+        $this->manifestFeedback = null;
+        $this->validate(['manifest' => 'required|string|max:500000']);
+        $totals = $manifests->import($this->empresa, $actor, $this->manifest, $provisioner);
+        $this->reset('manifest', 'simulation');
+        $this->resetErrorBag();
+        $this->manifestFeedback = "{$totals['agent_created']} agentes, {$totals['workflow_created']} fluxos e {$totals['fields_created']} campos criados.";
+    }
+
+    public function render(ProjectDeployment $deployment, OperationHealth $health, ProjectMetrics $metrics): View
     {
         $this->actor();
         $project = $this->project();
 
         return view('livewire.agency.project-manager', [
             'project' => $project,
+            'brand' => $project ? $this->empresa->brand : null,
+            'domains' => $project ? $this->empresa->domains()->orderBy('hostname')->get() : collect(),
+            'metrics' => $project?->pilot_started_at ? $metrics->report($project) : null,
+            'templateCases' => $project?->status === AgencyProject::REVIEW ? TemplateCatalog::testCases($project->template_slug) : [],
             'versions' => $project?->status === AgencyProject::REVIEW
                 ? $this->versions()->with('agent')->latest('id')->get()
                 : collect(),

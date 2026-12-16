@@ -644,12 +644,20 @@
                 </section>
             </div>
 
+            <label class="ui-card flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" wire:model.live="agencyDraft" class="mt-0.5">
+                <span>
+                    <span class="block text-sm font-semibold text-white">Criar projeto em rascunho</span>
+                    <span class="block text-xs text-gray-400">A publicação e a ativação passam pelo checklist do projeto.</span>
+                </span>
+            </label>
+
             {{-- Block 3: Collapsible optional refinements (modules, description, quotas) --}}
             <details class="ui-collapsible">
                 <summary>
                     <span>Personalizar módulos, descrição e limites (opcional)</span>
                     <span class="flex items-center gap-2 text-xs text-gray-400">
-                        <span>{{ $activeModulesCount }} módulos · {{ $agentEngineAtivo ? 'Motor IA ativo' : 'Bot padrão' }}</span>
+                        <span>{{ $activeModulesCount }} módulos · {{ $agencyDraft ? 'Rascunho' : ($agentEngineAtivo ? 'Motor IA ativo' : 'Bot padrão') }}</span>
                         <svg class="ui-chevron" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
                         </svg>
@@ -689,7 +697,7 @@
 
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2 border-t border-gray-800">
                         <label class="p-3 rounded-xl border border-gray-800 bg-gray-950/40 flex items-start gap-2 cursor-pointer">
-                            <input type="checkbox" wire:model="agentEngineAtivo" class="mt-0.5">
+                            <input type="checkbox" wire:model="agentEngineAtivo" @disabled($agencyDraft) class="mt-0.5">
                             <span class="text-xs text-gray-200 font-medium">Ativar Motor de Agentes IA</span>
                         </label>
                         <label class="p-3 rounded-xl border border-gray-800 bg-gray-950/40 flex items-start gap-2 cursor-pointer">
@@ -697,7 +705,7 @@
                             <span class="text-xs text-gray-200 font-medium">Criar Base de Conhecimento</span>
                         </label>
                         <label class="p-3 rounded-xl border border-gray-800 bg-gray-950/40 flex items-start gap-2 cursor-pointer">
-                            <input type="checkbox" wire:model="botAtivo" class="mt-0.5">
+                            <input type="checkbox" wire:model="botAtivo" @disabled($agencyDraft) class="mt-0.5">
                             <span class="text-xs text-gray-200 font-medium">Atendimento automático ativo</span>
                         </label>
                     </div>
@@ -1091,9 +1099,14 @@
                         </p>
                     </div>
 
+                    <label class="flex items-start gap-2.5 cursor-pointer">
+                        <input type="checkbox" wire:model.live="agencyDraft" class="mt-0.5">
+                        <span class="text-sm text-gray-200">Criar projeto em rascunho e homologar antes de ativar</span>
+                    </label>
+
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                         <label class="p-3.5 rounded-xl border border-gray-800 bg-gray-950/40 flex items-start gap-2.5 cursor-pointer">
-                            <input type="checkbox" wire:model="agentEngineAtivo" class="mt-0.5">
+                            <input type="checkbox" wire:model="agentEngineAtivo" @disabled($agencyDraft) class="mt-0.5">
                             <span>
                                 <span class="block text-xs font-semibold text-white">Ativar Motor de Agentes IA</span>
                                 <span class="block text-[11px] text-gray-400 mt-0.5">Liga o motor configurável de agentes imediatamente para esta empresa.</span>
@@ -1107,7 +1120,7 @@
                             </span>
                         </label>
                         <label class="p-3.5 rounded-xl border border-gray-800 bg-gray-950/40 flex items-start gap-2.5 cursor-pointer">
-                            <input type="checkbox" wire:model="botAtivo" class="mt-0.5">
+                            <input type="checkbox" wire:model="botAtivo" @disabled($agencyDraft) class="mt-0.5">
                             <span>
                                 <span class="block text-xs font-semibold text-white">Atendimento automático ativo</span>
                                 <span class="block text-[11px] text-gray-400 mt-0.5">Mantém o bot pronto para responder assim que o WhatsApp for conectado.</span>

@@ -3,19 +3,28 @@
 namespace Tests\Feature;
 
 use App\Jobs\AutoRespondJob;
+use App\Livewire\Admin\CreateTenantWizard;
 use App\Livewire\Agency\ProjectManager;
+use App\Livewire\Platform\IntegrationsManager;
+use App\Livewire\Platform\WorkflowsManager;
 use App\Models\AgencyProject;
 use App\Models\AgentRun;
 use App\Models\AgentVersion;
+use App\Models\ApiUsage;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Message;
 use App\Models\User;
 use App\Models\WhatsAppChannel;
 use App\Services\Agency\ProjectDeployment;
+use App\Services\Agency\ProjectManifest;
+use App\Services\Agency\ProjectMetrics;
 use App\Services\Agents\AgentEngine;
 use App\Services\Agents\AgentService;
 use App\Services\Autopilot\OperationHealth;
+use App\Services\Templates\TenantProvisioner;
+use App\Services\Workflows\WorkflowEngine;
+use App\Services\Workflows\WorkflowService;
 use App\Services\WhatsAppService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -66,9 +75,11 @@ class AgencyProjectTest extends TestCase
         $contact = $this->conversation($empresa, $channel, $phone);
         $unexpected = $this->conversation($empresa, $channel, '+5547999112211');
         $otherRoute = $contact->replicate()->forceFill(['whatsapp_channel_id' => $this->channel($empresa)->id]);
-        $this->assertTrue($deployment->permitsReply($contact));
-        $this->assertFalse($deployment->permitsReply($unexpected));
-        $this->assertFalse($deployment->permitsReply($otherRoute));
+        $inbound = $contact->messages()->create(['sender' => 'lead', 'message' => 'Olá', 'type' => 'text']);
+        $this->assertFalse($deployment->permitsReply($contact));
+        $this->assertTrue($deployment->permitsReply($contact, $inbound->id));
+        $this->assertFalse($deployment->permitsReply($unexpected, $inbound->id));
+        $this->assertFalse($deployment->permitsReply($otherRoute, $inbound->id));
         $this->assertNotSame($phone, $project->fresh()->pilot_contact_hash);
 
         $this->mock(WhatsAppService::class)->shouldNotReceive('sendMessage')->shouldNotReceive('typing');
@@ -80,12 +91,19 @@ class AgencyProjectTest extends TestCase
         $this->reject(fn () => $deployment->advance($empresa, $operator, AgencyProject::PILOT, operationalChecks: true), 'contato de teste');
         $this->delivered($contact, $version);
         $channel->update(['status' => 'disconnected']);
-        $this->assertFalse($deployment->permitsReply($contact));
+        $this->assertFalse($deployment->permitsReply($contact, $inbound->id));
         $this->reject(fn () => $deployment->advance($empresa, $operator, AgencyProject::PILOT, operationalChecks: true), 'canal verificado');
         $channel->update(['status' => 'ready']);
         $deployment->advance($empresa, $operator, AgencyProject::PILOT, operationalChecks: true);
         $this->assertSame(AgencyProject::ACTIVE, $project->fresh()->status);
         $this->assertTrue($deployment->permitsReply($unexpected));
+
+        ApiUsage::create(['empresa_id' => $empresa->id, 'origem' => 'teste', 'servico' => 'fake', 'sku' => 'fake', 'custo_usd' => 0.12]);
+        ApiUsage::create(['empresa_id' => $other->id, 'origem' => 'teste', 'servico' => 'fake', 'sku' => 'fake', 'custo_usd' => 42]);
+        $metrics = app(ProjectMetrics::class)->report($project->fresh());
+        $this->assertEqualsWithDelta(0.12, $metrics['cost'], 0.00001);
+        $this->assertNotNull($metrics['mean_response_seconds']);
+        Livewire::actingAs($operator)->test(ProjectManager::class, ['empresa' => $empresa])->assertSee('Custo de API da empresa');
 
         $deployment->resetToReview($empresa, $operator);
         $this->assertSame(AgencyProject::REVIEW, $project->fresh()->status);
@@ -126,6 +144,99 @@ class AgencyProjectTest extends TestCase
         ]);
         $this->assertDatabaseCount('messages', 0);
         $this->assertDatabaseCount('agent_runs', 0);
+    }
+
+    public function test_manifest_replicates_drafts_without_credentials_or_overwriting_local_config(): void
+    {
+        [$source, $operator, $owner] = $this->tenant();
+        [$destination] = $this->tenant();
+        $projects = app(ProjectDeployment::class);
+        $projects->start($source, $operator, 'distribuidora');
+        $projects->start($destination, $operator);
+        $provisioner = app(TenantProvisioner::class);
+        $provisioner->applyToExistingTenant($source, 'distribuidora');
+        $this->channel($source)->update(['provider_token' => 'original-provider-token']);
+        $agents = app(AgentService::class);
+        $local = $agents->create($destination, 'Atendimento Atacado', ['instrucoes' => 'Configuração local.']);
+        $workflows = app(WorkflowService::class);
+        $workflow = $workflows->create($source, 'Classificar', [
+            'entry_step' => 'classificar',
+            'steps' => [
+                'classificar' => [
+                    'type' => 'ai_decision', 'agent_id' => $source->agents()->sole()->id, 'prompt' => 'Classifique.',
+                    'routes' => ['ok' => 'fim'], 'fallback_step' => 'fim',
+                ],
+                'fim' => ['type' => 'end'],
+            ],
+        ]);
+        $workflows->publish($workflow);
+
+        $manifests = app(ProjectManifest::class);
+        $package = $manifests->export($source, $operator);
+        $json = json_encode($package, JSON_THROW_ON_ERROR);
+        $this->assertStringNotContainsString('original-provider-token', $json);
+        $this->assertStringNotContainsString('agent_id', $json);
+        $this->assertStringNotContainsString('empresa_id', $json);
+        $this->assertSame('Configuração local.', $local->versions()->sole()->config['instrucoes']);
+        $this->assertSame(['fields_created' => 3, 'agent_created' => 0, 'workflow_created' => 2], $manifests->import($destination, $operator, $json, $provisioner));
+        $this->assertSame(['fields_created' => 0, 'agent_created' => 0, 'workflow_created' => 0], $manifests->import($destination, $operator, $json, $provisioner));
+        $this->assertSame('Configuração local.', $local->versions()->sole()->config['instrucoes']);
+        $this->assertSame(0, $destination->workflows()->whereNotNull('published_version_id')->count());
+        $this->assertFalse((bool) $destination->fresh()->bot_ativo);
+        Livewire::actingAs($operator)->test(ProjectManager::class, ['empresa' => $source])
+            ->call('exportManifest')->assertFileDownloaded("projeto-{$source->id}.json")
+            ->call('advance', 'draft')->call('loadTemplateCase', 0)->assertSet('expectedText', 'quantidade');
+
+        $this->actingAs($owner)->get(route('admin.tenants.studio', ['empresa' => $destination->id, 'tab' => 'projeto']))->assertForbidden();
+    }
+
+    public function test_workflow_studio_shows_checkpoint_and_refuses_a_foreign_run(): void
+    {
+        [$tenant, $operator] = $this->tenant();
+        [$foreign] = $this->tenant();
+        $workflows = app(WorkflowService::class);
+        $engine = app(WorkflowEngine::class);
+        $definition = [
+            'entry_step' => 'triagem',
+            'steps' => [
+                'triagem' => ['type' => 'condition', 'field' => 'topic', 'op' => 'eq', 'value' => 'ok', 'then' => 'confirmar', 'else' => 'fim'],
+                'confirmar' => ['type' => 'approval', 'next' => 'fim'],
+                'fim' => ['type' => 'end'],
+            ],
+        ];
+        $own = $workflows->create($tenant, 'Próprio', $definition);
+        $other = $workflows->create($foreign, 'Alheio', $definition);
+        $workflows->publish($own);
+        $workflows->publish($other);
+        $run = $engine->start($tenant, $own, ['topic' => 'ok', 'token' => 'segredo']);
+        $foreignRun = $engine->start($foreign, $other, ['topic' => 'ok']);
+        Livewire::actingAs($operator)->test(WorkflowsManager::class, ['empresa' => $tenant])
+            ->call('inspectRun', $run->id)->assertSee('Próximo passo confirmar')->assertDontSee('segredo')
+            ->call('inspectRun', $foreignRun->id)->assertNotFound();
+    }
+
+    public function test_manual_draft_and_integration_presets_save_configuration_without_external_calls(): void
+    {
+        [, $operator] = $this->tenant();
+        Livewire::actingAs($operator)->test(CreateTenantWizard::class)
+            ->call('selectTemplate', 'distribuidora')->set('empresaNome', 'Atacado em revisão')
+            ->set('ownerName', 'Operador Atacado')->set('ownerEmail', 'operador-atacado@example.test')
+            ->set('ownerPassword', 'SenhaSegura98765')->set('agencyDraft', true)
+            ->call('createTenant')->assertHasNoErrors()->assertSee('Abrir projeto e homologar');
+
+        $empresa = Empresa::where('nome', 'Atacado em revisão')->sole();
+        $this->assertFalse((bool) $empresa->bot_ativo);
+        $this->assertFalse($empresa->agent_engine_ativo);
+        $this->assertNull($empresa->agents()->sole()->published_version_id);
+        $this->assertNull($empresa->workflows()->sole()->published_version_id);
+
+        Livewire::actingAs($operator)->test(IntegrationsManager::class, ['empresa' => $empresa])
+            ->call('loadToolPreset', 'solicitar_orcamento')->assertSet('toolHttpMethod', 'POST')
+            ->assertSet('toolRisk', 'write_critical')->assertSet('toolHttpPath', '')
+            ->call('loadToolPreset', 'agendar_reuniao')->call('registerTool')->assertHasNoErrors();
+        $tool = $empresa->tools()->sole();
+        $this->assertSame(['action' => 'book_meeting'], $tool->operation);
+        $this->assertTrue($tool->needsApproval());
     }
 
     private function tenant(): array

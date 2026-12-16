@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use Anthropic\Client as AnthropicClient;
 use App\Jobs\AutoRespondJob;
 use App\Livewire\Chat\ChatPanel;
+use App\Models\AgencyProject;
 use App\Models\Agent;
 use App\Models\AgentRun;
 use App\Models\AgentVersion;
@@ -17,9 +18,11 @@ use App\Models\TenantQuota;
 use App\Models\UsageRecord;
 use App\Models\User;
 use App\Models\WhatsAppChannel;
+use App\Services\Agency\ProjectDeployment;
 use App\Services\Agents\AgentConfig;
 use App\Services\Agents\AgentEngine;
 use App\Services\Agents\AgentService;
+use App\Services\Autopilot\OperationHealth;
 use App\Services\Operations\KillSwitchService;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Handler\MockHandler;
@@ -117,17 +120,30 @@ class AgentEngineTest extends TestCase
         $this->assertDatabaseMissing('usage_records', ['metric' => UsageRecord::METRIC_LEGACY_REPLY]);
     }
 
-    public function test_sandbox_webhook_reaches_chat_panel_and_duplicate_jobs_send_once(): void
+    public function test_sandbox_pilot_webhook_reaches_chat_panel_delivers_and_sends_once(): void
     {
         config(['agents.engine_enabled' => true]);
         $this->fakeWuzapi();
         $this->fakeClaude([$this->answer(['mensagem' => 'Retorno do agente sandbox.', 'precisa_humano' => false])]);
-        [$empresa, $conversation] = $this->customerConversation(['agent_engine_ativo' => true]);
+        [$empresa, $conversation] = $this->customerConversation(['bot_ativo' => false]);
         $channel = $conversation->whatsappChannel;
-        $channel->update(['webhook_hmac_key' => 'hmac-key']);
+        $channel->update(['webhook_hmac_key' => 'hmac-key', 'status' => 'ready']);
         $service = app(AgentService::class);
         $agent = $service->create($empresa, 'Atendimento', ['instrucoes' => 'Atenda com clareza.']);
-        $service->publish($agent);
+        $version = $service->publish($agent);
+        $operator = User::factory()->create();
+        $operator->forceFill(['is_master_admin' => true])->save();
+        $deployment = app(ProjectDeployment::class);
+        $project = $deployment->start($empresa, $operator);
+        $deployment->advance($empresa, $operator, AgencyProject::DRAFT);
+        $deployment->advance($empresa, $operator, AgencyProject::REVIEW, $version->id, $deployment->fingerprint($version));
+        $deployment->advance($empresa, $operator, AgencyProject::TESTED);
+        $health = app(OperationHealth::class);
+        foreach (['scheduler', 'self-test', ...array_map(fn ($queue) => "worker:{$queue}", config('operations.heartbeat_queues'))] as $name) {
+            $health->beat($name);
+        }
+        $deployment->advance($empresa, $operator, AgencyProject::READY, channelId: $channel->id,
+            phone: $conversation->telefone, operationalChecks: true);
 
         $sender = ltrim($conversation->telefone, '+') . '@s.whatsapp.net';
         $body = json_encode(['userID' => $channel->provider_account_id, 'type' => 'Message', 'event' => [
@@ -155,6 +171,19 @@ class AgentEngineTest extends TestCase
             ->call('selectConversation', $conversation->id)
             ->assertSee('Pergunta do sandbox')
             ->assertSee('Retorno do agente sandbox.');
+
+        $reply = $conversation->messages()->where('reply_to_message_id', $inbound->id)->sole();
+        $receipt = json_encode(['userID' => $channel->provider_account_id, 'type' => 'ReadReceipt', 'state' => 'Delivered', 'event' => [
+            'Chat' => $sender, 'Sender' => $sender, 'IsFromMe' => false, 'MessageIDs' => [$reply->provider_message_id],
+            'Timestamp' => now()->toIso8601String(), 'Type' => '',
+        ]], JSON_THROW_ON_ERROR);
+        $this->call('POST', '/webhook/wuzapi', server: [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_HMAC_SIGNATURE' => hash_hmac('sha256', $receipt, 'hmac-key'),
+        ], content: $receipt)->assertNoContent();
+        $this->assertSame('delivered', $reply->fresh()->status);
+        $deployment->advance($empresa, $operator, AgencyProject::PILOT, operationalChecks: true);
+        $this->assertSame(AgencyProject::ACTIVE, $project->fresh()->status);
     }
 
     public function test_configured_agent_answers_non_prospect_uses_config_and_records_run(): void

@@ -46,12 +46,12 @@ final class LogRedactor
     }
 
     /** Redacts both secrets/credentials and personal identifiable information (PII) for audit/observability logs. */
-    public static function redactPii(mixed $value): mixed
+    public static function redactPii(mixed $value, ?int $maxLength = 2000): mixed
     {
-        return self::walk($value, redactPii: true);
+        return self::walk($value, redactPii: true, maxLength: $maxLength);
     }
 
-    private static function walk(mixed $value, bool $redactPii): mixed
+    private static function walk(mixed $value, bool $redactPii, ?int $maxLength = 2000): mixed
     {
         if (is_array($value)) {
             $clean = [];
@@ -59,7 +59,7 @@ final class LogRedactor
                 if (is_string($key) && (self::isSensitiveKey($key) || ($redactPii && self::isPiiKey($key)))) {
                     $clean[$key] = '[REDACTED]';
                 } else {
-                    $clean[$key] = self::walk($item, $redactPii);
+                    $clean[$key] = self::walk($item, $redactPii, $maxLength);
                 }
             }
 
@@ -67,7 +67,7 @@ final class LogRedactor
         }
 
         if (is_string($value)) {
-            return self::redactString($value, $redactPii);
+            return self::redactString($value, $redactPii, $maxLength);
         }
 
         return $value;
@@ -97,7 +97,7 @@ final class LogRedactor
         return false;
     }
 
-    private static function redactString(string $text, bool $redactPii = false): string
+    private static function redactString(string $text, bool $redactPii, ?int $maxLength): string
     {
         $text = (string) preg_replace('/(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/i', '$1[REDACTED]', $text);
         $text = (string) preg_replace('/(Basic\s+)[A-Za-z0-9+\/=]+/i', '$1[REDACTED]', $text);
@@ -113,6 +113,6 @@ final class LogRedactor
             $text = (string) preg_replace('/(?:\+\d{1,3}[\s.-]?)?(?:\(?\d{2,3}\)?[\s.-]?)\d{4,5}[\s.-]?\d{4}\b/', '[REDACTED_PHONE]', $text);
         }
 
-        return mb_substr($text, 0, 2000);
+        return $maxLength === null ? $text : mb_substr($text, 0, $maxLength);
     }
 }
