@@ -527,6 +527,91 @@ class AgentEngineTest extends TestCase
         $chat->set('newMessage', '')->call('prepareChannelRedirect', $supportChannel->id)->assertSet('newMessage', '');
     }
 
+    public function test_multiple_attendant_numbers_share_one_agent_without_redirecting_each_other_and_route_channel_handoff(): void
+    {
+        config(['agents.engine_enabled' => true]);
+        $this->fakeWuzapi();
+        Bus::fake([\App\Jobs\ProcessInboundMessageJob::class]);
+        [$empresa, $legacy] = $this->customerConversation([
+            'agent_engine_ativo' => true,
+            'locale' => 'pt_BR',
+            'whatsapp' => '+5547900009999',
+            'notificar_dono_whatsapp' => false,
+        ]);
+        [$otherEmpresa, $otherConversation] = $this->customerConversation();
+        $service = app(AgentService::class);
+
+        $shared = $service->create($empresa, 'Atendimento Padrão', ['instrucoes' => 'Fluxo compartilhado.']);
+        $finance = $service->create($empresa, 'Financeiro', ['instrucoes' => 'Boletos e notas.']);
+        foreach ([$shared, $finance] as $agent) {
+            $service->publish($agent);
+        }
+
+        $anaChannel = $legacy->whatsappChannel;
+        $anaChannel->update([
+            'nome' => 'Atendente Ana',
+            'numero' => '+5547991110001',
+            'agent_id' => $shared->id,
+            'handoff_whatsapp' => '+5547981112222',
+        ]);
+        $brunoChannel = $empresa->whatsappChannels()->create([
+            'nome' => 'Atendente Bruno',
+            'numero' => '+5547991110002',
+            'ativo' => true,
+            'agent_id' => $shared->id,
+            'provider_account_id' => 'bruno',
+            'provider_token' => 'bruno-token',
+        ]);
+        $financeChannel = $empresa->whatsappChannels()->create([
+            'nome' => 'Financeiro',
+            'numero' => '+5547991110003',
+            'ativo' => true,
+            'agent_id' => $finance->id,
+            'provider_account_id' => 'finance',
+            'provider_token' => 'finance-token',
+        ]);
+
+        $inbound = app(InboundMessageService::class);
+        $anaMsg = $inbound->store($anaChannel, '+5547995550001', 'Quero falar com humano', 'ana-in-1', 'Cliente Ana');
+        $brunoMsg = $inbound->store($brunoChannel, '+5547995550002', 'Oi Bruno', 'bruno-in-1', 'Cliente Bruno');
+
+        // Sibling channel sharing the same agent is excluded from redirect directory; different agent stays available.
+        $destinations = app(\App\Services\WhatsApp\ChannelDirectory::class)->destinations($anaMsg->conversation);
+        $this->assertArrayNotHasKey($brunoChannel->id, $destinations);
+        $this->assertArrayHasKey($financeChannel->id, $destinations);
+
+        // ChatPanel filters conversations by channel and ignores foreign tenant channel IDs.
+        Livewire::actingAs($empresa->user)->test(ChatPanel::class)
+            ->assertSee('Cliente Ana')
+            ->assertSee('Cliente Bruno')
+            ->set('channelFilterId', (string) $anaChannel->id)
+            ->assertSee('Cliente Ana')
+            ->assertDontSee('Cliente Bruno')
+            ->set('channelFilterId', (string) $otherConversation->whatsapp_channel_id)
+            ->assertSee('Cliente Ana')
+            ->assertSee('Cliente Bruno');
+
+        // Channel handoff alerts go to the channel's own handoff_whatsapp even when owner-wide notifications are off.
+        $this->fakeClaude([
+            $this->answer(['mensagem' => 'Vou chamar a Ana.', 'precisa_humano' => true, 'whatsapp_destino_id' => null]),
+        ]);
+        AutoRespondJob::dispatchSync($anaMsg->conversation, $anaMsg->message, $anaMsg->id);
+
+        Http::assertSent(fn ($request) => ($request['Phone'] ?? '') === '5547981112222'
+            && str_contains($request['Body'] ?? '', 'Atendimento precisa de humano'));
+        Http::assertNotSent(fn ($request) => ($request['Phone'] ?? '') === '5547900009999');
+
+        // Channel without handoff_whatsapp falls back to the owner WhatsApp when notificar_dono_whatsapp is enabled.
+        $empresa->update(['notificar_dono_whatsapp' => true]);
+        $this->fakeClaude([
+            $this->answer(['mensagem' => 'Vou chamar o responsável.', 'precisa_humano' => true, 'whatsapp_destino_id' => null]),
+        ]);
+        AutoRespondJob::dispatchSync($brunoMsg->conversation, $brunoMsg->message, $brunoMsg->id);
+
+        Http::assertSent(fn ($request) => ($request['Phone'] ?? '') === '5547900009999'
+            && str_contains($request['Body'] ?? '', 'Atendimento precisa de humano'));
+    }
+
     public function test_agent_config_validation_rejects_invalid_and_unregistered_fields(): void
     {
         foreach ([

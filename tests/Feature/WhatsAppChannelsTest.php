@@ -189,6 +189,43 @@ class WhatsAppChannelsTest extends TestCase
         $this->screen()->call('reconectar', $other->id);
     }
 
+    public function test_connect_accepts_agent_and_channel_handoff_whatsapp_and_rejects_invalid_values(): void
+    {
+        $this->fakeLinking([$this->state(qr: 'data:image/png;base64,QR1')]);
+        $agentService = app(\App\Services\Agents\AgentService::class);
+        $agent = $agentService->create($this->empresa, 'Atendente Padrão', ['instrucoes' => 'Atenda o cliente.']);
+        $agentService->publish($agent);
+
+        $other = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Outra']);
+        $foreignAgent = $agentService->create($other, 'Agente Externo', ['instrucoes' => 'Externo.']);
+        $agentService->publish($foreignAgent);
+
+        $screen = $this->screen()->call('abrirConexao')
+            ->assertSee('Atendente Padrão')
+            ->set('nome', 'Atendente Ana')
+            ->set('agentId', $foreignAgent->id)
+            ->call('conectar')
+            ->assertHasErrors('agentId')
+            ->set('agentId', $agent->id)
+            ->set('handoffWhatsapp', '123')
+            ->call('conectar')
+            ->assertHasErrors('handoffWhatsapp')
+            ->set('handoffWhatsapp', '(47) 99280-1006')
+            ->call('conectar')
+            ->assertHasNoErrors();
+
+        $channel = WhatsAppChannel::sole();
+        $this->assertSame($agent->id, $channel->agent_id);
+        $this->assertSame('+5547992801006', $channel->handoff_whatsapp);
+
+        $screen->call('editar', $channel->id)
+            ->assertSet('handoffWhatsapp', '+5547992801006')
+            ->set('handoffWhatsapp', '')
+            ->call('salvar')
+            ->assertHasNoErrors();
+        $this->assertNull($channel->fresh()->handoff_whatsapp);
+    }
+
     public function test_channels_of_another_empresa_are_out_of_reach(): void
     {
         $other = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Outra']);

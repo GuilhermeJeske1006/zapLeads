@@ -35,18 +35,27 @@ class ChannelLinker
      *
      * @throws WuzapiException
      */
-    public function connect(Empresa $empresa, string $nome, int $limiteDiario, bool $isDefault): WhatsAppChannel
+    public function connect(
+        Empresa $empresa,
+        string $nome,
+        int $limiteDiario,
+        bool $isDefault,
+        ?int $agentId = null,
+        ?string $handoffWhatsapp = null,
+    ): WhatsAppChannel
     {
         $token = Str::random(48);
         $hmacKey = Str::random(64);
         $account = $this->provider->createAccount("zapleads-e{$empresa->id}-" . Str::lower(Str::random(8)), $token, $hmacKey);
 
         $channel = $this->createChannel($empresa, $isDefault, [
+            'agent_id'                 => $agentId,
             'provider_account_id'      => $account['id'],
             'provider_token'           => $token,
             'webhook_hmac_key'         => $hmacKey,
             'status'                   => 'initializing',
             'nome'                     => $nome,
+            'handoff_whatsapp'         => $handoffWhatsapp,
             'limite_diario_prospeccao' => $limiteDiario,
         ]);
 

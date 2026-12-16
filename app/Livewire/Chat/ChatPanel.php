@@ -28,6 +28,7 @@ class ChatPanel extends Component
     public ?Conversation $activeConversation = null;
     public string $newMessage = '';
     public string $search = '';
+    public string $channelFilterId = '';
     public string $aiSuggestion = '';
     public bool $loadingAI = false;
     public ?int $selectedChannelId = null;
@@ -253,17 +254,22 @@ class ChatPanel extends Component
 
     public function render()
     {
-        $conversations = $this->conversationRepo->getForEmpresa($this->empresa, $this->search);
+        $filterChannels = WhatsAppChannel::where('empresa_id', $this->empresa->id)
+            ->orderByDesc('is_default')
+            ->orderBy('nome')
+            ->get();
+
+        $channelId = $this->channelFilterId !== '' && $filterChannels->contains('id', (int) $this->channelFilterId)
+            ? (int) $this->channelFilterId
+            : null;
+
+        $conversations = $this->conversationRepo->getForEmpresa($this->empresa, $this->search, $channelId);
 
         $messages = $this->activeConversation
             ? $this->activeConversation->messages()->orderBy('created_at')->get()
             : collect();
 
-        $channels = WhatsAppChannel::where('empresa_id', $this->empresa->id)
-            ->sendable()
-            ->orderByDesc('is_default')
-            ->orderBy('nome')
-            ->get();
+        $channels = $filterChannels->filter(fn (WhatsAppChannel $channel) => $channel->canSend())->values();
 
         $customFieldDefs = CustomFieldDefinition::where('empresa_id', $this->empresa->id)
             ->where('entity_type', 'conversation')
@@ -275,6 +281,6 @@ class ChatPanel extends Component
             ? app(ChannelDirectory::class)->destinations($this->activeConversation)
             : [];
 
-        return view('livewire.chat.chat-panel', compact('conversations', 'messages', 'channels', 'customFieldDefs', 'redirectChannels'));
+        return view('livewire.chat.chat-panel', compact('conversations', 'messages', 'channels', 'filterChannels', 'customFieldDefs', 'redirectChannels'));
     }
 }

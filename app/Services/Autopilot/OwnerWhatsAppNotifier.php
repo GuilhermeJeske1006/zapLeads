@@ -6,6 +6,7 @@ use App\Models\AutomationIncident;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\Meeting;
+use App\Models\WhatsAppChannel;
 use App\Services\Agenda\AvailabilityService;
 use App\Services\WhatsAppService;
 use App\Support\Phone;
@@ -20,9 +21,12 @@ class OwnerWhatsAppNotifier
 {
     public function __construct(private readonly WhatsAppService $whatsApp) {}
 
-    public function recipientPhone(Empresa $empresa): ?string
+    public function recipientPhone(Empresa $empresa, ?WhatsAppChannel $channel = null): ?string
     {
-        $raw = trim((string) ($empresa->notificar_dono_telefone ?: $empresa->whatsapp));
+        $channelPhone = $channel && (int) $channel->empresa_id === (int) $empresa->id
+            ? trim((string) ($channel->handoff_whatsapp ?? ''))
+            : '';
+        $raw = $channelPhone !== '' ? $channelPhone : trim((string) ($empresa->notificar_dono_telefone ?: $empresa->whatsapp));
         if ($raw === '') {
             return null;
         }
@@ -30,20 +34,29 @@ class OwnerWhatsAppNotifier
         return Phone::canonical($raw, $empresa->country ?: 'BR');
     }
 
-    public function send(Empresa $empresa, string $text, string $dedupeKey = '', int $cooldownMinutes = 0): bool
+    public function send(
+        Empresa $empresa,
+        string $text,
+        string $dedupeKey = '',
+        int $cooldownMinutes = 0,
+        ?WhatsAppChannel $channel = null,
+    ): bool
     {
-        if (!$empresa->notificar_dono_whatsapp || trim($text) === '') {
+        $hasChannelRecipient = $channel
+            && (int) $channel->empresa_id === (int) $empresa->id
+            && trim((string) ($channel->handoff_whatsapp ?? '')) !== '';
+        if ((!$empresa->notificar_dono_whatsapp && !$hasChannelRecipient) || trim($text) === '') {
             return false;
         }
 
-        $phone = $this->recipientPhone($empresa);
+        $phone = $this->recipientPhone($empresa, $channel);
         if ($phone === null) {
             return false;
         }
 
-        $channel = $empresa->whatsappChannels()->sendable()->orderByDesc('is_default')->orderBy('id')->get()
+        $sender = $empresa->whatsappChannels()->sendable()->orderByDesc('is_default')->orderBy('id')->get()
             ->first(fn ($candidate) => !$candidate->isUnlinked());
-        if (!$channel) {
+        if (!$sender) {
             return false;
         }
 
@@ -55,7 +68,7 @@ class OwnerWhatsAppNotifier
         }
 
         try {
-            $result = $this->whatsApp->sendTextMessage($phone, $text, $empresa->id, $channel);
+            $result = $this->whatsApp->sendTextMessage($phone, $text, $empresa->id, $sender);
 
             return (bool) ($result['success'] ?? false);
         } catch (\Throwable $e) {

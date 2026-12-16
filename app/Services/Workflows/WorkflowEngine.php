@@ -694,13 +694,15 @@ class WorkflowEngine
                     $empresa->user?->notify((new ProspectNeedsYou($lead, ProspectNeedsYou::HUMAN))->locale($empresa->locale ?: 'pt_BR'));
                 }
 
-                if ($empresa->notificar_dono_whatsapp) {
+                $channel = $run->conversation?->whatsappChannel;
+                if ($empresa->notificar_dono_whatsapp || filled($channel?->handoff_whatsapp)) {
                     $subject = $lead?->nome ?: "Workflow #{$run->workflow_id}";
                     app(OwnerWhatsAppNotifier::class)->send(
                         $empresa,
                         "[{$empresa->nome}] {$subject}: {$message}",
                         dedupeKey: "wf_notify:{$run->id}:{$run->steps_executed}",
                         cooldownMinutes: 10,
+                        channel: $channel,
                     );
                 }
             }
@@ -722,13 +724,15 @@ class WorkflowEngine
             $empresa->user?->notify((new ProspectNeedsYou($lead, ProspectNeedsYou::HUMAN))->locale($empresa->locale ?: 'pt_BR'));
         }
 
-        if ($empresa->notificar_dono_whatsapp) {
+        $channel = $run->conversation?->whatsappChannel;
+        if ($empresa->notificar_dono_whatsapp || filled($channel?->handoff_whatsapp)) {
             $subject = $lead?->nome ?: "Workflow #{$run->workflow_id}";
             app(OwnerWhatsAppNotifier::class)->send(
                 $empresa,
                 __('messages.workflow_handoff_whatsapp', ['empresa' => $empresa->nome, 'assunto' => $subject, 'motivo' => $motivo ?: 'workflow'], $empresa->locale ?: 'pt_BR'),
                 dedupeKey: "wf_handoff:{$run->id}",
                 cooldownMinutes: 30,
+                channel: $channel,
             );
         }
     }

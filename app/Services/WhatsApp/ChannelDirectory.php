@@ -20,7 +20,8 @@ class ChannelDirectory
     /** @return array<int, array{nome: string, agente: string, objetivo: string, link: string}> */
     public function destinations(Conversation $conversation): array
     {
-        if (!$conversation->whatsappChannel?->agent_id) {
+        $sourceAgentId = $conversation->whatsappChannel?->agent_id;
+        if (!$sourceAgentId) {
             return [];
         }
 
@@ -29,6 +30,7 @@ class ChannelDirectory
         $destinations = [];
         $channels = WhatsAppChannel::where('empresa_id', $conversation->empresa_id)
             ->whereKeyNot($conversation->whatsapp_channel_id)
+            ->where('agent_id', '!=', $sourceAgentId)
             ->whereHas('agent', fn ($query) => $query->where('empresa_id', $conversation->empresa_id)
                 ->where('ativo', true)->where('tipo', Agent::TIPO_ATENDIMENTO))
             ->with('agent')

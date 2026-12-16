@@ -116,7 +116,7 @@
                     {{ __('messages.channel_default') }}
                 </label>
 
-                @if ($editingId)
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label for="channel-agent" class="ui-label">{{ __('messages.whatsapp_channel_agent') }}</label>
                         <select id="channel-agent" wire:model="agentId" class="ui-control">
@@ -128,7 +128,14 @@
                         <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_agent_hint') }}</p>
                         @error('agentId') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
-                @endif
+                    <div>
+                        <label for="channel-handoff-whatsapp" class="ui-label">{{ __('messages.whatsapp_channel_handoff_phone') }}</label>
+                        <input id="channel-handoff-whatsapp" wire:model="handoffWhatsapp" type="tel" inputmode="tel" maxlength="32" placeholder="(47) 99999-0000"
+                            class="ui-control" @error('handoffWhatsapp') aria-invalid="true" aria-describedby="channel-handoff-whatsapp-error" @enderror>
+                        <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_handoff_phone_hint') }}</p>
+                        @error('handoffWhatsapp') <p id="channel-handoff-whatsapp-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                    </div>
+                </div>
 
                 @unless ($editingId)
                     <div>
@@ -195,6 +202,24 @@
                         <input id="cloud-token" wire:model="cloudAccessToken" type="password" placeholder="EAA..."
                             class="ui-control" @error('cloudAccessToken') aria-invalid="true" aria-describedby="cloud-token-error" @enderror>
                         @error('cloudAccessToken') <p id="cloud-token-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="cloud-agent" class="ui-label">{{ __('messages.whatsapp_channel_agent') }}</label>
+                        <select id="cloud-agent" wire:model="agentId" class="ui-control">
+                            <option value="">{{ __('messages.whatsapp_channel_agent_default') }}</option>
+                            @foreach ($agents as $agent)
+                                <option value="{{ $agent->id }}">{{ $agent->nome }} · {{ __($agent->tipo === 'prospeccao' ? 'messages.whatsapp_channel_agent_prospecting' : 'messages.whatsapp_channel_agent_support') }}</option>
+                            @endforeach
+                        </select>
+                        <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_agent_hint') }}</p>
+                        @error('agentId') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="cloud-handoff-whatsapp" class="ui-label">{{ __('messages.whatsapp_channel_handoff_phone') }}</label>
+                        <input id="cloud-handoff-whatsapp" wire:model="handoffWhatsapp" type="tel" inputmode="tel" maxlength="32" placeholder="+5511999990000"
+                            class="ui-control" @error('handoffWhatsapp') aria-invalid="true" aria-describedby="cloud-handoff-whatsapp-error" @enderror>
+                        <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_handoff_phone_hint') }}</p>
+                        @error('handoffWhatsapp') <p id="cloud-handoff-whatsapp-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                 </div>
                 <label class="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
@@ -263,6 +288,9 @@
                                     <span class="font-medium text-white">{{ $channel->nome }}</span>
                                     @if ($channel->agent)
                                         <span class="block text-xs text-gray-400">{{ $channel->agent->nome }}</span>
+                                    @endif
+                                    @if ($channel->handoff_whatsapp)
+                                        <span class="block text-xs text-gray-400">{{ __('messages.whatsapp_channel_handoff_short', ['phone' => \App\Support\Phone::display($channel->handoff_whatsapp, $country)]) }}</span>
                                     @endif
                                     @if ($channel->is_default && !$legacy)
                                         <span class="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-green-900/50 text-green-400 border border-green-800">{{ __('messages.whatsapp_default_badge') }}</span>

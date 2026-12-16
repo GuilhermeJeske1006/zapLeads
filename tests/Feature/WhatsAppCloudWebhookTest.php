@@ -321,6 +321,37 @@ class WhatsAppCloudWebhookTest extends TestCase
         $this->assertSame(1, WhatsAppChannel::count());
     }
 
+    public function test_the_screen_saves_agent_and_handoff_whatsapp_when_connecting_a_cloud_channel(): void
+    {
+        $this->actingAs($this->empresa->user);
+        $agentService = app(\App\Services\Agents\AgentService::class);
+        $agent = $agentService->create($this->empresa, 'Atendente Cloud', ['instrucoes' => 'Responda rápido.']);
+        $agentService->publish($agent);
+
+        Http::fake([
+            'https://graph.facebook.com/v25.0/777*' => Http::response(['display_phone_number' => '+55 11 96666-5555']),
+        ]);
+
+        Livewire::test(WhatsAppChannels::class, ['empresaId' => $this->empresa->id])
+            ->call('abrirConexaoCloud')
+            ->assertSee('Atendente Cloud')
+            ->set('nome', 'Atendente 2')
+            ->set('cloudNumero', '+5511966665555')
+            ->set('cloudAccessToken', 'EAA-good')
+            ->set('cloudPhoneNumberId', '777')
+            ->set('agentId', $agent->id)
+            ->set('handoffWhatsapp', '123')
+            ->call('conectarCloud')
+            ->assertHasErrors('handoffWhatsapp')
+            ->set('handoffWhatsapp', '(47) 99888-7766')
+            ->call('conectarCloud')
+            ->assertHasNoErrors();
+
+        $created = WhatsAppChannel::where('provider_account_id', '777')->firstOrFail();
+        $this->assertSame($agent->id, $created->agent_id);
+        $this->assertSame('+5547998887766', $created->handoff_whatsapp);
+    }
+
     private function channel(string $provider, string $accountId, string $numero): WhatsAppChannel
     {
         return WhatsAppChannel::create([

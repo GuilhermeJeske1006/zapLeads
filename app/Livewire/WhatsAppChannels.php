@@ -36,6 +36,7 @@ class WhatsAppChannels extends Component
 
     public string $nome = '';
     public ?int $agentId = null;
+    public string $handoffWhatsapp = '';
     public int $limiteDiario = 30;
     public bool $isDefault = false;
     public bool $usePairingCode = false;
@@ -90,7 +91,7 @@ class WhatsAppChannels extends Component
             'cloudNumero'        => 'required|string|max:32',
             'limiteDiario'       => 'required|integer|min:1|max:1000',
             'isDefault'          => 'boolean',
-        ]);
+        ] + $this->routingValidationRules());
 
         // Inbound messages are routed by this id alone: it can't belong to two channels.
         if (WhatsAppChannel::where('provider', WhatsAppChannel::PROVIDER_CLOUD)->where('provider_account_id', $this->cloudPhoneNumberId)->exists()) {
@@ -99,12 +100,19 @@ class WhatsAppChannels extends Component
         }
 
         $empresa = Empresa::findOrFail($this->empresaId);
+        $handoffWhatsapp = $this->resolveHandoffWhatsapp($empresa);
+        if ($handoffWhatsapp === false) {
+            return;
+        }
+
         $channel = new WhatsAppChannel([
             'empresa_id'               => $this->empresaId,
+            'agent_id'                 => $this->agentId,
             'provider'                 => WhatsAppChannel::PROVIDER_CLOUD,
             'provider_account_id'      => $this->cloudPhoneNumberId,
             'provider_token'           => trim($this->cloudAccessToken),
             'nome'                     => trim($this->nome),
+            'handoff_whatsapp'         => $handoffWhatsapp,
             'status'                   => 'ready',
             'ativo'                    => true,
             'last_connected_at'        => now(),
@@ -146,12 +154,25 @@ class WhatsAppChannels extends Component
     /** Creates the WuzAPI instance and opens the panel with its QR code. */
     public function conectar(ChannelLinker $linker): void
     {
-        $this->validate();
+        $this->validate($this->rules() + $this->routingValidationRules());
+
+        $empresa = Empresa::findOrFail($this->empresaId);
+        $handoffWhatsapp = $this->resolveHandoffWhatsapp($empresa);
+        if ($handoffWhatsapp === false) {
+            return;
+        }
 
         $pairingPhone = $this->usePairingCode ? $this->pairingPhone : null;
 
         try {
-            $channel = $linker->connect(Empresa::findOrFail($this->empresaId), trim($this->nome), $this->limiteDiario, $this->isDefault);
+            $channel = $linker->connect(
+                $empresa,
+                trim($this->nome),
+                $this->limiteDiario,
+                $this->isDefault,
+                $this->agentId,
+                $handoffWhatsapp,
+            );
         } catch (WuzapiException $e) {
             $this->flashFailure($e);
             return;
@@ -289,25 +310,27 @@ class WhatsAppChannels extends Component
         $this->limiteDiario = $channel->limite_diario_prospeccao;
         $this->isDefault = $channel->is_default;
         $this->agentId = $channel->agent_id;
+        $this->handoffWhatsapp = (string) ($channel->handoff_whatsapp ?? '');
         $this->showForm = true;
     }
 
     public function salvar(): void
     {
-        $this->validate($this->rules() + [
-            'agentId' => ['nullable', 'integer', Rule::exists('agents', 'id')->where(
-                fn ($query) => $query->where('empresa_id', $this->empresaId)->whereIn('tipo', [Agent::TIPO_ATENDIMENTO, Agent::TIPO_PROSPECCAO])
-                    ->where('ativo', true)->whereNotNull('published_version_id'),
-            )],
-        ]);
+        $this->validate($this->rules() + $this->routingValidationRules());
+        $empresa = Empresa::findOrFail($this->empresaId);
+        $handoffWhatsapp = $this->resolveHandoffWhatsapp($empresa);
+        if ($handoffWhatsapp === false) {
+            return;
+        }
         $channel = $this->channel((int) $this->editingId);
 
-        DB::transaction(function () use ($channel) {
+        DB::transaction(function () use ($channel, $handoffWhatsapp) {
             if ($this->isDefault) {
                 WhatsAppChannel::where('empresa_id', $this->empresaId)->update(['is_default' => false]);
             }
             $channel->update([
                 'agent_id'                 => $this->agentId,
+                'handoff_whatsapp'         => $handoffWhatsapp,
                 'nome'                     => trim($this->nome),
                 'limite_diario_prospeccao' => $this->limiteDiario,
                 'is_default'               => $this->isDefault,
@@ -356,10 +379,14 @@ class WhatsAppChannels extends Component
 
         return view('livewire.whatsapp-channels', [
             'channels'  => $channels,
-            'agents'    => $this->editingId ? Agent::where('empresa_id', $this->empresaId)
+            'agents'    => ($this->showForm || $this->showCloudForm) ? Agent::where('empresa_id', $this->empresaId)
                 ->whereIn('tipo', [Agent::TIPO_ATENDIMENTO, Agent::TIPO_PROSPECCAO])
-                ->where(fn ($query) => $query->where('id', $this->agentId)
-                    ->orWhere(fn ($query) => $query->where('ativo', true)->whereNotNull('published_version_id')))
+                ->where(function ($query) {
+                    $query->where(fn ($q) => $q->where('ativo', true)->whereNotNull('published_version_id'));
+                    if ($this->editingId && $this->agentId) {
+                        $query->orWhere('id', $this->agentId);
+                    }
+                })
                 ->orderBy('nome')->get(['id', 'nome', 'tipo']) : collect(),
             'linking'   => $linking,
             'linkState' => $linking ? $this->linkState($linking) : null,
@@ -427,9 +454,39 @@ class WhatsAppChannels extends Component
         $this->pairingPending = false;
     }
 
+    private function routingValidationRules(): array
+    {
+        return [
+            'agentId' => ['nullable', 'integer', Rule::exists('agents', 'id')->where(
+                fn ($query) => $query->where('empresa_id', $this->empresaId)->whereIn('tipo', [Agent::TIPO_ATENDIMENTO, Agent::TIPO_PROSPECCAO])
+                    ->where('ativo', true)->whereNotNull('published_version_id'),
+            )],
+            'handoffWhatsapp' => 'nullable|string|max:32',
+        ];
+    }
+
+    /** @return string|false|null canonical E.164, null when blank, false when invalid */
+    private function resolveHandoffWhatsapp(Empresa $empresa): string|false|null
+    {
+        $raw = trim($this->handoffWhatsapp);
+        if ($raw === '') {
+            return null;
+        }
+
+        $canonical = Phone::canonical($raw, $empresa->country ?: 'BR');
+        if ($canonical === null) {
+            $this->addError('handoffWhatsapp', __('messages.whatsapp_channel_handoff_phone_invalid'));
+
+            return false;
+        }
+
+        return $canonical;
+    }
+
     private function resetForm(): void
     {
         $this->agentId = null;
+        $this->handoffWhatsapp = '';
         $this->showForm = false;
         $this->showCloudForm = false;
         $this->editingId = null;

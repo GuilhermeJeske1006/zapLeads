@@ -8,6 +8,12 @@ return [
     'whatsapp_channel_agent_hint' => 'O tipo do agente publicado define o fluxo do canal. Prospecção responde a contatos já abordados.',
     'whatsapp_channel_agent_support' => 'Atendimento',
     'whatsapp_channel_agent_prospecting' => 'Prospecção',
+    'whatsapp_channel_handoff_phone' => 'WhatsApp de transbordo do canal (opcional)',
+    'whatsapp_channel_handoff_phone_hint' => 'Recebe alertas de atendimento humano deste número. Em branco, usa o WhatsApp principal da empresa.',
+    'whatsapp_channel_handoff_phone_invalid' => 'Informe um número de WhatsApp válido com DDD.',
+    'whatsapp_channel_handoff_short' => 'Transbordo: :phone',
+    'chat_filter_channel' => 'Filtrar por canal WhatsApp',
+    'chat_all_channels' => 'Todos os canais',
     'whatsapp_agent_redirect' => 'Continue o atendimento com :canal por este WhatsApp: :link',
     'whatsapp_assigned_channel_unavailable' => 'O canal desta conversa está indisponível.',
 

@@ -8,6 +8,12 @@ return [
     'whatsapp_channel_agent_hint' => 'El tipo de agente publicado define el flujo del canal. Prospección responde a contactos que ya recibieron un primer mensaje.',
     'whatsapp_channel_agent_support' => 'Atención',
     'whatsapp_channel_agent_prospecting' => 'Prospección',
+    'whatsapp_channel_handoff_phone' => 'WhatsApp de derivación del canal (opcional)',
+    'whatsapp_channel_handoff_phone_hint' => 'Recibe alertas de atención humana de este número. Vacío, usa el WhatsApp principal de la empresa.',
+    'whatsapp_channel_handoff_phone_invalid' => 'Ingresa un número de WhatsApp válido con código de área.',
+    'whatsapp_channel_handoff_short' => 'Derivación: :phone',
+    'chat_filter_channel' => 'Filtrar por canal de WhatsApp',
+    'chat_all_channels' => 'Todos los canales',
     'whatsapp_agent_redirect' => 'Continúa la atención con :canal por este WhatsApp: :link',
     'whatsapp_assigned_channel_unavailable' => 'El canal de esta conversación no está disponible.',
 

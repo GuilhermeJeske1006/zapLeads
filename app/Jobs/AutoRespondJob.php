@@ -406,7 +406,8 @@ class AutoRespondJob implements ShouldQueue
             $this->conversation->requestHuman();
         }
 
-        if ($empresa->notificar_dono_whatsapp) {
+        $channel = $this->conversation->whatsappChannel;
+        if ($empresa->notificar_dono_whatsapp || filled($channel?->handoff_whatsapp)) {
             $contact = $lead?->nome ?: ($this->conversation->perfil_nome ?: $this->conversation->telefone);
             $text = "[{$empresa->nome}] Atendimento precisa de humano ({$contact}): {$motivo}";
             app(OwnerWhatsAppNotifier::class)->send(
@@ -414,6 +415,7 @@ class AutoRespondJob implements ShouldQueue
                 $text,
                 dedupeKey: "handoff:conv:{$this->conversation->id}",
                 cooldownMinutes: 30,
+                channel: $channel,
             );
         }
     }

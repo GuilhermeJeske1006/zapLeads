@@ -33,8 +33,8 @@
 
     {{-- Conversation List --}}
     <div class="{{ $activeConversation ? 'hidden lg:flex' : 'flex' }} w-full lg:w-72 xl:w-80 shrink-0 min-h-0 flex-col lg:border-r border-gray-800 bg-gray-900">
-        {{-- Search --}}
-        <div class="p-4 border-b border-gray-800">
+        {{-- Search & Channel Filter --}}
+        <div class="p-4 border-b border-gray-800 space-y-2.5">
             <div class="relative">
                 <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
@@ -45,6 +45,16 @@
                        placeholder="{{ __('messages.search_conversations') }}"
                        class="ui-control pl-9 pr-4"/>
             </div>
+            @if ($filterChannels->count() > 1)
+                <select wire:model.live="channelFilterId"
+                        aria-label="{{ __('messages.chat_filter_channel') }}"
+                        class="ui-control ui-control-sm">
+                    <option value="">{{ __('messages.chat_all_channels') }}</option>
+                    @foreach ($filterChannels as $filterChannel)
+                        <option value="{{ $filterChannel->id }}">{{ $filterChannel->nome }}</option>
+                    @endforeach
+                </select>
+            @endif
         </div>
 
         {{-- List --}}
