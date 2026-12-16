@@ -104,6 +104,9 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
         $this->assertSame($owner->id, (int) $empresa->user_id);
         $this->assertFalse((bool) $empresa->bot_ativo);
         $this->assertFalse($empresa->agent_engine_ativo);
+        $this->assertDatabaseHas('agency_projects', [
+            'empresa_id' => $empresa->id, 'status' => 'draft', 'template_slug' => 'atendimento', 'domain_required' => true,
+        ]);
 
         $agent = Agent::where('empresa_id', $empresa->id)->sole();
         $this->assertSame('Recepcionista Sorriso', $agent->nome);

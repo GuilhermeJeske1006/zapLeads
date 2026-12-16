@@ -2,6 +2,7 @@
 
 namespace App\Services\Agents;
 
+use App\Models\AgencyProject;
 use App\Models\Agent;
 use App\Models\AgentRun;
 use App\Models\AgentVersion;
@@ -419,6 +420,10 @@ RULES;
     {
         if ($run && ($reason = $this->blockedReason($conversation->empresa, UsageRecord::METRIC_AGENT_RUN))) {
             return $this->blocked($conversation, $reason, $run);
+        }
+
+        if (AgencyProject::where('empresa_id', $conversation->empresa_id)->where('status', AgencyProject::PILOT)->exists()) {
+            return $this->blocked($conversation, 'pilot_legacy_disabled', $run);
         }
 
         $tracked = app(UsageMeter::class)->trackCost(fn () => $this->ai->gerarMensagem($conversation, $incomingText));

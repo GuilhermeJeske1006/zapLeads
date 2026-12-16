@@ -29,7 +29,7 @@ use InvalidArgumentException;
  */
 class OperationsController extends Controller
 {
-    private const STUDIO_TABS = ['dados', 'agentes', 'workflows', 'integracoes', 'templates', 'conhecimento', 'membros', 'operacoes'];
+    private const STUDIO_TABS = ['projeto', 'dados', 'agentes', 'workflows', 'integracoes', 'templates', 'conhecimento', 'membros', 'operacoes'];
 
     public function __construct(
         private readonly ObservabilityService $observability,

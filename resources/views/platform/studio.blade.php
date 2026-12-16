@@ -10,6 +10,7 @@
     $counts = $studioCounts ?? [];
     $tabs = $isSuperadminMode
         ? [
+            'projeto' => ['label' => 'Projeto', 'count' => null],
             'dados' => ['label' => 'Dados da Empresa', 'count' => null],
             'agentes' => ['label' => 'Agentes IA', 'count' => $counts['agentes'] ?? null],
             'workflows' => ['label' => 'Fluxos', 'count' => $counts['workflows'] ?? null],
@@ -123,7 +124,9 @@
         </nav>
 
         @if ($isSuperadminMode)
-            @if ($tab === 'dados')
+            @if ($tab === 'projeto')
+                <livewire:agency.project-manager :empresa="$empresa" />
+            @elseif ($tab === 'dados')
                 @include('empresa.partials.settings', ['updateUrl' => route('admin.tenants.update', $empresa), 'requireContactDetails' => false])
             @elseif ($tab === 'membros')
                 <livewire:platform.members-manager :empresa="$empresa" />

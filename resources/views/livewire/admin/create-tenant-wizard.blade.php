@@ -258,7 +258,9 @@
                     {{ !empty($createdSummary['deployment_draft']) ? 'Checklist de homologação' : 'Próximos passos recomendados' }}
                 </h3>
                 @if (!empty($createdSummary['deployment_draft']))
-                    <p class="text-sm text-gray-300">Simule o agente no estúdio, valide canal e integrações e confira DNS e TLS. Depois da aprovação, publique as versões e habilite o atendimento para o piloto.</p>
+                    <a href="{{ route('admin.tenants.studio', ['empresa' => $createdSummary['empresa_id'], 'tab' => 'projeto']) }}" class="ui-btn ui-btn-primary">
+                        Abrir projeto e homologar
+                    </a>
                 @endif
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <a href="{{ route('admin.tenants.studio', ['empresa' => $createdSummary['empresa_id'], 'tab' => 'agentes']) }}"

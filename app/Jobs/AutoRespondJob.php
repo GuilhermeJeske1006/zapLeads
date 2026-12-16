@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Message;
+use App\Services\Agency\ProjectDeployment;
 use App\Services\Agents\AgentEngine;
 use App\Services\Agents\ProspectingAgentAdapter;
 use App\Services\Autopilot\OwnerWhatsAppNotifier;
@@ -103,7 +104,8 @@ class AutoRespondJob implements ShouldQueue
 
                 try {
                     $this->conversation->refresh()->unsetRelation('empresa');
-                    if (!$this->conversation->empresa?->bot_ativo || !$this->conversation->botMayReply()) {
+                    if (!$this->conversation->empresa?->bot_ativo || !$this->conversation->botMayReply()
+                        || !app(ProjectDeployment::class)->permitsReply($this->conversation, $this->messageId)) {
                         return;
                     }
                     $this->respond($ai, $whatsApp, $outreach, $meetings, $availability, $this->conversation->empresa);
@@ -291,7 +293,8 @@ class AutoRespondJob implements ShouldQueue
         }
 
         $this->conversation->refresh()->unsetRelation('empresa');
-        if (empty($aiResponse) || !$this->conversation->botMayReply($handingOver) || !$this->conversation->empresa?->bot_ativo) {
+        if (empty($aiResponse) || !$this->conversation->botMayReply($handingOver) || !$this->conversation->empresa?->bot_ativo
+            || !app(ProjectDeployment::class)->permitsReply($this->conversation, $this->messageId)) {
             return;
         }
 
@@ -303,7 +306,8 @@ class AutoRespondJob implements ShouldQueue
 
             // A person may have taken over, or the contact opted out, while it was "typing".
             $this->conversation->refresh()->unsetRelation('empresa');
-            if (!$this->conversation->botMayReply($handingOver) || !$this->conversation->empresa?->bot_ativo) {
+            if (!$this->conversation->botMayReply($handingOver) || !$this->conversation->empresa?->bot_ativo
+                || !app(ProjectDeployment::class)->permitsReply($this->conversation, $this->messageId)) {
                 $whatsApp->typing($this->conversation->telefone, $this->conversation->empresa_id, $channel, false);
                 return;
             }

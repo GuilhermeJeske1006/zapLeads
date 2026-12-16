@@ -9,6 +9,7 @@ use App\Models\Empresa;
 use App\Models\KnowledgeBase;
 use App\Models\SolutionTemplate;
 use App\Models\User;
+use App\Services\Agency\ProjectDeployment;
 use App\Services\AIService;
 use App\Services\Agents\AgentService;
 use App\Services\Costs\UsageMeter;
@@ -423,6 +424,8 @@ SYS;
                     // Invalid or duplicate hostname doesn't block company creation; admin can register manually.
                 }
             }
+
+            app(ProjectDeployment::class)->start($empresa, $actor, $templateSlug, $rawHost !== '');
 
             $this->audit->record(
                 action: 'superadmin.tenant_auto_created_by_ai',
