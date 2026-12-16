@@ -85,9 +85,9 @@ class SalesMaterialTest extends TestCase
             && str_starts_with($request['Image'], 'data:image/') && $request['Caption'] === $reply->message);
     }
 
-    public function test_the_words_still_go_when_the_image_fails(): void
+    public function test_the_words_still_go_when_the_provider_rejects_the_image(): void
     {
-        $this->fakeWuzapi(['*/chat/send/image' => Http::response(['code' => 500, 'error' => 'boom', 'success' => false], 500)]);
+        $this->fakeWuzapi(['*/chat/send/image' => Http::response(['code' => 400, 'error' => 'invalid image', 'success' => false], 400)]);
         $this->aiAnswers($this->material->id);
 
         $this->respond();
@@ -97,6 +97,19 @@ class SalesMaterialTest extends TestCase
         $this->assertNull($reply->sales_material_id);
         $this->assertNotSame('failed', $reply->status);
         Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/chat/send/text'));
+    }
+
+    public function test_an_uncertain_image_delivery_goes_to_review_without_sending_text(): void
+    {
+        $this->fakeWuzapi(['*/chat/send/image' => Http::response(['code' => 504, 'error' => 'timeout', 'success' => false], 504)]);
+        $this->aiAnswers($this->material->id);
+
+        $this->respond();
+
+        $reply = Message::where('sender', 'user')->sole();
+        $this->assertSame('delivery_ambiguous', $reply->automation_reply_state);
+        $this->assertDatabaseHas('automation_incidents', ['empresa_id' => $this->empresa->id, 'key' => "reply_delivery:{$reply->id}"]);
+        Http::assertNotSent(fn (Request $request) => str_ends_with($request->url(), '/chat/send/text'));
     }
 
     public function test_an_image_is_uploaded_and_removed_by_its_own_empresa(): void

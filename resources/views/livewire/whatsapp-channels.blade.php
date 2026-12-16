@@ -122,7 +122,7 @@
                         <select id="channel-agent" wire:model="agentId" class="ui-control">
                             <option value="">{{ __('messages.whatsapp_channel_agent_default') }}</option>
                             @foreach ($agents as $agent)
-                                <option value="{{ $agent->id }}">{{ $agent->nome }}</option>
+                                <option value="{{ $agent->id }}">{{ $agent->nome }} · {{ __($agent->tipo === 'prospeccao' ? 'messages.whatsapp_channel_agent_prospecting' : 'messages.whatsapp_channel_agent_support') }}</option>
                             @endforeach
                         </select>
                         <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_agent_hint') }}</p>

@@ -3,9 +3,11 @@
 return [
     'whatsapp_redirect_label' => 'Encaminhar por link',
     'whatsapp_redirect_choose' => 'Escolher canal',
-    'whatsapp_channel_agent' => 'Agente de atendimento',
+    'whatsapp_channel_agent' => 'Agente do canal',
     'whatsapp_channel_agent_default' => 'Usar roteamento da empresa',
-    'whatsapp_channel_agent_hint' => 'Selecione um agente publicado. Confirme que o motor de agentes está ativo para responder por este canal.',
+    'whatsapp_channel_agent_hint' => 'O tipo do agente publicado define o fluxo do canal. Prospecção responde a contatos já abordados.',
+    'whatsapp_channel_agent_support' => 'Atendimento',
+    'whatsapp_channel_agent_prospecting' => 'Prospecção',
     'whatsapp_agent_redirect' => 'Continue o atendimento com :canal por este WhatsApp: :link',
     'whatsapp_assigned_channel_unavailable' => 'O canal desta conversa está indisponível.',
 

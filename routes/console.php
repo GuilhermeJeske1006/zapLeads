@@ -18,6 +18,7 @@ Schedule::command('autopilot:run')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('meetings:remind')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('callbacks:send')->everyMinute()->withoutOverlapping();
 Schedule::command('conversations:silence')->everyMinute()->withoutOverlapping();
+Schedule::command('automated-replies:recover')->everyMinute()->withoutOverlapping();
 
 // CNPJ open data: the Receita publishes around the 12th; on the 20th the month is out. Runs on the
 // "receita" queue (php artisan queue:work receita --queue=receita --timeout=14400).

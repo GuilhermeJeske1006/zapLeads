@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Message;
@@ -10,6 +11,7 @@ use App\Services\Agents\AgentEngine;
 use App\Services\Agents\ProspectingAgentAdapter;
 use App\Services\Agents\ReplyExecutionPolicy;
 use App\Services\Costs\BudgetExceeded;
+use App\Services\Autopilot\IncidentService;
 use App\Services\Autopilot\OwnerWhatsAppNotifier;
 use App\Services\Tenancy\TenantContext;
 use App\Services\Workflows\WorkflowEngine;
@@ -21,7 +23,6 @@ use App\Services\Prospecting\CallbackService;
 use App\Services\Prospecting\ContactRoleReader;
 use App\Services\Prospecting\ReferralService;
 use App\Services\Prospecting\ReplyPlaybook;
-use App\Services\Prospecting\SilenceFollowUp;
 use App\Services\WhatsAppService;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
@@ -32,22 +33,22 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Sleep;
+use Illuminate\Queue\Jobs\SyncJob;
 
 class AutoRespondJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 1;
+    public int $tries = 4;
 
     /** Bot replies to one conversation in 24h: past this, two bots may be talking to each other. */
     public const DAILY_LIMIT = 15;
 
     private const AUDIO_NOT_HEARD = 'audio_not_heard';
 
-    /** How fast the bot "types" while the contact sees "digitando…". */
-    private const TYPING_CHARS_PER_SECOND = 25;
+    public const PROCESSING = 'reply_processing';
+    public const PROCESSED = 'reply_processed';
+    public const UNCERTAIN = 'reply_uncertain';
 
     /** Times this job went back to the queue because another conversation of the same lead was being answered. */
     private const MAX_DEFERRALS = 3;
@@ -71,17 +72,13 @@ class AutoRespondJob implements ShouldQueue
             return;
         }
 
-        $tenants->runAs($empresa, function () use ($ai, $whatsApp, $outreach, $meetings, $availability, $empresa, $tenants): void {
+        $tenants->runAs($empresa, function () use ($outreach, $meetings, $availability, $empresa, $tenants): void {
             $ttl = max(10, (int) config('agents.conversation_lock_seconds', 90));
             $wait = max(0, (int) config('agents.conversation_lock_wait_seconds', 10));
             $lock = Cache::lock($tenants->cacheKey("auto_respond:conv:{$this->conversation->id}"), $ttl);
 
             if (!$this->acquireConversationLock($lock, $wait)) {
-                Log::info('AutoRespondJob skipped: conversation lock active', [
-                    'empresa_id' => $empresa->id,
-                    'conversation_id' => $this->conversation->id,
-                    'message_id' => $this->messageId,
-                ]);
+                $this->deferForLock($empresa, 'conversation');
 
                 return;
             }
@@ -99,7 +96,7 @@ class AutoRespondJob implements ShouldQueue
                     ? Cache::lock($tenants->cacheKey("auto_respond:lead:{$this->conversation->lead_id}"), $ttl)
                     : null;
                 if ($leadLock && !$this->acquireConversationLock($leadLock, max(0, (int) config('agents.lead_lock_wait_seconds', 15)))) {
-                    $this->deferForLead($empresa->id);
+                    $this->deferForLock($empresa, 'lead');
 
                     return;
                 }
@@ -110,7 +107,16 @@ class AutoRespondJob implements ShouldQueue
                         || !app(ProjectDeployment::class)->permitsReply($this->conversation, $this->messageId)) {
                         return;
                     }
-                    $this->respond($ai, $whatsApp, $outreach, $meetings, $availability, $this->conversation->empresa);
+                    if (!$this->claimInbound()) {
+                        return;
+                    }
+
+                    $this->respond($outreach, $meetings, $availability, $this->conversation->empresa);
+                    if ($this->messageId !== null) {
+                        $this->conversation->messages()->whereKey($this->messageId)
+                            ->where('automation_reply_state', self::PROCESSING)
+                            ->update(['automation_reply_state' => self::PROCESSED]);
+                    }
                 } finally {
                     $leadLock?->release();
                 }
@@ -120,20 +126,41 @@ class AutoRespondJob implements ShouldQueue
         });
     }
 
-    /** The lead is being answered in another conversation: try again shortly instead of dropping this message. */
-    private function deferForLead(int $empresaId): void
+    private function deferForLock(Empresa $empresa, string $type): void
     {
-        $context = ['empresa_id' => $empresaId, 'conversation_id' => $this->conversation->id, 'message_id' => $this->messageId];
+        $context = ['conversation_id' => $this->conversation->id, 'message_id' => $this->messageId, 'lock' => $type];
 
-        if ($this->deferrals >= self::MAX_DEFERRALS) {
-            Log::warning('AutoRespondJob gave up: lead busy in another conversation', $context);
+        if ($this->deferrals >= self::MAX_DEFERRALS || $this->attempts() >= $this->tries) {
+            app(IncidentService::class)->open($empresa, "reply_lock:{$this->conversation->id}:{$this->messageId}", $context);
 
             return;
         }
 
-        Log::info('AutoRespondJob deferred: lead busy in another conversation', $context + ['deferrals' => $this->deferrals]);
-        dispatch(new self($this->conversation, $this->incomingText, $this->messageId, $this->deferrals + 1))
-            ->delay(now()->addSeconds(self::DEFERRAL_DELAY_SECONDS));
+        if ($this->job && !$this->job instanceof SyncJob) {
+            $this->release(self::DEFERRAL_DELAY_SECONDS);
+
+            return;
+        }
+
+        if ($type === 'lead') {
+            dispatch(new self($this->conversation, $this->incomingText, $this->messageId, $this->deferrals + 1))
+                ->delay(now()->addSeconds(self::DEFERRAL_DELAY_SECONDS));
+        }
+    }
+
+    private function claimInbound(): bool
+    {
+        if ($this->messageId === null) {
+            return true;
+        }
+
+        if ($this->conversation->messages()->where('sender', 'lead')->where('id', '>', $this->messageId)->exists()
+            || $this->conversation->messages()->where('reply_to_message_id', $this->messageId)->exists()) {
+            return false;
+        }
+
+        return $this->conversation->messages()->whereKey($this->messageId)->where('sender', 'lead')
+            ->whereNull('automation_reply_state')->update(['automation_reply_state' => self::PROCESSING]) === 1;
     }
 
     private function acquireConversationLock(Lock $lock, int $waitSeconds): bool
@@ -149,24 +176,12 @@ class AutoRespondJob implements ShouldQueue
         }
     }
 
-    private function respond(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability, Empresa $empresa): void
+    private function respond(OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability, Empresa $empresa): void
     {
-
-        // Messages sent in a burst get one answer, from the job of the last one.
-        if ($this->messageId !== null && $this->conversation->messages()->where('sender', 'lead')->where('id', '>', $this->messageId)->exists()) {
-            return;
-        }
-
-        $playbook = $this->conversation->whatsappChannel?->agent_id
-            ? null
-            : ReplyPlaybook::for($this->conversation);
-        $replyTo = $playbook ? null : $this->messageId;
-        if ($replyTo !== null && (
-            !$this->conversation->messages()->whereKey($replyTo)->where('sender', 'lead')->exists()
-            || $this->conversation->messages()->where('reply_to_message_id', $replyTo)->exists()
-        )) {
-            return;
-        }
+        $channel = $this->conversation->whatsappChannel;
+        $playbook = !$channel?->agent_id || $channel->agent?->tipo === Agent::TIPO_PROSPECCAO
+            ? ReplyPlaybook::for($this->conversation) : null;
+        $replyTo = $this->messageId;
 
         $sentToday = $this->conversation->messages()
             ->where('ai_generated', true)
@@ -321,93 +336,33 @@ class AutoRespondJob implements ShouldQueue
             return;
         }
 
-        $seconds = self::typingSeconds($aiResponse);
-        if ($seconds > 0 && $whatsApp->typing($this->conversation->telefone, $this->conversation->empresa_id, $channel)) {
-            Sleep::for($seconds)->seconds();
-
-            // A person may have taken over, or the contact opted out, while it was "typing".
-            $this->conversation->refresh()->unsetRelation('empresa');
-            if (!$this->conversation->botMayReply($handingOver) || !$this->conversation->empresa?->bot_ativo
-                || !app(ProjectDeployment::class)->permitsReply($this->conversation, $this->messageId)) {
-                $whatsApp->typing($this->conversation->telefone, $this->conversation->empresa_id, $channel, false);
-                return;
-            }
-        }
-
         if ($replyTo !== null && $this->conversation->messages()->where('sender', 'lead')->where('id', '>', $replyTo)->exists()) {
             return;
         }
 
+        $image = $material && !$handingOver && !$callbackReplaced ? $material : null;
         $attributes = [
             'conversation_id' => $this->conversation->id,
-            'sender'          => 'user',
-            'message'         => $aiResponse,
-            'type'            => 'text',
-            'status'          => 'sending',
-            'ai_generated'    => true,
+            'sender' => 'user',
+            'message' => $aiResponse,
+            'type' => $image ? 'image' : 'text',
+            'media_url' => $image?->url(),
+            'sales_material_id' => $image?->id,
+            'status' => 'sending',
+            'ai_generated' => true,
+            'automation_reply_state' => DeliverAutomatedReplyJob::QUEUED,
             'automation_purpose' => match (true) {
                 $handingOver => 'handover',
-                $unheard     => self::AUDIO_NOT_HEARD,
-                default      => 'reply',
+                $unheard => self::AUDIO_NOT_HEARD,
+                default => 'reply',
             },
         ];
         $message = $replyTo === null
             ? Message::create($attributes)
             : Message::firstOrCreate(['reply_to_message_id' => $replyTo], $attributes);
-        if (!$message->wasRecentlyCreated) {
-            return;
+        if ($message->wasRecentlyCreated) {
+            DeliverAutomatedReplyJob::dispatch($message->id)->afterCommit();
         }
-
-        // The image goes only with the AI's own words, which are its caption.
-        $result = null;
-        $image = $material && !$handingOver && !$callbackReplaced ? $material->dataUrl() : null;
-        if ($image) {
-            $message->update(['type' => 'image', 'media_url' => $material->url(), 'sales_material_id' => $material->id]);
-            $result = $whatsApp->sendImageMessage(
-                $this->conversation->telefone,
-                $image,
-                $aiResponse,
-                $this->conversation->empresa_id,
-                $channel,
-                $message,
-            );
-        }
-
-        // No image, or it didn't go: the words alone still answer the contact.
-        if (!($result['success'] ?? false)) {
-            if ($image) {
-                $message->update(['type' => 'text', 'media_url' => null, 'sales_material_id' => null]);
-            }
-            $result = $whatsApp->sendTextMessage(
-                $this->conversation->telefone,
-                $aiResponse,
-                $this->conversation->empresa_id,
-                $channel,
-                $message,
-            );
-        }
-
-        if ($result['success'] ?? false) {
-            $this->conversation->lead?->markApproached();
-
-            $message->update(['provider_message_id' => $result['data']['id'] ?: null]);
-            $message->advanceStatus(WhatsAppService::localStatus($result['data']['status']));
-
-            if (!$handingOver) {
-                app(SilenceFollowUp::class)->watch($this->conversation, $message);
-            }
-        } else {
-            $message->advanceStatus('failed', $result['code'] ?? null);
-        }
-    }
-
-    /** By the size of the text: at least 2s, at most the configured ceiling (0 turns it off). */
-    private static function typingSeconds(string $text): int
-    {
-        // The worker is held while it waits: never long enough to reach the job timeout.
-        $max = min(20, max(0, (int) config('services.bot.typing_max_seconds')));
-
-        return min($max, max(2, (int) ceil(mb_strlen($text) / self::TYPING_CHARS_PER_SECOND)));
     }
 
     /**

@@ -68,15 +68,15 @@ class ProspectingAgentAdapter
             return null;
         }
 
-        if ($conversation->whatsappChannel?->agent_id) {
-            $this->policy->auditBlock($conversation, 'channel_agent_required');
-
-            return null;
-        }
-
         if (!$this->enabledFor($empresa)) {
             if ($reason = $this->policy->haltReason($empresa)) {
                 $this->policy->auditBlock($conversation, $reason);
+
+                return null;
+            }
+
+            if ($conversation->whatsappChannel?->agent_id) {
+                $this->policy->auditBlock($conversation, 'channel_agent_required');
 
                 return null;
             }

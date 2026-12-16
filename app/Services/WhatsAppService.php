@@ -148,7 +148,7 @@ class WhatsAppService
      * receipts come back with.
      *
      * @param Closure(WhatsAppChannel, string, string): array $send
-     * @return array{success: true, data: array{id: string, status: string}}|array{success: false, error: string, code?: ?string, retry_after?: ?int}
+     * @return array{success: true, data: array{id: string, status: string}}|array{success: false, error: string, code?: ?string, retry_after?: ?int, ambiguous?: bool}
      */
     private function deliver(string $phone, ?int $empresaId, ?WhatsAppChannel $channel, ?Message $outbound, string $tipo, string $logText, Closure $send): array
     {
@@ -206,11 +206,12 @@ class WhatsAppService
         } catch (\Throwable $e) {
             $code = $e instanceof WuzapiException ? $e->errorCode : null;
             $retryAfter = $e instanceof WuzapiException && $e->isTransient() ? self::RETRY_AFTER_DEFAULT : null;
+            $ambiguous = !$e instanceof WuzapiException || $e->isTransient() || ($e->status ?? 0) >= 500;
 
             Log::error('WhatsApp send failed', ['tipo' => $tipo, 'phone' => $to, 'code' => $code, 'error' => $e->getMessage()]);
             $this->log($empresaId, $to, $logText, $tipo, 'outbound', 'failed', ['error' => $e->getMessage(), 'code' => $code]);
 
-            return ['success' => false, 'error' => $e->getMessage(), 'code' => $code, 'retry_after' => $retryAfter];
+            return ['success' => false, 'error' => $e->getMessage(), 'code' => $code, 'retry_after' => $retryAfter, 'ambiguous' => $ambiguous];
         }
     }
 

@@ -296,7 +296,7 @@ class WhatsAppChannels extends Component
     {
         $this->validate($this->rules() + [
             'agentId' => ['nullable', 'integer', Rule::exists('agents', 'id')->where(
-                fn ($query) => $query->where('empresa_id', $this->empresaId)->where('tipo', Agent::TIPO_ATENDIMENTO)
+                fn ($query) => $query->where('empresa_id', $this->empresaId)->whereIn('tipo', [Agent::TIPO_ATENDIMENTO, Agent::TIPO_PROSPECCAO])
                     ->where('ativo', true)->whereNotNull('published_version_id'),
             )],
         ]);
@@ -357,10 +357,10 @@ class WhatsAppChannels extends Component
         return view('livewire.whatsapp-channels', [
             'channels'  => $channels,
             'agents'    => $this->editingId ? Agent::where('empresa_id', $this->empresaId)
-                ->where('tipo', Agent::TIPO_ATENDIMENTO)
+                ->whereIn('tipo', [Agent::TIPO_ATENDIMENTO, Agent::TIPO_PROSPECCAO])
                 ->where(fn ($query) => $query->where('id', $this->agentId)
                     ->orWhere(fn ($query) => $query->where('ativo', true)->whereNotNull('published_version_id')))
-                ->orderBy('nome')->get(['id', 'nome']) : collect(),
+                ->orderBy('nome')->get(['id', 'nome', 'tipo']) : collect(),
             'linking'   => $linking,
             'linkState' => $linking ? $this->linkState($linking) : null,
             'country'   => Empresa::find($this->empresaId)?->country ?: 'BR',

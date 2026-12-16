@@ -249,10 +249,9 @@ class AIServiceTest extends TestCase
         $this->assertStringContainsString('contato: Pode ser quinta à tarde', $this->sentBody()['messages'][0]['content']);
     }
 
-    public function test_the_contact_sees_typing_for_as_long_as_the_reply_takes(): void
+    public function test_prospect_replay_sends_one_reply_without_simulating_typing(): void
     {
         Sleep::fake();
-        config(['services.bot.typing_max_seconds' => 12]);
         $reply = str_repeat('a', 150);
         $this->fakeClaude([$this->prospectReply($reply)]);
         $this->fakeWuzapi();
@@ -260,13 +259,18 @@ class AIServiceTest extends TestCase
         $conversation->empresa->update(['bot_ativo' => true]);
         WhatsAppChannel::create(['empresa_id' => $conversation->empresa_id, 'provider_account_id' => '7', 'provider_token' => 'token-7', 'nome' => 'Vendas', 'ativo' => true]);
 
-        AutoRespondJob::dispatchSync($conversation, 'Como funciona?');
+        $inbound = $conversation->messages()->create([
+            'sender' => 'lead', 'message' => 'Como funciona?', 'type' => 'text', 'status' => 'delivered',
+        ]);
+        AutoRespondJob::dispatchSync($conversation, $inbound->message, $inbound->id);
+        AutoRespondJob::dispatchSync($conversation, $inbound->message, $inbound->id);
 
-        Sleep::assertSequence([Sleep::for(6)->seconds()]);
+        Sleep::assertSequence([]);
         $requests = Http::recorded()->filter(fn (array $pair) => str_contains($pair[0]->url(), '/chat/'))->values();
         $paths = $requests->map(fn (array $pair) => parse_url($pair[0]->url(), PHP_URL_PATH))->all();
-        $this->assertSame(['/chat/presence', '/chat/send/text'], $paths);
-        $this->assertSame(['Phone' => '5547999998888', 'State' => 'composing'], $requests[0][0]->data());
+        $this->assertSame(['/chat/send/text'], $paths);
+        $this->assertCount(1, $this->sent);
+        $this->assertDatabaseHas('messages', ['sender' => 'user', 'reply_to_message_id' => $inbound->id, 'status' => 'sent']);
     }
 
     public function test_the_owner_is_emailed_once_per_meeting(): void
