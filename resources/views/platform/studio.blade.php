@@ -127,6 +127,7 @@
             @if ($tab === 'projeto')
                 <livewire:agency.project-manager :empresa="$empresa" />
             @elseif ($tab === 'dados')
+                <livewire:admin.edit-company-with-ai :empresa="$empresa" />
                 @include('empresa.partials.settings', ['updateUrl' => route('admin.tenants.update', $empresa), 'requireContactDetails' => false])
                 @include('platform.partials.tenant-danger-zone', ['empresa' => $empresa])
             @elseif ($tab === 'membros')

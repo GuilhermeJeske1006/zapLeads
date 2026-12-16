@@ -10,6 +10,7 @@ use App\Models\SolutionTemplate;
 use App\Models\TenantQuota;
 use App\Models\User;
 use App\Services\Admin\AiAutoSetupService;
+use App\Services\Admin\BriefingCompanyProfile;
 use App\Services\Agency\ProjectDeployment;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\RoleAccessService;
@@ -54,6 +55,10 @@ class CreateTenantWizard extends Component
 
     /** @var array<string, mixed>|null */
     public ?array $aiPlanPreview = null;
+
+    public $companyLogo = null;
+
+    public array $salesMaterials = [];
 
     #[Locked]
     public ?string $aiPreviewRequest = null;
@@ -300,8 +305,22 @@ class CreateTenantWizard extends Component
             return;
         }
 
+        $images = $this->validate([
+            'companyLogo' => 'nullable|image|mimes:jpeg,png,webp|max:2048',
+            'salesMaterials' => 'array|max:8',
+            'salesMaterials.*' => 'array:title,description,file',
+            'salesMaterials.*.title' => 'required|string|max:80',
+            'salesMaterials.*.description' => 'required|string|max:300',
+            'salesMaterials.*.file' => 'required|image|mimes:jpeg,png|max:2048',
+        ]);
+
         try {
-            $summary = app(AiAutoSetupService::class)->executeTenantPlan($this->aiPlanPreview, auth()->user());
+            $summary = app(AiAutoSetupService::class)->executeTenantPlan(
+                $this->aiPlanPreview,
+                auth()->user(),
+                $images['companyLogo'] ?? null,
+                $images['salesMaterials'] ?? [],
+            );
         } catch (InvalidArgumentException $e) {
             $this->addError('aiBriefing', $e->getMessage());
 
@@ -313,6 +332,39 @@ class CreateTenantWizard extends Component
         $this->aiPlanPreview = null;
         $this->aiBriefing = '';
         $this->aiRevisionInstructions = '';
+        $this->reset('companyLogo', 'salesMaterials');
+    }
+
+    public function addSalesMaterial(): void
+    {
+        $this->authorizeSuperAdmin();
+        if (count($this->salesMaterials) < 8) {
+            $this->salesMaterials[] = ['title' => '', 'description' => '', 'file' => null];
+        }
+    }
+
+    public function removeSalesMaterial(int $index): void
+    {
+        $this->authorizeSuperAdmin();
+        unset($this->salesMaterials[$index]);
+        $this->resetValidation();
+    }
+
+    public function addCompanyApproach(): void
+    {
+        $this->authorizeSuperAdmin();
+        if ($this->aiPlanPreview !== null && $this->aiPreviewRequest === null
+            && count($this->aiPlanPreview['company_profile']['abordagens_segmento'] ?? []) < \App\Services\Prospecting\ApproachProfile::MAX_OVERRIDES) {
+            $this->aiPlanPreview['company_profile']['abordagens_segmento'][] = ['segmentos' => '', 'foco' => '', 'exemplos' => ''];
+        }
+    }
+
+    public function removeCompanyApproach(int $index): void
+    {
+        $this->authorizeSuperAdmin();
+        if ($this->aiPreviewRequest === null) {
+            unset($this->aiPlanPreview['company_profile']['abordagens_segmento'][$index]);
+        }
     }
 
     public function updatedAiBriefing(): void
@@ -324,6 +376,7 @@ class CreateTenantWizard extends Component
         $this->aiPlanPreview = null;
         $this->aiRevisionInstructions = '';
         $this->aiFeedback = '';
+        $this->reset('companyLogo', 'salesMaterials');
         $this->resetErrorBag('aiRevisionInstructions');
     }
 
@@ -558,6 +611,11 @@ class CreateTenantWizard extends Component
                     'create_knowledge_base' => $this->createKnowledgeBase,
                     'quota' => $quotaData,
                 ]);
+                if ($this->aiPlanPreview !== null) {
+                    $provisioned['empresa']->update(BriefingCompanyProfile::attributes(
+                        (array) ($this->aiPlanPreview['company_profile'] ?? []),
+                    ));
+                }
                 if ($this->agencyDraft) {
                     app(ProjectDeployment::class)->start($provisioned['empresa'], auth()->user(), $templateSlug);
                 }

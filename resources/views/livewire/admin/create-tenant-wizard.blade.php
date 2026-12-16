@@ -453,7 +453,7 @@
                         </div>
                         <div class="flex flex-wrap gap-2">
                             <button type="button" wire:click="applyPlanToForm" class="ui-btn ui-btn-sm ui-btn-secondary">
-                                Usar dados no formulário manual
+                                Aproveitar dados da empresa no formulário manual
                             </button>
                             <button type="button" wire:click="confirmAiPlan" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-primary">
                                 Criar projeto em rascunho
@@ -512,6 +512,7 @@
                             @endforeach
                         </div>
                     </div>
+                    @include('livewire.admin.partials.ai-company-review')
                     @include('livewire.admin.partials.ai-project-review', ['plan' => $aiPlanPreview])
                 </fieldset>
             @endif

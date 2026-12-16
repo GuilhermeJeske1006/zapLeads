@@ -59,7 +59,7 @@ class StudioDraftGenerator
     ];
 
     /** Kinds that can only be edited (there is a single record per empresa). */
-    private const EDIT_ONLY = ['sales_profile'];
+    private const EDIT_ONLY = ['sales_profile', 'company_settings'];
 
     public function __construct(private readonly AIService $ai, private readonly AiAutoSetupService $setup) {}
 
@@ -74,6 +74,9 @@ class StudioDraftGenerator
             throw new InvalidArgumentException($current === null
                 ? 'Descreva o que deseja criar em 8 a 4.000 caracteres.'
                 : 'Descreva o que deseja alterar em 8 a 4.000 caracteres.');
+        }
+        if ($kind === 'company_settings' && $current !== null) {
+            return $this->companyChanges($empresa, $briefing, $current);
         }
         if ($kind !== 'agent' && !isset(self::FORMS[$kind])) {
             throw new InvalidArgumentException('Tipo de prévia desconhecido.');
@@ -136,6 +139,57 @@ class StudioDraftGenerator
         } catch (JsonException|TypeError) {
             throw new InvalidArgumentException('A IA devolveu uma definição inválida. Detalhe o pedido e gere outra prévia.');
         }
+    }
+
+    private function companyChanges(Empresa $empresa, string $briefing, array $current): array
+    {
+        $schema = [
+            'type' => 'object',
+            'properties' => [
+                'changes' => [
+                    'type' => 'array',
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'field' => ['type' => 'string', 'enum' => array_keys($current)],
+                            'value' => ['type' => ['string', 'null']],
+                        ],
+                        'required' => ['field', 'value'],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            'required' => ['changes'],
+            'additionalProperties' => false,
+        ];
+        $result = app(UsageMeter::class)->within(
+            ['empresa_id' => $empresa->id, 'origem' => 'setup_ia'],
+            fn () => $this->ai->structured(
+                'quality',
+                'Proponha alterações nos dados de uma empresa do ZapLeads. Inclua somente os campos solicitados explicitamente. Não invente fatos nem dados de contato. Use null somente para remover um valor a pedido. Escreva números como texto sem unidades, cores como #RRGGBB e slug em minúsculas com hífens. Se o pedido for ambíguo ou estiver fora dos campos disponíveis, retorne uma lista vazia.',
+                self::prompt(LogRedactor::redact($briefing, maxLength: null), LogRedactor::redact($current, maxLength: null)),
+                $schema,
+                3500,
+                'low',
+            ),
+        );
+        $validator = Validator::make($result ?? [], [
+            'changes' => ['present', 'array', 'max:'.count($current)],
+            'changes.*' => ['required', 'array:field,value'],
+            'changes.*.field' => ['required', 'string', 'distinct', Rule::in(array_keys($current))],
+            'changes.*.value' => ['present', 'nullable', 'string'],
+        ]);
+        if ($validator->fails()) {
+            throw new InvalidArgumentException('A IA não retornou uma prévia válida. Detalhe o pedido e tente novamente.');
+        }
+
+        $changes = [];
+        foreach ($validator->validated()['changes'] as $change) {
+            $value = trim($change['value'] ?? '');
+            $changes[$change['field']] = $value === '' ? null : $value;
+        }
+
+        return $changes;
     }
 
     public const EDIT_INSTRUCTIONS = 'Você está alterando um registro existente: devolva o registro completo, aplique somente as mudanças do pedido e repita sem mudança todos os outros valores do REGISTRO ATUAL.';

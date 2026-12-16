@@ -40,6 +40,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -147,6 +148,7 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
 
     public function test_project_briefing_creates_reviewed_agents_and_wired_workflows_with_homologation_notes(): void
     {
+        Storage::fake('public');
         $primary = [
             'nome' => 'Recepção Aurora', 'tipo' => Agent::TIPO_ATENDIMENTO,
             'objetivo' => 'Triar o atendimento', 'tom' => 'Claro', 'instrucoes' => 'Identifique o veículo e o serviço.',
@@ -164,8 +166,19 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
         $this->fakeClaude([[
             'empresa_nome' => 'Oficina Aurora', 'template_slug' => 'atendimento', 'agent' => $primary,
             'project_json' => json_encode([
+                'company_profile' => [
+                    'nome_vendedor' => 'Equipe Aurora',
+                    'tipo_cliente_alvo' => 'Oficinas e frotistas',
+                    'oferta_principal' => 'Revisão de veículos',
+                    'diferencial' => 'Diagnóstico documentado',
+                    'provas_sociais' => ['Portfólio disponível no site institucional.'],
+                    'contexto_comercial' => ['decisor_alvo' => 'Gestor de frota', 'modulos' => 'Diagnóstico e revisão'],
+                    'abordagens_segmento' => [['segmentos' => 'Frotas', 'foco' => 'Pergunte sobre paradas.']],
+                    'agenda' => ['agenda_dias' => [1, 3], 'agenda_inicio' => '10:00', 'agenda_duracao' => 45, 'agenda_antecedencia_horas' => 0],
+                ],
                 'additional_agents' => [
                     ['key' => 'garantia', 'nome' => 'Analista de garantia', 'tipo' => Agent::TIPO_ESPECIALISTA,
+                        'ferramentas' => ['transferir_atendimento'],
                         'instrucoes' => 'Pergunte a data do serviço e encaminhe à oficina.'] + $primary,
                     ['key' => 'orcamento', 'nome' => 'Consultor de orçamento', 'tipo' => Agent::TIPO_ESPECIALISTA,
                         'instrucoes' => 'Colete modelo, ano e sintoma.'] + $primary,
@@ -192,7 +205,8 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             ->set('aiBriefing', 'Oficina Aurora, com especialistas em orçamento e garantia. Encaminhe garantias para a equipe.')
             ->call('analyzeBriefing')->call('refreshAiPreview')->assertHasNoErrors()
             ->assertSee('Integrar agenda da oficina')->assertSee('Cenários de homologação')
-            ->assertSee('Consultor de orçamento')->assertSee('Recepção de novo lead');
+            ->assertSee('Consultor de orçamento')->assertSee('Recepção de novo lead')
+            ->assertSet('aiPlanPreview.company_profile.diferencial', 'Diagnóstico documentado');
         $this->assertDatabaseMissing('empresas', ['nome' => 'Oficina Aurora']);
 
         $wizard->set('aiPlanPreview.workflows.0.definition_json', str_replace('"garantia","prompt"', '"externo","prompt"', $triage))
@@ -203,15 +217,46 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
         $wizard->set('aiPlanPreview.workflows.0.definition_json', $triage)
             ->set('aiPlanPreview.workflows.0.nome', 'Garantia revisada')
             ->set('aiPlanPreview.additional_agents.0.instrucoes', 'Colete a ordem de serviço antes de transferir.')
+            ->set('aiPlanPreview.company_profile.diferencial', 'Diagnóstico com laudo')
+            ->set('aiPlanPreview.agent.ferramentas', ['consultar_agenda', 'agendar_reuniao'])
+            ->set('aiPlanPreview.modulos', ['agenda', 'empresa', 'prospeccao', 'simulador'])
+            ->set('companyLogo', UploadedFile::fake()->image('logo.png'))
+            ->call('addSalesMaterial')
+            ->set('salesMaterials.0.title', 'Laudo de diagnóstico')
+            ->set('salesMaterials.0.description', 'Amostra aprovada para atendimento.')
+            ->set('salesMaterials.0.file', UploadedFile::fake()->image('laudo.jpg'))
             ->call('confirmAiPlan')->assertHasNoErrors()->assertSee('Garantia revisada');
 
         $empresa = Empresa::where('nome', 'Oficina Aurora')->sole();
         $this->assertFalse((bool) $empresa->bot_ativo);
         $this->assertFalse($empresa->agent_engine_ativo);
+        $this->assertFalse($empresa->agenda_ativa);
+        $this->assertSame([1, 3], $empresa->agenda_dias);
+        $this->assertSame(45, $empresa->agenda_duracao);
+        $this->assertSame(0, $empresa->agenda_antecedencia_horas);
+        $this->assertSame('Diagnóstico com laudo', $empresa->diferencial);
+        $this->assertSame(['Portfólio disponível no site institucional.'], $empresa->provas_sociais);
+        $this->assertSame('Gestor de frota', $empresa->contexto_comercial['decisor_alvo']);
+        $this->assertSame('Frotas', $empresa->abordagens_segmento[0]['segmentos']);
+        $this->assertEqualsCanonicalizing(['dashboard', 'agenda', 'empresa', 'prospeccao', 'simulador'], $empresa->modulos_habilitados);
+        Storage::disk('public')->assertExists($empresa->logo);
+        $material = $empresa->salesMaterials()->sole();
+        $this->assertSame('Laudo de diagnóstico', $material->titulo);
+        Storage::disk('public')->assertExists($material->path);
+        $knowledge = Document::where('empresa_id', $empresa->id)->where('titulo', 'Perfil comercial do briefing')->sole();
+        $this->assertStringContainsString('Diagnóstico com laudo', $knowledge->content);
         $agents = Agent::where('empresa_id', $empresa->id)->get()->keyBy('nome');
         $this->assertCount(3, $agents);
         $this->assertSame([null, null, null], $agents->pluck('published_version_id')->all());
         $specialist = $agents['Analista de garantia'];
+        $this->assertSame(['transferir_atendimento'], $specialist->tools()->pluck('name')->all());
+        $this->assertEqualsCanonicalizing(
+            ['consultar_agenda', 'agendar_reuniao'],
+            $agents['Recepção Aurora']->tools()->pluck('name')->all(),
+        );
+        $this->assertSame(2, $agents['Recepção Aurora']->versions()->where('status', 'draft')->sole()->config['limites']['max_tool_calls']);
+        $this->assertTrue((bool) $empresa->tools()->where('name', 'agendar_reuniao')->sole()->requires_approval);
+        $this->assertSame([$knowledge->knowledge_base_id], $specialist->versions()->sole()->config['base_conhecimento_ids']);
         $this->assertSame('Colete a ordem de serviço antes de transferir.', $specialist->versions()->sole()->config['instrucoes']);
         $this->assertEqualsCanonicalizing(
             [$specialist->id, $agents['Consultor de orçamento']->id],
@@ -318,6 +363,7 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             ['changes_json' => json_encode(['workflows' => [$invalidWorkflow]], JSON_THROW_ON_ERROR)],
             ['changes_json' => json_encode([
                 'agent' => ['tom' => 'Direto e calmo'],
+                'company_profile' => ['contexto_comercial' => ['decisor_alvo' => 'Gestor da frota']],
                 'workflows' => [$revisedWorkflow],
             ], JSON_THROW_ON_ERROR)],
         ], requests: $requests);
@@ -328,6 +374,8 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             ->call('analyzeBriefing')->call('refreshAiPreview')->assertHasNoErrors()
             ->assertSee('Editar prévia com IA')
             ->set('aiPlanPreview.empresa_nome', 'Oficina Aurora Revisada')
+            ->set('aiPlanPreview.company_profile.diferencial', 'Laudo por escrito')
+            ->set('aiPlanPreview.company_profile.contexto_comercial.regiao_atendimento', 'Curitiba')
             ->set('aiPlanPreview.agent.instrucoes', 'Peça também o número da ordem de serviço.');
         $currentPlan = $wizard->get('aiPlanPreview');
         $instructions = 'Ajuste o tom e renomeie o fluxo de triagem.';
@@ -358,6 +406,9 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             ->assertSee('Prévia atualizada pela IA.')
             ->assertSet('aiRevisionInstructions', '')
             ->assertSet('aiPlanPreview.empresa_nome', 'Oficina Aurora Revisada')
+            ->assertSet('aiPlanPreview.company_profile.diferencial', 'Laudo por escrito')
+            ->assertSet('aiPlanPreview.company_profile.contexto_comercial.regiao_atendimento', 'Curitiba')
+            ->assertSet('aiPlanPreview.company_profile.contexto_comercial.decisor_alvo', 'Gestor da frota')
             ->assertSet('aiPlanPreview.agent.tom', 'Direto e calmo')
             ->assertSet('aiPlanPreview.agent.instrucoes', $currentPlan['agent']['instrucoes'])
             ->assertSet('aiPlanPreview.suggestions', $currentPlan['suggestions'])
@@ -427,8 +478,18 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             'nome' => 'Auto Peças Sul',
             'slug' => 'auto-pecas-sul-' . Str::lower(Str::random(5)),
             'ativo' => true,
+            'diferencial' => 'Conferência de compatibilidade por chassi',
+        ]);
+        $tool = app(IntegrationHub::class)->registerTool($empresa, [
+            'name' => 'transferir_atendimento',
+            'description' => 'Encaminha para o especialista de peças.',
+            'handler_type' => Tool::HANDLER_INTERNAL,
+            'operation' => ['action' => 'handoff'],
+            'input_schema' => ['type' => 'object'],
+            'risk' => Tool::RISK_WRITE_SAFE,
         ]);
 
+        $requests = [];
         $this->fakeClaude([[
             'nome' => 'Consultor de Peças',
             'tipo' => Agent::TIPO_ATENDIMENTO,
@@ -439,7 +500,8 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             'catalogo' => true,
             'handoff' => true,
             'max_caracteres' => 280,
-        ]]);
+            'ferramentas' => ['transferir_atendimento', 'consultar_agenda'],
+        ]], requests: $requests);
 
         $form = Livewire::actingAs($superadmin)
             ->test(AgentsManager::class, ['empresa' => $empresa])
@@ -447,8 +509,11 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             ->call('generateDraftFromBriefing')
             ->assertHasNoErrors()
             ->assertSet('novoTier', 'fast')
+            ->assertSet('novasFerramentas', ['transferir_atendimento'])
             ->assertSee('Criar rascunho');
         $this->assertFalse(Agent::where('empresa_id', $empresa->id)->exists());
+        $body = json_decode((string) $requests[0]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertStringContainsString('Conferência de compatibilidade por chassi', $body['messages'][0]['content']);
 
         $form->set('novoNome', 'Consultor de Peças Revisado')
             ->call('createAgent')
@@ -458,6 +523,8 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
         $this->assertSame('Consultor de Peças Revisado', $agent->nome);
         $this->assertNull($agent->publishedVersion());
         $this->assertSame('fast', $agent->versions()->sole()->config['tier']);
+        $this->assertSame($tool->id, $agent->tools()->sole()->id);
+        $this->assertSame(2, $agent->versions()->sole()->config['limites']['max_tool_calls']);
     }
 
     public function test_studio_transcribes_audio_and_generates_editable_workflow_draft(): void

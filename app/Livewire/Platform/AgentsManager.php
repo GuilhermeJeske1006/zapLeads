@@ -13,6 +13,7 @@ use App\Services\Agents\AgentService;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\RoleAccessService;
 use App\Services\Tools\IntegrationHub;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -40,6 +41,7 @@ class AgentsManager extends Component
     public int $novoMaxCaracteres = 300;
     public bool $novoCatalogo = true;
     public bool $novoHandoff = true;
+    public array $novasFerramentas = [];
 
     public string $aiPersona = '';
 
@@ -161,6 +163,7 @@ class AgentsManager extends Component
         $this->novoMaxCaracteres = $spec['max_caracteres'];
         $this->novoCatalogo = $spec['catalogo'];
         $this->novoHandoff = $spec['handoff'];
+        $this->novasFerramentas = $spec['ferramentas'];
         $this->feedback = 'Prévia preenchida. Revise os campos e crie o rascunho.';
     }
 
@@ -530,18 +533,31 @@ class AgentsManager extends Component
             $this->validate([
                 'novoTier' => 'required|in:quality,fast',
                 'novoMaxCaracteres' => 'required|integer|min:80|max:1000',
+                'novasFerramentas' => 'array|list',
+                'novasFerramentas.*' => 'string|distinct',
             ]);
             $config += [
                 'tier' => $this->novoTier,
                 'max_caracteres' => $this->novoMaxCaracteres,
                 'catalogo' => $this->novoCatalogo,
                 'handoff' => $this->novoHandoff,
+                'ferramentas' => $this->novasFerramentas,
             ];
+            if ($this->novasFerramentas !== []) {
+                $config['limites'] = ['max_steps' => 2, 'max_tool_calls' => 2];
+            }
         }
 
         try {
             $service = app(AgentService::class);
-            $agent = $service->create($this->empresa, $this->novoNome, $config, $this->novoTipo);
+            $agent = DB::transaction(function () use ($service, $config) {
+                $agent = $service->create($this->empresa, $this->novoNome, $config, $this->novoTipo);
+                if (!empty($config['ferramentas'])) {
+                    $this->syncAgentTools($agent, $config['ferramentas']);
+                }
+
+                return $agent;
+            });
 
             if ($publishNow) {
                 $version = $service->publish($agent);
@@ -561,7 +577,7 @@ class AgentsManager extends Component
         }
 
         $this->reset('novoNome', 'novasInstrucoes', 'novoObjetivo', 'novoTom', 'novoTier', 'novoMaxCaracteres',
-            'novoCatalogo', 'novoHandoff', 'aiAgentDraft', 'aiBriefing');
+            'novoCatalogo', 'novoHandoff', 'novasFerramentas', 'aiAgentDraft', 'aiBriefing');
         $this->novoTipo = Agent::TIPO_ATENDIMENTO;
         $this->selectAgent($agent->id);
         $this->feedback = $publishNow

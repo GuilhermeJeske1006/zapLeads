@@ -218,6 +218,17 @@
                             <label class="text-sm text-gray-300"><input type="checkbox" wire:model="novoCatalogo"> Usar catálogo</label>
                             <label class="text-sm text-gray-300"><input type="checkbox" wire:model="novoHandoff"> Permitir encaminhamento humano</label>
                         </div>
+                        @if ($availableTools->isNotEmpty())
+                            <fieldset class="flex flex-wrap gap-4 text-sm text-gray-300">
+                                <legend class="ui-label mb-2">Ferramentas da empresa</legend>
+                                @foreach ($availableTools as $tool)
+                                    <label class="flex items-center gap-2">
+                                        <input type="checkbox" value="{{ $tool->name }}" wire:model="novasFerramentas">
+                                        {{ str_replace('_', ' ', $tool->name) }}
+                                    </label>
+                                @endforeach
+                            </fieldset>
+                        @endif
                     @endif
                     <div class="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-gray-800">
                         <button type="button" wire:click="createAgent" wire:loading.attr="disabled" class="ui-btn ui-btn-secondary">

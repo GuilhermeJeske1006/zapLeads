@@ -5,6 +5,7 @@
     }
     $roles = ['principal' => 'Atendimento principal', 'especialista' => 'Especialista', 'prospeccao' => 'Prospecção'];
     $triggers = ['message.received' => 'Mensagem recebida', 'lead.created' => 'Novo lead', 'manual' => 'Execução manual'];
+    $toolPresets = \App\Services\Tools\ToolPresets::definitions();
 @endphp
 
 @if ($agents !== [])
@@ -38,6 +39,15 @@
                         <input type="checkbox" wire:model="aiPlanPreview.{{ $path }}.handoff"> Permitir encaminhamento humano
                     </label>
                 </div>
+                <fieldset class="flex flex-wrap gap-4 text-xs text-gray-200">
+                    <legend class="ui-label mb-2">Ferramentas internas</legend>
+                    @foreach (\App\Services\Admin\AiAutoSetupService::BRIEFING_TOOLS as $name)
+                        <label class="flex items-center gap-2">
+                            <input type="checkbox" value="{{ $name }}" wire:model="aiPlanPreview.{{ $path }}.ferramentas">
+                            {{ $toolPresets[$name]['label'] }}
+                        </label>
+                    @endforeach
+                </fieldset>
             </details>
         @endforeach
     </section>

@@ -1,5 +1,5 @@
 @php($deletionErrors = $errors->getBag('tenantDeletion'))
-<section class="ui-card mt-6 space-y-5 border border-red-900/60" aria-labelledby="tenant-danger-heading">
+<section id="excluir-empresa" class="ui-card mt-6 scroll-mt-6 space-y-5 border border-red-900/60" aria-labelledby="tenant-danger-heading">
     <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 id="tenant-danger-heading" class="text-lg font-semibold text-white">Status e exclusão da empresa</h2>
         @if ($empresa->ativo)

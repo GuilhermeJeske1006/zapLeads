@@ -20,9 +20,9 @@
 
         <ul class="divide-y divide-gray-800">
             @forelse ($empresas as $empresa)
-                <li>
+                <li class="flex flex-wrap items-center justify-between gap-x-3 px-3 py-2">
                     <a href="{{ route('admin.tenants.studio', $empresa) }}"
-                       class="block rounded-lg px-3 py-3 hover:bg-gray-800 focus-visible:outline focus-visible:outline-violet-400">
+                       class="min-w-0 flex-1 rounded-lg py-2 hover:bg-gray-800 focus-visible:outline focus-visible:outline-violet-400">
                         <span class="block break-words text-sm font-semibold text-white">
                             {{ $empresa->nome }}
                             @unless ($empresa->ativo) <span class="ui-badge ui-badge-red ml-1">Inativa</span> @endunless
@@ -33,6 +33,12 @@
                             @if ($empresa->user) · {{ $empresa->user->email }} @endif
                         </span>
                     </a>
+                    <div class="flex flex-wrap gap-2 py-1">
+                        <a href="{{ route('admin.tenants.studio', $empresa) }}#editar-com-ia"
+                           class="ui-btn ui-btn-sm ui-btn-secondary" aria-label="Editar {{ $empresa->nome }}">Editar</a>
+                        <a href="{{ route('admin.tenants.studio', $empresa) }}#excluir-empresa"
+                           class="ui-btn ui-btn-sm ui-btn-danger" aria-label="Excluir {{ $empresa->nome }}">Excluir</a>
+                    </div>
                 </li>
             @empty
                 <li class="px-3 py-4 text-sm text-gray-400">Nenhuma empresa encontrada.</li>

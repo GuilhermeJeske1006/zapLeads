@@ -17,7 +17,18 @@ class UpdateEmpresaRequest extends FormRequest
     public function rules(): array
     {
         $contactPresence = $this->routeIs('admin.tenants.update') ? 'nullable' : 'required';
+        $empresaId = $this->route('empresa')?->id ?? app(TenantContext::class)->id() ?? $this->user()?->resolvedEmpresa()?->id;
 
+        return [
+            ...self::settingsRules($empresaId, $contactPresence),
+            'logo' => 'nullable|image|mimes:jpeg,png,webp|max:2048',
+            'anthropic_api_key' => ['nullable', 'string', 'max:255'],
+            'clear_anthropic_api_key' => ['nullable', 'boolean'],
+        ];
+    }
+
+    public static function settingsRules(?int $empresaId, string $contactPresence = 'nullable'): array
+    {
         return [
             'nome' => 'nullable|string|max:255',
             'whatsapp' => "{$contactPresence}|string|max:20",
@@ -30,16 +41,11 @@ class UpdateEmpresaRequest extends FormRequest
                 'nullable',
                 'string',
                 'max:100',
-                Rule::unique('empresas', 'slug')->ignore(
-                    $this->route('empresa')?->id ?? app(TenantContext::class)->id() ?? $this->user()?->resolvedEmpresa()?->id
-                ),
+                Rule::unique('empresas', 'slug')->ignore($empresaId),
             ],
-            'logo' => 'nullable|image|mimes:jpeg,png,webp|max:2048',
             'painel_cor_primaria' => ['nullable', 'string', 'regex:/\A#[0-9a-fA-F]{6}\z/'],
             'painel_cor_fundo' => ['nullable', 'string', 'regex:/\A#[0-9a-fA-F]{6}\z/'],
             'painel_fonte' => ['nullable', 'string', Rule::in(array_keys(Empresa::PANEL_FONTS))],
-            'anthropic_api_key' => ['nullable', 'string', 'max:255'],
-            'clear_anthropic_api_key' => ['nullable', 'boolean'],
         ];
     }
 }
