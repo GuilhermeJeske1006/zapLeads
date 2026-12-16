@@ -91,7 +91,7 @@ class CallbackService
             $recipient = null;
             if ($status === 'scheduled') {
                 $recipient = Conversation::firstOrCreate(
-                    ['empresa_id' => $conversation->empresa_id, 'telefone_e164' => $phone],
+                    ['empresa_id' => $conversation->empresa_id, 'channel_scope_id' => $conversation->channel_scope_id, 'telefone_e164' => $phone],
                     ['telefone' => $phone, 'lead_id' => $lead->id, 'nome_contato' => $request['nome'] ?? null,
                         'whatsapp_channel_id' => $conversation->whatsapp_channel_id, 'status' => 'active'],
                 );

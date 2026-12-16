@@ -58,13 +58,13 @@
                 @elseif ($qrCodeUrl)
                     <div class="flex flex-col sm:flex-row gap-5 items-start">
                         <img src="{{ $qrCodeUrl }}" alt="{{ __('messages.whatsapp_connect_qr_alt') }}"
-                             class="w-56 h-56 rounded-lg bg-white p-2 shrink-0">
-                        <div class="space-y-4 text-sm">
+                             class="w-48 h-48 sm:w-56 sm:h-56 max-w-full rounded-lg bg-white p-2 shrink-0">
+                        <div class="space-y-4 text-sm min-w-0 flex-1">
                             <p class="text-gray-300">{{ __('messages.whatsapp_connect_scan_steps') }}</p>
 
                             <form wire:submit="pedirCodigo" class="space-y-2">
                                 <label for="pairing-phone-link" class="ui-label">{{ __('messages.whatsapp_connect_use_code') }}</label>
-                                <div class="flex gap-2">
+                                <div class="flex flex-wrap sm:flex-nowrap gap-2">
                                     <input id="pairing-phone-link" wire:model="pairingPhone" type="tel" inputmode="tel" placeholder="(47) 99999-0000"
                                         class="ui-control flex-1 min-w-0" @error('pairingPhone') aria-invalid="true" aria-describedby="pairing-phone-link-error" @enderror>
                                     <button type="submit"
@@ -115,6 +115,20 @@
                     <input wire:model="isDefault" type="checkbox" class="rounded border-gray-600 bg-gray-800 text-green-500">
                     {{ __('messages.channel_default') }}
                 </label>
+
+                @if ($editingId)
+                    <div>
+                        <label for="channel-agent" class="ui-label">{{ __('messages.whatsapp_channel_agent') }}</label>
+                        <select id="channel-agent" wire:model="agentId" class="ui-control">
+                            <option value="">{{ __('messages.whatsapp_channel_agent_default') }}</option>
+                            @foreach ($agents as $agent)
+                                <option value="{{ $agent->id }}">{{ $agent->nome }}</option>
+                            @endforeach
+                        </select>
+                        <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_agent_hint') }}</p>
+                        @error('agentId') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                    </div>
+                @endif
 
                 @unless ($editingId)
                     <div>
@@ -221,7 +235,7 @@
             <h4 class="text-sm font-medium text-gray-300">{{ __('messages.whatsapp_channels_list') }}</h4>
 
             <div class="overflow-x-auto">
-                <table class="ui-table">
+                <table class="ui-table ui-table-compact">
                     <thead>
                         <tr>
                             <th scope="col">{{ __('messages.whatsapp_col_name') }}</th>
@@ -247,6 +261,9 @@
                             <tr class="hover:bg-gray-800/30 align-top">
                                 <td>
                                     <span class="font-medium text-white">{{ $channel->nome }}</span>
+                                    @if ($channel->agent)
+                                        <span class="block text-xs text-gray-400">{{ $channel->agent->nome }}</span>
+                                    @endif
                                     @if ($channel->is_default && !$legacy)
                                         <span class="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-green-900/50 text-green-400 border border-green-800">{{ __('messages.whatsapp_default_badge') }}</span>
                                     @endif

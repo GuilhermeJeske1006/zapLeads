@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use Anthropic\Client as AnthropicClient;
 use App\Jobs\AutoRespondJob;
 use App\Livewire\Chat\ChatPanel;
+use App\Livewire\WhatsAppChannels;
 use App\Models\AgencyProject;
 use App\Models\Agent;
 use App\Models\AgentRun;
@@ -23,6 +24,7 @@ use App\Services\Agents\AgentConfig;
 use App\Services\Agents\AgentEngine;
 use App\Services\Agents\AgentService;
 use App\Services\Autopilot\OperationHealth;
+use App\Services\InboundMessageService;
 use App\Services\Operations\KillSwitchService;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Handler\MockHandler;
@@ -30,6 +32,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
 use Livewire\Livewire;
@@ -441,6 +444,72 @@ class AgentEngineTest extends TestCase
         $result = app(AgentEngine::class)->reply($convB, 'Oi');
         $this->assertSame('legacy', $result['engine']);
         $this->assertStringNotContainsString('SEGREDO_TENANT_A', $this->sentBody()['system']);
+    }
+
+    public function test_department_numbers_route_independent_threads_and_send_a_validated_redirect(): void
+    {
+        config(['agents.engine_enabled' => true]);
+        $this->fakeWuzapi();
+        Bus::fake([\App\Jobs\ProcessInboundMessageJob::class]);
+        [$empresa, $legacy] = $this->customerConversation(['agent_engine_ativo' => true, 'locale' => 'pt_BR']);
+        [$otherEmpresa, $otherConversation] = $this->customerConversation();
+        $service = app(AgentService::class);
+
+        $sales = $service->create($empresa, 'Vendas', ['instrucoes' => 'Cuide das vendas.']);
+        $support = $service->create($empresa, 'Suporte', ['instrucoes' => 'Cuide do suporte.']);
+        $unrelated = $service->create($otherEmpresa, 'Outra empresa', ['instrucoes' => 'Atendimento externo.']);
+        foreach ([$sales, $support, $unrelated] as $agent) {
+            $service->publish($agent);
+        }
+
+        $salesChannel = $legacy->whatsappChannel;
+        $supportChannel = $empresa->whatsappChannels()->create([
+            'nome' => 'Suporte', 'numero' => '+5547999991111', 'ativo' => true,
+            'provider_account_id' => 'support', 'provider_token' => 'support-token',
+        ]);
+        $otherChannel = $otherConversation->whatsappChannel;
+        $otherChannel->update(['agent_id' => $unrelated->id]);
+
+        Livewire::actingAs($empresa->user)->test(WhatsAppChannels::class, ['empresaId' => $empresa->id])
+            ->call('editar', $salesChannel->id)
+            ->set('agentId', $unrelated->id)->call('salvar')->assertHasErrors('agentId')
+            ->set('agentId', $sales->id)->call('salvar')->assertHasNoErrors();
+        $salesChannel->refresh();
+        $supportChannel->update(['agent_id' => $support->id]);
+
+        $inbound = app(InboundMessageService::class);
+        $salesMessage = $inbound->store($salesChannel, $legacy->telefone, 'Preciso de suporte', 'sales-in', null);
+        $supportMessage = $inbound->store($supportChannel, $legacy->telefone, 'Meu acesso travou', 'support-in', null);
+        $this->assertNotSame($salesMessage->conversation_id, $supportMessage->conversation_id);
+        $this->assertNotSame($legacy->id, $salesMessage->conversation_id);
+        $this->assertSame($salesMessage->id, $inbound->store($salesChannel, $legacy->telefone, 'Preciso de suporte', 'sales-in', null)->id);
+
+        $this->fakeClaude([
+            $this->answer(['mensagem' => '', 'precisa_humano' => false, 'whatsapp_destino_id' => $supportChannel->id]),
+            $this->answer(['mensagem' => 'Posso ajudar com seu acesso.', 'precisa_humano' => false, 'whatsapp_destino_id' => $otherChannel->id]),
+        ]);
+        AutoRespondJob::dispatchSync($salesMessage->conversation, $salesMessage->message, $salesMessage->id);
+        AutoRespondJob::dispatchSync($supportMessage->conversation, $supportMessage->message, $supportMessage->id);
+
+        $this->assertStringContainsString('Cuide das vendas.', $this->sentBody(0)['system']);
+        $this->assertStringContainsString('Cuide do suporte.', $this->sentBody(1)['system']);
+        $this->assertStringNotContainsString('Outra empresa', $this->sentBody(0)['system']);
+        $this->assertSame($sales->id, $salesMessage->conversation->fresh()->agent_id);
+        $this->assertSame($support->id, $supportMessage->conversation->fresh()->agent_id);
+        Http::assertSent(fn ($request) => $request->hasHeader('Token', $salesChannel->provider_token)
+            && str_contains($request['Body'] ?? '', 'https://wa.me/5547999991111'));
+        Http::assertSent(fn ($request) => $request->hasHeader('Token', $supportChannel->provider_token)
+            && ($request['Body'] ?? '') === 'Posso ajudar com seu acesso.');
+
+        $chat = Livewire::actingAs($empresa->user)->test(ChatPanel::class)
+            ->call('selectConversation', $salesMessage->conversation_id)
+            ->call('changeChannel', $supportChannel->id)
+            ->call('prepareChannelRedirect', $supportChannel->id)
+            ->assertSet('newMessage', 'Continue o atendimento com Suporte por este WhatsApp: https://wa.me/5547999991111');
+        $this->assertSame($salesChannel->id, $salesMessage->conversation->fresh()->whatsapp_channel_id);
+
+        $supportChannel->update(['ativo' => false]);
+        $chat->set('newMessage', '')->call('prepareChannelRedirect', $supportChannel->id)->assertSet('newMessage', '');
     }
 
     public function test_agent_config_validation_rejects_invalid_and_unregistered_fields(): void

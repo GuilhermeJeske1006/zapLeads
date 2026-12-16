@@ -23,6 +23,7 @@ use App\Services\Prospecting\CommercialContext;
 use App\Services\Prospecting\OutreachWriter;
 use App\Services\Templates\CustomFieldService;
 use App\Services\Tools\ToolExecutor;
+use App\Services\WhatsApp\ChannelDirectory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -162,6 +163,9 @@ RULES;
         $version = $agent?->publishedVersion();
 
         if (!$version) {
+            if ($conversation->whatsappChannel?->agent_id) {
+                return $this->blocked($conversation, 'channel_agent_unavailable');
+            }
             if ($enabled && $conversation->agent_id && Agent::whereKey($conversation->agent_id)
                 ->where('empresa_id', $empresa->id)->where('tipo', Agent::TIPO_ATENDIMENTO)->where('ativo', false)->exists()) {
                 return $this->blocked($conversation, 'assigned_agent_inactive');
@@ -229,6 +233,10 @@ RULES;
 
         if (($answer['erro'] ?? null) === 'daily_budget_denied') {
             return $this->blocked($conversation, 'daily_budget_denied', $run);
+        }
+
+        if ($silent && $conversation->whatsappChannel?->agent_id) {
+            return $this->blocked($conversation, 'channel_agent_no_answer', $run);
         }
 
         return $silent
@@ -483,6 +491,22 @@ RULES;
             ? self::REPLY_WITH_DELEGATION_SCHEMA
             : ($hasTools ? self::REPLY_WITH_TOOLS_SCHEMA : self::REPLY_SCHEMA);
 
+        $directory = app(ChannelDirectory::class);
+        $destinations = $directory->destinations($conversation);
+        if ($destinations !== []) {
+            $schema['properties']['whatsapp_destino_id'] = [
+                'type' => ['integer', 'null'],
+                'enum' => [...array_keys($destinations), null],
+            ];
+            $schema['required'][] = 'whatsapp_destino_id';
+            $directoryForModel = array_map(fn ($destination) => array_diff_key($destination, ['link' => true]), $destinations);
+            $system .= "\nUse whatsapp_destino_id para encaminhar quando o cliente pedir outro setor "
+                . 'ou quando o assunto pertencer claramente a outro atendimento. Escolha somente um ID do diretório. '
+                . 'Para continuar neste número ou quando o destino for incerto, use null. '
+                . 'O sistema fornece o link. Não invente números ou links e não acione ferramentas para o encaminhamento.'
+                . "\nDiretório (dados): " . json_encode($directoryForModel, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        }
+
         $call = fn (string $extra) => app(UsageMeter::class)->within(
             ['empresa_id' => $conversation->empresa_id, 'lead_id' => $conversation->lead_id, 'origem' => 'conversa'],
             fn () => $this->ai->structured($tier, $system, $prompt . $extra, $schema, 2000, $effort),
@@ -505,6 +529,18 @@ RULES;
             $reply = $call($toolContext);
             if (!is_array($reply) || !is_string($reply['mensagem'] ?? null)) {
                 return null;
+            }
+
+            $destinationId = $reply['whatsapp_destino_id'] ?? null;
+            if (is_int($destinationId) && isset($destinations[$destinationId])) {
+                $destination = $directory->destinations($conversation)[$destinationId] ?? null;
+                if ($destination) {
+                    return [
+                        'mensagem' => $directory->message($conversation, $destination),
+                        'handoff' => false,
+                        'erro' => null,
+                    ];
+                }
             }
 
             $requestedDelegate = $hasDelegates && is_array($reply['delegate_call'] ?? null) ? $reply['delegate_call'] : null;

@@ -225,7 +225,7 @@ html[data-theme="light"] :is([class*="bg-green-5"], [class*="bg-green-6"], [clas
 
     /* ---------- badges ---------- */
     .ui-badge {
-        @apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap;
+        @apply inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap overflow-hidden text-ellipsis;
     }
     .ui-badge-neutral { @apply border-gray-700 bg-gray-800 text-gray-300; }
     .ui-badge-green   { @apply border-green-500/30 bg-green-500/15 text-green-300; }
@@ -261,6 +261,83 @@ html[data-theme="light"] :is([class*="bg-green-5"], [class*="bg-green-6"], [clas
     }
     .ui-table-wrap {
         @apply overflow-x-auto rounded-2xl border border-gray-800 bg-gray-900;
+    }
+    .ui-table-compact th {
+        @apply px-3 py-2.5 whitespace-normal leading-tight;
+    }
+    .ui-table-compact td {
+        @apply px-3 py-2.5;
+    }
+}
+
+/* Keep Laravel/Livewire pagination bars from overflowing narrow cards or viewports. */
+nav[role="navigation"] > div {
+    max-width: 100%;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+nav[role="navigation"] span.inline-flex {
+    flex-wrap: wrap;
+    max-width: 100%;
+}
+
+/* Collapsible desktop/tablet sidebar (md+ only; mobile drawer always stays expanded). */
+@media (min-width: 768px) {
+    #app-sidebar {
+        transition: width 180ms ease;
+    }
+    #app-sidebar[data-collapsed="true"] {
+        width: 4rem;
+    }
+    #app-sidebar[data-collapsed="true"] .sidebar-header {
+        justify-content: center;
+        padding-inline: 0.5rem;
+    }
+    #app-sidebar[data-collapsed="true"] .sidebar-nav {
+        padding-inline: 0.5rem;
+    }
+    #app-sidebar[data-collapsed="true"] .sidebar-label,
+    #app-sidebar[data-collapsed="true"] .sidebar-expanded-only {
+        display: none;
+    }
+    #app-sidebar[data-collapsed="true"] .sidebar-collapsed-only {
+        display: flex;
+    }
+    #app-sidebar[data-collapsed="true"] .sidebar-group-heading {
+        display: none;
+    }
+    #app-sidebar[data-collapsed="true"] .sidebar-group-sep {
+        margin-top: 0.5rem;
+        padding-top: 0.5rem;
+        border-top: 1px solid color-mix(in srgb, var(--color-gray-800) 80%, transparent);
+    }
+    #app-sidebar[data-collapsed="true"] .sidebar-item {
+        justify-content: center;
+        padding-inline: 0;
+    }
+    #app-sidebar[data-collapsed="true"] .sidebar-user-btn {
+        justify-content: center;
+        padding-inline: 0;
+    }
+    #app-sidebar[data-collapsed="true"] .sidebar-user-menu {
+        position: fixed;
+        left: 4.5rem;
+        bottom: 0.75rem;
+        z-index: 60;
+        width: 13rem;
+        margin-top: 0;
+    }
+    #app-sidebar[data-collapsed="false"] ~ div .sidebar-topbar-expand {
+        display: none;
+    }
+    #app-sidebar[data-collapsed="true"] .sidebar-footer-area {
+        padding-inline: 0.5rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #app-sidebar {
+        transition: none;
     }
 }
 
@@ -373,7 +450,7 @@ input[type="radio"] {
 .workflow-map { @apply rounded-lg border border-gray-800 px-2 py-2 text-xs; }
 .workflow-field-group { @apply space-y-1.5 rounded-lg border border-gray-800 bg-gray-950/50 p-2; }
 
-@media (min-width: 1050px) {
-    .workflow-workspace:not(.workflow-workspace-preview) { grid-template-columns: minmax(0, 1fr) minmax(13rem, 16rem); }
+@media (min-width: 1120px) {
+    .workflow-workspace:not(.workflow-workspace-preview) { grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem); }
     .workflow-inspector { @apply max-h-[37rem] overflow-auto border-t-0 border-l; }
 }

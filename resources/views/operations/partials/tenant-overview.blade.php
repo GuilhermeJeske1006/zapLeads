@@ -23,7 +23,7 @@
         </div>
     @endif
 
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div class="ui-card">
             <p class="text-xs text-gray-400">{{ __('Agentes / Canais') }}</p>
             <p class="text-2xl font-bold text-white mt-1">{{ $agents->count() }} / {{ $channels->count() }}</p>

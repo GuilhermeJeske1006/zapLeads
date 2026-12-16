@@ -248,6 +248,32 @@ class WhatsAppCloudWebhookTest extends TestCase
         $this->assertSame($this->cloud->id, Conversation::firstOrFail()->whatsapp_channel_id);
     }
 
+    public function test_signed_deliveries_use_separate_threads_for_department_numbers(): void
+    {
+        Bus::fake();
+        $service = app(\App\Services\Agents\AgentService::class);
+        $sales = $service->create($this->empresa, 'Vendas', ['instrucoes' => 'Atenda vendas.']);
+        $support = $service->create($this->empresa, 'Suporte', ['instrucoes' => 'Atenda suporte.']);
+        $service->publish($sales);
+        $service->publish($support);
+        $this->cloud->update(['agent_id' => $sales->id]);
+        $other = $this->channel(WhatsAppChannel::PROVIDER_CLOUD, '444555666', '+5511922222222');
+        $other->update(['agent_id' => $support->id]);
+
+        $message = ['id' => 'wamid.sales', 'from' => '5511988881234', 'type' => 'text', 'text' => ['body' => 'Oi']];
+        $this->deliver([$message])->assertStatus(204);
+        $message['id'] = 'wamid.support';
+        $this->webhook([$message], [], [], '444555666')->assertStatus(204);
+
+        $this->assertDatabaseHas('conversations', [
+            'telefone_e164' => '+5511988881234', 'channel_scope_id' => $this->cloud->id,
+        ]);
+        $this->assertDatabaseHas('conversations', [
+            'telefone_e164' => '+5511988881234', 'channel_scope_id' => $other->id,
+        ]);
+        $this->assertSame(2, Conversation::count());
+    }
+
     public function test_a_sales_image_is_uploaded_to_meta_before_it_is_sent(): void
     {
         Http::fake([
@@ -314,10 +340,10 @@ class WhatsAppCloudWebhookTest extends TestCase
     }
 
     /** A signed Meta delivery for the Cloud channel. */
-    private function webhook(array $messages, array $contacts, array $statuses): TestResponse
+    private function webhook(array $messages, array $contacts, array $statuses, string $phoneId = self::PHONE_ID): TestResponse
     {
         $payload = json_encode(['entry' => [['changes' => [['value' => [
-            'metadata' => ['phone_number_id' => self::PHONE_ID],
+            'metadata' => ['phone_number_id' => $phoneId],
             'contacts' => $contacts,
             'messages' => $messages,
             'statuses' => $statuses,

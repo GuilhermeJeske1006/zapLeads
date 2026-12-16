@@ -49,7 +49,7 @@ class LeadMessenger
             return self::INVALID_PHONE;
         }
 
-        $conversation ??= Conversation::where('empresa_id', $lead->empresa_id)->where('telefone_e164', $phone)->first();
+        $conversation ??= Conversation::where('empresa_id', $lead->empresa_id)->where('telefone_e164', $phone)->latest('last_message_at')->first();
         if ($reason = app(\App\Services\Prospecting\ContactEligibility::class)->reason($lead, $conversation, $purpose === 'prospecting')) {
             return $reason;
         }
@@ -76,9 +76,12 @@ class LeadMessenger
         $body = $template ? $template['template']->render($template['variables']) : $text;
         $image = $template ? null : $imageUrl;
 
-        $conversation ??= Conversation::create([
+        $conversation ??= Conversation::firstOrCreate([
             'empresa_id'          => $lead->empresa_id,
-            'telefone'            => $lead->telefone,
+            'channel_scope_id'    => $channel->agent_id ? $channel->id : 0,
+            'telefone_e164'       => $phone,
+        ], [
+            'telefone'            => $phone,
             'lead_id'             => $lead->id,
             'nome_contato'        => $lead->nome,
             'status'              => 'active',
@@ -117,6 +120,6 @@ class LeadMessenger
             return $current;
         }
 
-        return $lead->empresa->defaultChannel();
+        return $conversation?->channel_scope_id ? null : $lead->empresa->defaultChannel();
     }
 }

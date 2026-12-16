@@ -30,7 +30,7 @@ class NormalizePhones extends Command
 
             DB::table('conversations')->orderBy('id')->get()
                 ->map(fn (object $conversation) => [$conversation, $canonical($conversation)])
-                ->groupBy(fn (array $pair) => $pair[1] === null ? "id:{$pair[0]->id}" : "{$pair[0]->empresa_id}|{$pair[1]}")
+                ->groupBy(fn (array $pair) => $pair[1] === null ? "id:{$pair[0]->id}" : "{$pair[0]->empresa_id}|{$pair[0]->channel_scope_id}|{$pair[1]}")
                 ->each(function (Collection $pairs) use (&$merged) {
                     $merged += $pairs->count() - 1;
                     $this->mergeConversations($pairs->pluck(0), $pairs->first()[1]);

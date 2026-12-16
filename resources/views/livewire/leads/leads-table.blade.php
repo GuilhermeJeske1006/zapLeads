@@ -101,15 +101,15 @@
         <div class="{{ $geoFilterEnabled ? '' : 'hidden' }} mt-4 pt-4 border-t border-gray-800" data-leads-geo-panel>
             <div class="flex flex-wrap items-center gap-3">
                 <div class="flex items-center gap-2 min-w-0">
-                    <span class="text-xs text-gray-400">{{ __('messages.geo_center') }}</span>
+                    <span class="text-xs text-gray-400 shrink-0">{{ __('messages.geo_center') }}</span>
                     @if ($geoLabel)
-                        <span class="text-xs text-amber-300 truncate max-w-[520px]" title="{{ $geoLabel }}">{{ $geoLabel }}</span>
+                        <span class="text-xs text-amber-300 truncate max-w-full sm:max-w-[520px]" title="{{ $geoLabel }}">{{ $geoLabel }}</span>
                     @else
                         <span class="text-xs text-gray-400">{{ __('messages.geo_center_pick') }}</span>
                     @endif
                 </div>
 
-                <div class="ml-auto flex items-end gap-2">
+                <div class="ml-auto flex flex-wrap items-end gap-2">
                     <div>
                         <label for="leads-geo-radius" class="ui-label">{{ __('messages.search_radius') }} (km)</label>
                         <input id="leads-geo-radius" wire:model.live="geoRadiusKm" type="number" min="1" max="200" step="0.5" data-leads-geo-radius
@@ -144,8 +144,8 @@
     {{-- Lista --}}
     <div class="ui-card overflow-hidden p-0">
 
-        {{-- Celular: cards --}}
-        <ul class="md:hidden divide-y divide-gray-800">
+        {{-- Celular e tablet: cards --}}
+        <ul class="lg:hidden divide-y divide-gray-800">
             @forelse ($leads as $lead)
                 @php $waLink = \App\Support\Phone::waMeLink($lead->telefone, $empresa->country); @endphp
                 <li wire:key="lead-card-{{ $lead->id }}" class="p-4 space-y-2">
@@ -189,12 +189,13 @@
         </ul>
 
         {{-- Desktop: tabela --}}
-        <table class="ui-table hidden md:table table-fixed">
+        <div class="hidden lg:block overflow-x-auto">
+        <table class="ui-table ui-table-compact table-fixed min-w-[700px]">
             <colgroup>
-                <col class="w-[34%]">
+                <col class="w-[31%]">
                 <col class="w-[20%]">
                 <col class="w-[14%]">
-                <col class="w-[14%]">
+                <col class="w-[17%]">
                 <col class="w-[18%]">
             </colgroup>
             <thead>
@@ -248,7 +249,7 @@
                         <td>
                             <label for="lead-status-{{ $lead->id }}" class="sr-only">{{ __('messages.funnel_stage_of', ['nome' => $lead->nome]) }}</label>
                             <select id="lead-status-{{ $lead->id }}" wire:change="alterarStatus({{ $lead->id }}, $event.target.value)"
-                                    class="w-full text-xs px-1.5 py-1 rounded-md border bg-transparent cursor-pointer    {{ \App\Models\Lead::statusClasses($lead->status) }}">
+                                    class="w-full min-w-[6.5rem] text-xs px-1.5 py-1 rounded-md border bg-transparent cursor-pointer {{ \App\Models\Lead::statusClasses($lead->status) }}">
                                 @foreach (\App\Models\Lead::STATUSES as $val => $meta)
                                     <option value="{{ $val }}" @selected($lead->status === $val) class="bg-gray-900 text-gray-200">{{ \App\Models\Lead::statusLabel($val) }}</option>
                                 @endforeach
@@ -299,6 +300,7 @@
                 @endforelse
             </tbody>
         </table>
+        </div>
 
         @if ($leads->hasPages())
             <div class="px-4 py-4 border-t border-gray-800">

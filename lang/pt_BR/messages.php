@@ -1,6 +1,14 @@
 <?php
 
 return [
+    'whatsapp_redirect_label' => 'Encaminhar por link',
+    'whatsapp_redirect_choose' => 'Escolher canal',
+    'whatsapp_channel_agent' => 'Agente de atendimento',
+    'whatsapp_channel_agent_default' => 'Usar roteamento da empresa',
+    'whatsapp_channel_agent_hint' => 'Selecione um agente publicado. Confirme que o motor de agentes está ativo para responder por este canal.',
+    'whatsapp_agent_redirect' => 'Continue o atendimento com :canal por este WhatsApp: :link',
+    'whatsapp_assigned_channel_unavailable' => 'O canal desta conversa está indisponível.',
+
     'autopilot_blocker_autoteste' => 'O teste automático falhou ou venceu. Execute operations:self-test e revise o monitor.',
     // Auth
     'login_title' => 'Entrar na conta',
@@ -658,6 +666,8 @@ return [
     'main_menu' => 'Menu principal',
     'open_menu' => 'Abrir menu',
     'close_menu' => 'Fechar menu',
+    'collapse_menu' => 'Recolher barra lateral',
+    'expand_menu' => 'Expandir barra lateral',
 
     // Metrics, A/B, costs and channel health (Fase 6)
     'apply' => 'Aplicar',

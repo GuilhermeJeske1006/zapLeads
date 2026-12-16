@@ -288,7 +288,7 @@ class TenantProvisioner
             }
 
             $workflow = null;
-            if (!empty($cfg['workflow']) && is_array($cfg['workflow'])) {
+            if (($options['create_template_workflow'] ?? true) && !empty($cfg['workflow']) && is_array($cfg['workflow'])) {
                 $wf = $cfg['workflow'];
                 $workflow = $this->workflows->create(
                     $empresa,

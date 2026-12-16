@@ -152,6 +152,11 @@ class WhatsAppService
      */
     private function deliver(string $phone, ?int $empresaId, ?WhatsAppChannel $channel, ?Message $outbound, string $tipo, string $logText, Closure $send): array
     {
+        $scopeId = $outbound?->conversation?->channel_scope_id;
+        if ($scopeId && ((int) $channel?->id !== $scopeId || !$channel->canSend() || $channel->isUnlinked())) {
+            return ['success' => false, 'code' => 'assigned_channel_unavailable', 'error' => __('messages.whatsapp_assigned_channel_unavailable')];
+        }
+
         $channel = $this->resolveChannel($channel, $empresaId);
         if (!$channel) {
             return ['success' => false, 'error' => 'no_channel'];

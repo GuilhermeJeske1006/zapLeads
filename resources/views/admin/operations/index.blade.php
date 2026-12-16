@@ -102,11 +102,11 @@
                     <h2 class="text-base font-semibold text-white">Empresas / Tenants ({{ $empresas->count() }})</h2>
                     <p class="text-xs text-gray-400">Acesso direto para editar agentes, fluxos, integrações, custos Anthropic ou pausar automação.</p>
                 </div>
-                <div class="flex flex-wrap items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                     @if ($empresas->count() > 2)
                         <label for="admin-emp-search" class="sr-only">Buscar empresa</label>
                         <input id="admin-emp-search" type="search" x-model="search" placeholder="Filtrar empresa ou e-mail..."
-                               class="ui-control ui-control-sm w-56">
+                               class="ui-control ui-control-sm w-full sm:w-56">
                     @endif
                     <a href="{{ route('admin.tenants.create') }}" class="ui-btn ui-btn-sm ui-btn-primary shrink-0">
                         + Nova Empresa
@@ -302,15 +302,15 @@
                         @php $active = (bool) ($metrics['kill_switch'][$scope] ?? false); @endphp
                         <form method="POST" action="{{ route('admin.operations.kill-switch') }}"
                               onsubmit="return confirm('{{ $active ? "Retomar escopo global {$scope}?" : "Acionar Kill Switch global para {$scope}? Isso interrompe todas as empresas imediatamente." }}')"
-                              class="p-3 rounded-xl border border-gray-800 flex items-center justify-between gap-2 text-xs">
+                              class="p-3 rounded-xl border border-gray-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                             @csrf
                             <input type="hidden" name="scope" value="{{ $scope }}">
                             <input type="hidden" name="action" value="{{ $active ? 'resume' : 'halt' }}">
-                            <div>
-                                <p class="font-medium text-white">{{ $scopeLabels[$scope] ?? $scope }}</p>
+                            <div class="min-w-0">
+                                <p class="font-medium text-white break-words">{{ $scopeLabels[$scope] ?? $scope }}</p>
                                 <p class="{{ $active ? 'text-red-400 font-semibold' : 'text-gray-400' }}">{{ $active ? 'ATIVO' : 'Normal' }}</p>
                             </div>
-                            <button type="submit" class="ui-btn ui-btn-sm {{ $active ? 'ui-btn-primary' : 'ui-btn-danger-soft' }}">
+                            <button type="submit" class="ui-btn ui-btn-sm shrink-0 {{ $active ? 'ui-btn-primary' : 'ui-btn-danger-soft' }}">
                                 {{ $active ? 'Retomar' : 'Acionar' }}
                             </button>
                         </form>

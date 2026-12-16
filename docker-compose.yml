@@ -7,9 +7,11 @@ services:
     environment:
       POSTGRES_DB: receita
       POSTGRES_USER: receita
-      POSTGRES_PASSWORD: receita
+      # Read from .env. Only applied when the volume is first created: set a strong one before that on a server.
+      POSTGRES_PASSWORD: ${RECEITA_DB_PASSWORD:-receita}
     ports:
-      - "5433:5432"
+      # Localhost only: a port published by Docker is reachable from the internet, past ufw.
+      - "127.0.0.1:5433:5432"
     volumes:
       - receita_data:/var/lib/postgresql/data
       - ./docker/receita/init:/docker-entrypoint-initdb.d:ro

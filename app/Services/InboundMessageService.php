@@ -62,53 +62,60 @@ class InboundMessageService
         $empresa = $channel->empresa;
         $hidden = Phone::isLid($contact);
 
-        // The business-scoped id finds the conversation Meta no longer sends the number of.
-        $byUserId = fn () => $userId === null ? null
-            : Conversation::where('empresa_id', $empresa->id)->where('provider_user_id', $userId)->first();
-        $conversation = $hidden
-            ? $byUserId()
-            : (Conversation::where('empresa_id', $empresa->id)->where('telefone_e164', $contact)->first() ?? $byUserId());
+        $identity = $hidden ? ['telefone' => $contact] : ['telefone_e164' => $contact];
+        $threads = Conversation::where('empresa_id', $empresa->id);
+        $matchesContact = fn ($query) => $query->where($identity)
+            ->when($userId !== null, fn ($query) => $query->orWhere('provider_user_id', $userId));
+        $scoped = (clone $threads)->where('channel_scope_id', $channel->id)->where($matchesContact)->first();
+        $scopeId = $channel->agent_id || $scoped ? $channel->id : 0;
 
-        $conversation ??= Conversation::firstOrCreate(
-            ['empresa_id' => $empresa->id, ...($hidden ? ['telefone' => $contact] : ['telefone_e164' => $contact])],
-            [
-                'telefone'            => $contact,
-                'nome_contato'        => $profileName,
-                'whatsapp_channel_id' => $channel->id,
-                'status'              => 'active',
-            ]
-        );
+        // Retries can arrive after the channel was assigned an agent.
+        $saved = $providerMessageId === null ? null : Message::where('provider_message_id', $providerMessageId)
+            ->where('sender', 'lead')
+            ->whereHas('conversation', fn ($query) => $query->where('empresa_id', $empresa->id)
+                ->whereIn('channel_scope_id', [0, $channel->id])->where($matchesContact))
+            ->first();
 
-        // The number of a contact known only by the id has now shown up.
-        if (!$hidden && $conversation->telefone_e164 === null) {
-            $conversation->update(['telefone' => $contact]);
-        }
-        if ($userId !== null && $conversation->provider_user_id !== $userId) {
-            $conversation->update(['provider_user_id' => $userId]);
-        }
-
-        // A redelivery after a failure half way: the row is there, its processing may not be.
-        $saved = $providerMessageId === null ? null
-            : $conversation->messages()->where('sender', 'lead')->where('provider_message_id', $providerMessageId)->first();
         if ($saved) {
-            if (!$conversation->messages()->where('id', '>', $saved->id)->exists()) {
+            if (!$saved->conversation->messages()->where('id', '>', $saved->id)->exists()) {
                 $this->received($saved, ($audio['base64'] ?? null) || ($audio['media_id'] ?? null) ? $audio : null);
             }
 
             return $saved;
         }
 
-        // Replies leave through the number the contact last wrote to: the thread they are reading,
-        // and the only one with an open 24h window on the official API.
-        if ($conversation->whatsapp_channel_id !== $channel->id && ($channel->canSend() || !$conversation->whatsappChannel?->canSend())) {
-            $conversation->update(['whatsapp_channel_id' => $channel->id]);
-            $conversation->unsetRelation('whatsappChannel');
-        }
+        $conversation = $scoped ?? (clone $threads)->where('channel_scope_id', $scopeId)->where($matchesContact)
+            ->orderByRaw($hidden ? 'telefone = ? DESC' : 'telefone_e164 = ? DESC', [$contact])->first();
+        $conversation ??= Conversation::firstOrCreate(
+            ['empresa_id' => $empresa->id, 'channel_scope_id' => $scopeId, ...$identity],
+            [
+                'telefone'            => $contact,
+                'nome_contato'        => $profileName,
+                'whatsapp_channel_id' => $channel->id,
+                'status'              => (clone $threads)->where($matchesContact)->where('status', 'blocked')->exists() ? 'blocked' : 'active',
+            ]
+        );
 
-        // Together: a redelivery must find the message and its conversation update, or neither.
-        $message = DB::transaction(function () use ($conversation, $text, $audio, $providerMessageId, $profileName) {
-            $message = Message::create([
-                'conversation_id'     => $conversation->id,
+        $message = DB::transaction(function () use ($conversation, $channel, $contact, $hidden, $userId, $text, $audio, $providerMessageId, $profileName) {
+            $conversation = Conversation::lockForUpdate()->findOrFail($conversation->id);
+            $saved = $providerMessageId === null ? null
+                : $conversation->messages()->where('sender', 'lead')->where('provider_message_id', $providerMessageId)->first();
+            if ($saved) {
+                return $saved;
+            }
+
+            if (!$hidden && $conversation->telefone_e164 === null) {
+                $conversation->telefone = $contact;
+            }
+            if ($userId !== null) {
+                $conversation->provider_user_id = $userId;
+            }
+            if ($conversation->channel_scope_id || $channel->canSend() || !$conversation->whatsappChannel?->canSend()) {
+                $conversation->whatsapp_channel_id = $channel->id;
+                $conversation->unsetRelation('whatsappChannel');
+            }
+
+            $message = $conversation->messages()->create([
                 'sender'              => 'lead',
                 'message'             => $text,
                 'type'                => $audio ? 'audio' : 'text',
@@ -116,18 +123,22 @@ class InboundMessageService
                 'provider_message_id' => $providerMessageId,
             ]);
 
-            $conversation->update([
+            $conversation->fill([
                 'last_message'    => $text,
                 'last_message_at' => now(),
                 'last_inbound_at' => now(),
                 'unread_count'    => $conversation->unread_count + 1,
-                // Compared with the decision maker's name to confirm the owner (ReferralService).
                 'perfil_nome'     => $profileName ?? $conversation->perfil_nome,
-            ]);
+            ])->save();
 
-            return $message;
+            return $message->setRelation('conversation', $conversation);
         });
 
+        if (!$message->wasRecentlyCreated) {
+            return $message;
+        }
+
+        $conversation = $message->conversation;
         broadcast(new NewMessageReceived($message, $conversation));
 
         // A hidden number can't be matched to a lead.
@@ -306,7 +317,12 @@ class InboundMessageService
             ->pluck('id');
 
         Lead::whereKey($leadIds)->update(['opted_out_at' => now()]);
-        $conversation->update(['status' => 'blocked']);
+        Conversation::where('empresa_id', $empresa->id)
+            ->where(function ($query) use ($conversation) {
+                $query->whereKey($conversation->id)
+                    ->when($conversation->telefone_e164, fn ($query, $phone) => $query->orWhere('telefone_e164', $phone))
+                    ->when($conversation->provider_user_id, fn ($query, $id) => $query->orWhere('provider_user_id', $id));
+            })->update(['status' => 'blocked']);
 
         Lead::whereKey($leadIds)->get()->each(fn (Lead $lead) => $this->meetings->cancelAll($lead));
 

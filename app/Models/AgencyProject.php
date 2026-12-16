@@ -17,7 +17,7 @@ class AgencyProject extends Model
     protected $fillable = [
         'empresa_id', 'status', 'template_slug', 'domain_required', 'tested_version_id',
         'tested_configuration', 'tested_at', 'pilot_channel_id', 'pilot_contact_hash',
-        'pilot_started_at', 'activated_at',
+        'pilot_started_at', 'activated_at', 'briefing_notes',
     ];
 
     protected $casts = [
@@ -25,6 +25,7 @@ class AgencyProject extends Model
         'tested_at' => 'datetime',
         'pilot_started_at' => 'datetime',
         'activated_at' => 'datetime',
+        'briefing_notes' => 'array',
     ];
 
     protected $hidden = ['pilot_contact_hash'];

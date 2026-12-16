@@ -23,6 +23,19 @@ class AgentRouter
 
     public function agentFor(Conversation $conversation, string $tipo): ?Agent
     {
+        $channel = $conversation->whatsappChannel;
+        if ($tipo === Agent::TIPO_ATENDIMENTO && $channel?->agent_id) {
+            $agent = $channel->agent;
+            if (!$agent || (int) $agent->empresa_id !== (int) $conversation->empresa_id
+                || $agent->tipo !== $tipo || !$agent->ativo || !$agent->publishedVersion()) {
+                return null;
+            }
+
+            return $conversation->agent_id === $agent->id || $this->bind($conversation, $agent) === $agent->id
+                ? $agent
+                : null;
+        }
+
         $eligible = $this->eligible((int) $conversation->empresa_id, $tipo);
 
         if ($conversation->agent_id !== null) {

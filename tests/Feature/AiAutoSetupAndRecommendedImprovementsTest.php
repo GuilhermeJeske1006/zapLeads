@@ -3,12 +3,14 @@
 namespace Tests\Feature;
 
 use Anthropic\Client as AnthropicClient;
+use App\Jobs\GenerateTenantBriefingPreview;
 use App\Livewire\Admin\CreateTenantWizard;
 use App\Livewire\Platform\AgentsManager;
 use App\Livewire\Platform\IntegrationsManager;
 use App\Livewire\Platform\KnowledgeManager;
 use App\Livewire\Platform\TemplatesAndFieldsManager;
 use App\Livewire\Platform\WorkflowsManager;
+use App\Models\AgencyProject;
 use App\Models\Agent;
 use App\Models\ApiUsage;
 use App\Models\AuditLog;
@@ -22,6 +24,7 @@ use App\Models\Tool;
 use App\Models\User;
 use App\Models\Workflow;
 use App\Models\WorkflowRun;
+use App\Services\Admin\AiAutoSetupService;
 use App\Services\Costs\UsageMeter;
 use App\Services\Tools\IntegrationHub;
 use App\Services\Workflows\WorkflowEngine;
@@ -36,6 +39,7 @@ use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -91,10 +95,11 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             ->set('aiBriefing', 'Cria a Clínica Sorriso Total em Joinville, dono Dr. Marcos marcos@sorrisototal.example, aceita Unimed e Bradesco, subdomínio sorriso.plataforma.example, se falar emergencia transfere para humano.')
             ->call('confirmAiPlan')->assertHasErrors('aiBriefing')
             ->call('analyzeBriefing')
+            ->call('refreshAiPreview')
             ->assertHasNoErrors()
             ->assertSet('aiPlanPreview.empresa_nome', 'Clínica Sorriso Total');
         $body = json_decode((string) $requests[0]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $this->assertSame(8192, $body['max_tokens']);
+        $this->assertSame(12288, $body['max_tokens']);
 
         $this->assertDatabaseMissing('empresas', ['nome' => 'Clínica Sorriso Total']);
 
@@ -140,6 +145,92 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
         $this->assertTrue(AuditLog::where('action', 'superadmin.tenant_auto_created_by_ai')->where('empresa_id', $empresa->id)->exists());
     }
 
+    public function test_project_briefing_creates_reviewed_agents_and_wired_workflows_with_homologation_notes(): void
+    {
+        $primary = [
+            'nome' => 'Recepção Aurora', 'tipo' => Agent::TIPO_ATENDIMENTO,
+            'objetivo' => 'Triar o atendimento', 'tom' => 'Claro', 'instrucoes' => 'Identifique o veículo e o serviço.',
+            'tier' => 'quality', 'catalogo' => false, 'handoff' => true,
+        ];
+        $triage = json_encode([
+            'entry_step' => 'classificar',
+            'steps' => [
+                'classificar' => ['type' => 'ai_decision', 'agent_key' => 'garantia', 'prompt' => 'Classifique a solicitação de garantia.',
+                    'routes' => ['garantia' => 'encaminhar', 'outro' => 'fim'], 'fallback_step' => 'fim'],
+                'encaminhar' => ['type' => 'handoff', 'motivo' => 'Avaliar garantia com a oficina.'],
+                'fim' => ['type' => 'end'],
+            ],
+        ], JSON_THROW_ON_ERROR);
+        $this->fakeClaude([[
+            'empresa_nome' => 'Oficina Aurora', 'template_slug' => 'atendimento', 'agent' => $primary,
+            'project_json' => json_encode([
+                'additional_agents' => [
+                    ['key' => 'garantia', 'nome' => 'Analista de garantia', 'tipo' => Agent::TIPO_ESPECIALISTA,
+                        'instrucoes' => 'Pergunte a data do serviço e encaminhe à oficina.'] + $primary,
+                    ['key' => 'orcamento', 'nome' => 'Consultor de orçamento', 'tipo' => Agent::TIPO_ESPECIALISTA,
+                        'instrucoes' => 'Colete modelo, ano e sintoma.'] + $primary,
+                ],
+                'workflows' => [
+                    ['nome' => 'Triagem de garantia', 'objetivo' => 'Encaminhar pedidos de garantia.', 'trigger_type' => 'message.received',
+                        'definition' => json_decode($triage, true, flags: JSON_THROW_ON_ERROR)],
+                    ['nome' => 'Recepção de novo lead', 'objetivo' => 'Registrar a entrada.', 'trigger_type' => 'lead.created',
+                        'definition' => [
+                            'entry_step' => 'registrar',
+                            'steps' => [
+                                'registrar' => ['type' => 'action', 'action' => 'log_note', 'params' => ['note' => 'Novo contato'], 'next' => 'fim'],
+                                'fim' => ['type' => 'end'],
+                            ],
+                        ]],
+                ],
+                'suggestions' => [['titulo' => 'Integrar agenda da oficina', 'uso' => 'Consultar janelas de revisão.', 'requisitos' => 'Conectar a agenda autorizada.']],
+                'test_scenarios' => [['mensagem' => 'Voltei porque a peça falhou.', 'resultado' => 'Transferir para a equipe.']],
+            ], JSON_THROW_ON_ERROR),
+        ]]);
+
+        $wizard = Livewire::actingAs($this->createSuperadmin())->test(CreateTenantWizard::class)
+            ->call('openAiMode')
+            ->set('aiBriefing', 'Oficina Aurora, com especialistas em orçamento e garantia. Encaminhe garantias para a equipe.')
+            ->call('analyzeBriefing')->call('refreshAiPreview')->assertHasNoErrors()
+            ->assertSee('Integrar agenda da oficina')->assertSee('Cenários de homologação')
+            ->assertSee('Consultor de orçamento')->assertSee('Recepção de novo lead');
+        $this->assertDatabaseMissing('empresas', ['nome' => 'Oficina Aurora']);
+
+        $wizard->set('aiPlanPreview.workflows.0.definition_json', str_replace('"garantia","prompt"', '"externo","prompt"', $triage))
+            ->call('confirmAiPlan')->assertHasErrors('aiBriefing')
+            ->assertSee('Selecione um agente deste projeto');
+        $this->assertDatabaseMissing('empresas', ['nome' => 'Oficina Aurora']);
+
+        $wizard->set('aiPlanPreview.workflows.0.definition_json', $triage)
+            ->set('aiPlanPreview.workflows.0.nome', 'Garantia revisada')
+            ->set('aiPlanPreview.additional_agents.0.instrucoes', 'Colete a ordem de serviço antes de transferir.')
+            ->call('confirmAiPlan')->assertHasNoErrors()->assertSee('Garantia revisada');
+
+        $empresa = Empresa::where('nome', 'Oficina Aurora')->sole();
+        $this->assertFalse((bool) $empresa->bot_ativo);
+        $this->assertFalse($empresa->agent_engine_ativo);
+        $agents = Agent::where('empresa_id', $empresa->id)->get()->keyBy('nome');
+        $this->assertCount(3, $agents);
+        $this->assertSame([null, null, null], $agents->pluck('published_version_id')->all());
+        $specialist = $agents['Analista de garantia'];
+        $this->assertSame('Colete a ordem de serviço antes de transferir.', $specialist->versions()->sole()->config['instrucoes']);
+        $this->assertEqualsCanonicalizing(
+            [$specialist->id, $agents['Consultor de orçamento']->id],
+            $agents['Recepção Aurora']->versions()->where('status', 'draft')->sole()->config['delegados_permitidos'],
+        );
+
+        $flows = Workflow::where('empresa_id', $empresa->id)->get()->keyBy('nome');
+        $this->assertCount(2, $flows);
+        $this->assertSame([null, null], $flows->pluck('published_version_id')->all());
+        $this->assertSame('Encaminhar pedidos de garantia.', $flows['Garantia revisada']->descricao);
+        $this->assertSame($specialist->id, $flows['Garantia revisada']->versions()->sole()->definition['steps']['classificar']['agent_id']);
+        $this->assertSame('lead.created', $flows['Recepção de novo lead']->trigger_type);
+
+        $project = AgencyProject::where('empresa_id', $empresa->id)->sole();
+        $this->assertSame(AgencyProject::DRAFT, $project->status);
+        $this->assertSame('Integrar agenda da oficina', $project->briefing_notes['suggestions'][0]['titulo']);
+        $this->assertSame('Transferir para a equipe.', $project->briefing_notes['test_scenarios'][0]['resultado']);
+    }
+
     public function test_truncated_tenant_briefing_keeps_input_and_reports_incomplete_response(): void
     {
         config(['services.anthropic.key' => 'test-key']);
@@ -151,11 +242,155 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             ->call('openAiMode')
             ->set('aiBriefing', $briefing)
             ->call('analyzeBriefing')
+            ->call('refreshAiPreview')
             ->assertHasErrors('aiBriefing')
             ->assertSet('aiBriefing', $briefing)
             ->assertSet('aiPlanPreview', null)
             ->assertSee('A Anthropic não retornou uma prévia completa.');
         $this->assertDatabaseMissing('empresas', ['nome' => 'Parcial']);
+    }
+
+    public function test_long_briefing_is_queued_and_delivered_without_losing_the_end(): void
+    {
+        Queue::fake([GenerateTenantBriefingPreview::class]);
+        $requests = [];
+        $this->fakeClaude([['empresa_nome' => 'Oficina Longa']], requests: $requests);
+        $limit = AiAutoSetupService::TENANT_BRIEFING_LIMIT;
+        $lastRequirement = ' Encaminhe os pedidos de garantia ao supervisor.';
+        $briefing = 'Oficina Longa. ' . str_repeat('á', $limit - mb_strlen('Oficina Longa. ' . $lastRequirement)) . $lastRequirement;
+
+        $wizard = Livewire::actingAs($this->createSuperadmin())->test(CreateTenantWizard::class)
+            ->call('openAiMode')
+            ->set('aiBriefing', $briefing . '!')
+            ->call('analyzeBriefing')->assertHasErrors('aiBriefing')->assertSee('50.000 caracteres');
+        Queue::assertNothingPushed();
+
+        $wizard->set('aiBriefing', $briefing)
+            ->call('analyzeBriefing')->assertHasNoErrors()
+            ->assertSee('Gerando prévia...')
+            ->call('refreshAiPreview')
+            ->assertSet('aiPlanPreview', null);
+        $this->assertSame([], $requests);
+        $job = Queue::pushed(GenerateTenantBriefingPreview::class)->sole();
+        $job->handle(app(AiAutoSetupService::class));
+
+        $wizard->call('refreshAiPreview')->assertHasNoErrors()
+            ->assertSet('aiPreviewRequest', null)
+            ->assertSet('aiPlanPreview.empresa_nome', 'Oficina Longa')
+            ->assertSee('Prévia Pronta');
+        $body = json_decode((string) $requests[0]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertStringEndsWith($lastRequirement, $body['messages'][0]['content']);
+        $this->assertDatabaseMissing('empresas', ['nome' => 'Oficina Longa']);
+    }
+
+    public function test_ai_revision_preserves_manual_edits_and_rejects_an_invalid_graph_before_confirmation(): void
+    {
+        $requests = [];
+        $workflow = [
+            'nome' => 'Triagem da oficina',
+            'objetivo' => 'Receber pedidos de garantia',
+            'trigger_type' => 'manual',
+            'definition' => [
+                'entry_step' => 'fim',
+                'steps' => ['fim' => ['type' => 'end']],
+            ],
+        ];
+        $invalidWorkflow = array_replace_recursive($workflow, [
+            'definition' => [
+                'entry_step' => 'classificar',
+                'steps' => ['classificar' => ['type' => 'ai_decision', 'agent_key' => 'inexistente']],
+            ],
+        ]);
+        $revisedWorkflow = array_replace($workflow, ['nome' => 'Triagem supervisionada']);
+        $this->fakeClaude([
+            [
+                'empresa_nome' => 'Oficina Aurora', 'template_slug' => 'atendimento',
+                'agent' => [
+                    'nome' => 'Bia', 'tipo' => Agent::TIPO_ATENDIMENTO, 'tom' => 'Cordial',
+                    'instrucoes' => 'Peça o modelo e o ano do veículo.',
+                ],
+                'project_json' => json_encode([
+                    'additional_agents' => [], 'workflows' => [$workflow],
+                    'suggestions' => [['titulo' => 'Agenda', 'uso' => 'Consultar horários.', 'requisitos' => 'Conectar a agenda.']],
+                    'test_scenarios' => [],
+                ], JSON_THROW_ON_ERROR),
+            ],
+            ['changes_json' => json_encode(['workflows' => [$invalidWorkflow]], JSON_THROW_ON_ERROR)],
+            ['changes_json' => json_encode([
+                'agent' => ['tom' => 'Direto e calmo'],
+                'workflows' => [$revisedWorkflow],
+            ], JSON_THROW_ON_ERROR)],
+        ], requests: $requests);
+
+        $wizard = Livewire::actingAs($this->createSuperadmin())->test(CreateTenantWizard::class)
+            ->call('openAiMode')
+            ->set('aiBriefing', 'A Oficina Aurora recebe pedidos de garantia pelo WhatsApp.')
+            ->call('analyzeBriefing')->call('refreshAiPreview')->assertHasNoErrors()
+            ->assertSee('Editar prévia com IA')
+            ->set('aiPlanPreview.empresa_nome', 'Oficina Aurora Revisada')
+            ->set('aiPlanPreview.agent.instrucoes', 'Peça também o número da ordem de serviço.');
+        $currentPlan = $wizard->get('aiPlanPreview');
+        $instructions = 'Ajuste o tom e renomeie o fluxo de triagem.';
+
+        $wizard->call('reviseAiPreview')->assertHasErrors('aiRevisionInstructions')
+            ->set('aiRevisionInstructions', str_repeat('á', AiAutoSetupService::TENANT_REVISION_LIMIT + 1))
+            ->call('reviseAiPreview')->assertHasErrors('aiRevisionInstructions');
+        $this->assertCount(1, $requests);
+
+        Queue::fake([GenerateTenantBriefingPreview::class]);
+        $wizard->set('aiRevisionInstructions', $instructions)
+            ->call('reviseAiPreview')->assertHasNoErrors()
+            ->assertSee('A IA está aplicando os ajustes.')
+            ->call('confirmAiPlan')
+            ->call('refreshAiPreview')
+            ->assertSet('aiPlanPreview', $currentPlan);
+        $this->assertDatabaseMissing('empresas', ['nome' => 'Oficina Aurora Revisada']);
+        Queue::pushed(GenerateTenantBriefingPreview::class)->sole()->handle(app(AiAutoSetupService::class));
+
+        $wizard->call('refreshAiPreview')->assertHasErrors('aiRevisionInstructions')
+            ->assertSee('Selecione um agente deste projeto')
+            ->assertSet('aiRevisionInstructions', $instructions)
+            ->assertSet('aiPlanPreview', $currentPlan)
+            ->call('reviseAiPreview')->assertHasNoErrors();
+        Queue::pushed(GenerateTenantBriefingPreview::class)->last()->handle(app(AiAutoSetupService::class));
+
+        $wizard->call('refreshAiPreview')->assertHasNoErrors()
+            ->assertSee('Prévia atualizada pela IA.')
+            ->assertSet('aiRevisionInstructions', '')
+            ->assertSet('aiPlanPreview.empresa_nome', 'Oficina Aurora Revisada')
+            ->assertSet('aiPlanPreview.agent.tom', 'Direto e calmo')
+            ->assertSet('aiPlanPreview.agent.instrucoes', $currentPlan['agent']['instrucoes'])
+            ->assertSet('aiPlanPreview.suggestions', $currentPlan['suggestions'])
+            ->assertSet('aiPlanPreview.workflows.0.nome', 'Triagem supervisionada');
+        $body = json_decode((string) $requests[2]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $context = json_decode($body['messages'][0]['content'], true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame($currentPlan, $context['preview']);
+        $this->assertSame($instructions, $context['instructions']);
+        $this->assertDatabaseMissing('empresas', ['nome' => 'Oficina Aurora Revisada']);
+
+        $wizard->call('confirmAiPlan')->assertHasNoErrors();
+        $empresa = Empresa::where('nome', 'Oficina Aurora Revisada')->sole();
+        $this->assertDatabaseHas('workflows', ['empresa_id' => $empresa->id, 'nome' => 'Triagem supervisionada']);
+    }
+
+    public function test_unprocessed_preview_expires_and_leaves_the_briefing_available_to_retry(): void
+    {
+        Queue::fake([GenerateTenantBriefingPreview::class]);
+        $briefing = 'Oficina Aurora atende pelo WhatsApp e recebe pedidos de orçamento.';
+        $wizard = Livewire::actingAs($this->createSuperadmin())->test(CreateTenantWizard::class)
+            ->call('openAiMode')
+            ->set('aiBriefing', $briefing)
+            ->call('analyzeBriefing')
+            ->assertSee('Gerando prévia...');
+
+        $this->travel(4)->minutes();
+        $wizard->call('refreshAiPreview')
+            ->assertHasErrors('aiBriefing')
+            ->assertSet('aiBriefing', $briefing)
+            ->assertSet('aiPreviewRequest', null)
+            ->assertSee('Seu briefing foi mantido.')
+            ->call('analyzeBriefing')->assertHasNoErrors();
+        Queue::assertPushed(GenerateTenantBriefingPreview::class, 2);
     }
 
     public function test_ai_auto_setup_transcribes_uploaded_audio_into_briefing(): void

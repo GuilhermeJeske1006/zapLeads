@@ -13,6 +13,7 @@ use App\Repositories\ConversationRepository;
 use App\Services\AIService;
 use App\Services\Templates\CustomFieldService;
 use App\Services\Tenancy\TenantContext;
+use App\Services\WhatsApp\ChannelDirectory;
 use App\Services\WhatsAppService;
 use InvalidArgumentException;
 use Illuminate\Support\Collection;
@@ -86,9 +87,18 @@ class ChatPanel extends Component
         $this->dispatch('conversation-selected', id: $id);
     }
 
+    public function prepareChannelRedirect(int $channelId, ChannelDirectory $directory): void
+    {
+        $conversation = $this->empresa->conversations()->find($this->activeConversationId);
+        $destination = $conversation ? ($directory->destinations($conversation)[$channelId] ?? null) : null;
+        if ($destination) {
+            $this->newMessage = $directory->message($conversation, $destination);
+        }
+    }
+
     public function changeChannel(int $channelId): void
     {
-        if (!$this->activeConversation) {
+        if (!$this->activeConversation || $this->activeConversation->channel_scope_id) {
             return;
         }
 
@@ -261,6 +271,10 @@ class ChatPanel extends Component
             ->orderBy('id')
             ->get();
 
-        return view('livewire.chat.chat-panel', compact('conversations', 'messages', 'channels', 'customFieldDefs'));
+        $redirectChannels = $this->activeConversation
+            ? app(ChannelDirectory::class)->destinations($this->activeConversation)
+            : [];
+
+        return view('livewire.chat.chat-panel', compact('conversations', 'messages', 'channels', 'customFieldDefs', 'redirectChannels'));
     }
 }

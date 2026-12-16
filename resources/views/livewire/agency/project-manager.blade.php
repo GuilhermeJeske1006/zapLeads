@@ -16,6 +16,8 @@
             @endforeach
         </ol>
 
+        @include('livewire.agency.partials.briefing-notes', ['notes' => $project->briefing_notes])
+
         <details class="space-y-3 border-b border-gray-800 pb-3">
             <summary class="cursor-pointer font-medium text-white">Prévia da marca e domínios</summary>
             @if ($brand)

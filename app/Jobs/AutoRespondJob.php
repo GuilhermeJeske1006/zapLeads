@@ -155,7 +155,9 @@ class AutoRespondJob implements ShouldQueue
             return;
         }
 
-        $playbook = ReplyPlaybook::for($this->conversation);
+        $playbook = $this->conversation->whatsappChannel?->agent_id
+            ? null
+            : ReplyPlaybook::for($this->conversation);
         $replyTo = $playbook ? null : $this->messageId;
         if ($replyTo !== null && (
             !$this->conversation->messages()->whereKey($replyTo)->where('sender', 'lead')->exists()
@@ -300,6 +302,10 @@ class AutoRespondJob implements ShouldQueue
 
         $channel = $this->conversation->whatsappChannel;
 
+        if ($this->conversation->channel_scope_id && (!$channel?->canSend() || $channel->isUnlinked())) {
+            return;
+        }
+
         $seconds = self::typingSeconds($aiResponse);
         if ($seconds > 0 && $whatsApp->typing($this->conversation->telefone, $this->conversation->empresa_id, $channel)) {
             Sleep::for($seconds)->seconds();
@@ -311,6 +317,10 @@ class AutoRespondJob implements ShouldQueue
                 $whatsApp->typing($this->conversation->telefone, $this->conversation->empresa_id, $channel, false);
                 return;
             }
+        }
+
+        if ($replyTo !== null && $this->conversation->messages()->where('sender', 'lead')->where('id', '>', $replyTo)->exists()) {
+            return;
         }
 
         $attributes = [

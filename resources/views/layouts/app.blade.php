@@ -9,6 +9,14 @@
     $companyLogo = $empresa?->logo_url;
     $brandName = ($companyLogo ? $empresa->nome : null) ?: $brand->name();
     $panelFont = \App\Models\Empresa::PANEL_FONTS[$empresa?->painel_fonte] ?? null;
+    $isDenseWorkspace = request()->routeIs(
+        'admin.tenants.studio',
+        'admin.agents.*',
+        'admin.costs.*',
+        'chat.*',
+        'leads.*',
+        'simulador.*'
+    );
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="{{ $brand->theme() }}">
@@ -42,22 +50,74 @@
         [x-cloak] { display: none !important; }
     </style>
 </head>
-<body class="app-layout bg-gray-950 text-gray-100 font-inter antialiased" style="background-color: var(--panel-background, var(--brand-bg, #030712));" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false" @resize.window="if (window.innerWidth >= 768) sidebarOpen = false">
+<body class="app-layout bg-gray-950 text-gray-100 font-inter antialiased"
+      style="background-color: var(--panel-background, var(--brand-bg, #030712));"
+      x-data="{
+          sidebarOpen: false,
+          denseWorkspace: @js($isDenseWorkspace),
+          sidebarCollapsed: false,
+          userOverride: null,
+          computeCollapsed() {
+              const w = window.innerWidth;
+              if (w < 768) return false;
+              if (this.userOverride !== null) return this.userOverride;
+              if (w < 1024) return true;
+              if (this.denseWorkspace && w < 1280) return true;
+              try {
+                  const saved = localStorage.getItem('app_sidebar_collapsed');
+                  if (saved === '1') return true;
+                  if (saved === '0') return false;
+              } catch (e) {}
+              return false;
+          },
+          init() {
+              this.sidebarCollapsed = this.computeCollapsed();
+          },
+          toggleSidebarCollapse() {
+              this.sidebarCollapsed = !this.sidebarCollapsed;
+              this.userOverride = this.sidebarCollapsed;
+              if (window.innerWidth >= 1024) {
+                  try { localStorage.setItem('app_sidebar_collapsed', this.sidebarCollapsed ? '1' : '0'); } catch (e) {}
+              }
+          },
+          expandAndFocus(selector) {
+              this.sidebarCollapsed = false;
+              this.userOverride = false;
+              this.$nextTick(() => document.querySelector(selector)?.focus());
+          },
+          handleResize() {
+              if (window.innerWidth >= 768) this.sidebarOpen = false;
+              if (this.userOverride === null) {
+                  this.sidebarCollapsed = this.computeCollapsed();
+              }
+          }
+      }"
+      @keydown.escape.window="sidebarOpen = false"
+      @resize.window="handleResize()">
 
 <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-green-500 focus:text-black focus:rounded-lg focus:font-medium focus:text-sm">{{ __('messages.skip_to_content') }}</a>
 
 <div class="flex h-full overflow-hidden">
-    {{-- Sidebar: fixed column from md up, a drawer below it --}}
+    {{-- Sidebar: fixed column from md up (collapsible icon rail), drawer below md --}}
     <div x-show="sidebarOpen" x-cloak x-transition.opacity class="fixed inset-0 z-40 bg-black/60 md:hidden" @click="sidebarOpen = false" aria-hidden="true"></div>
 
     <aside id="app-sidebar"
            x-trap.inert.noscroll="sidebarOpen && window.innerWidth < 768"
-           class="hidden md:flex flex-col w-64 bg-gray-900 border-r border-gray-800 flex-shrink-0"
-           :class="sidebarOpen &&'max-md:flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-2xl'">
+           :data-collapsed="sidebarCollapsed ? 'true' : 'false'"
+           class="hidden md:flex flex-col w-64 md:w-56 xl:w-60 bg-gray-900 border-r border-gray-800 flex-shrink-0"
+           :class="sidebarOpen && 'max-md:flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-2xl'">
         {{-- Logo --}}
-        <div class="flex items-center gap-3 px-6 py-5 border-b border-gray-800 min-w-0">
-            <img src="{{ $companyLogo ?? $brand->logoUrl() }}" alt="" class="h-8 max-w-12 object-contain shrink-0">
-            <span class="text-lg font-bold text-white truncate" title="{{ $brandName }}">{{ $brandName }}</span>
+        <div class="sidebar-header flex items-center gap-2.5 px-4 py-4 border-b border-gray-800 min-w-0">
+            <img src="{{ $companyLogo ?? $brand->logoUrl() }}" alt="" class="h-8 max-w-10 object-contain shrink-0">
+            <span class="sidebar-label text-base font-bold text-white truncate" title="{{ $brandName }}">{{ $brandName }}</span>
+            <button type="button" @click="toggleSidebarCollapse()"
+                    :aria-expanded="(!sidebarCollapsed).toString()"
+                    aria-controls="app-sidebar"
+                    :aria-label="sidebarCollapsed ? @js(__('messages.expand_menu')) : @js(__('messages.collapse_menu'))"
+                    :title="sidebarCollapsed ? @js(__('messages.expand_menu')) : @js(__('messages.collapse_menu'))"
+                    class="sidebar-expanded-only hidden md:inline-flex ml-auto shrink-0 w-8 h-8 items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
+            </button>
             <button type="button" @click="sidebarOpen = false" aria-label="{{ __('messages.close_menu') }}"
                     class="md:hidden ml-auto shrink-0 w-11 h-11 flex items-center justify-center text-gray-400 hover:text-white rounded-lg">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
@@ -65,21 +125,23 @@
         </div>
 
         {{-- Nav --}}
-        <nav class="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="{{ __('messages.main_menu') }}">
+        <nav class="sidebar-nav flex-1 px-2.5 py-3.5 space-y-1 overflow-y-auto overflow-x-hidden" aria-label="{{ __('messages.main_menu') }}">
             @include('layouts.partials.nav')
         </nav>
 
         {{-- User --}}
-        <div class="px-3 py-3 border-t border-gray-800" x-data="{ open: false }" @keydown.escape.window="open = false">
-            <button @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="true" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors group {{ request()->routeIs('profile*') ? 'bg-green-600/10 ring-1 ring-green-600/20' : 'hover:bg-gray-800' }}" type="button">
+        <div class="sidebar-footer-area px-2.5 py-3 border-t border-gray-800 relative" x-data="{ open: false }" @keydown.escape.window="open = false">
+            <button @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="true"
+                    title="{{ auth()->user()->name }} ({{ auth()->user()->email }})"
+                    class="sidebar-user-btn w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-colors group {{ request()->routeIs('profile*') ? 'bg-green-600/10 ring-1 ring-green-600/20' : 'hover:bg-gray-800' }}" type="button">
                 <div class="w-8 h-8 bg-green-600/20 border border-green-600/30 rounded-full flex items-center justify-center text-sm font-semibold text-green-400 shrink-0">
                     {{ strtoupper(substr(auth()->user()->name, 0, 1)) }}
                 </div>
-                <div class="flex-1 min-w-0 text-left">
+                <div class="sidebar-label flex-1 min-w-0 text-left">
                     <p class="text-sm font-medium text-white truncate">{{ auth()->user()->name }}</p>
                     <p class="text-xs text-gray-500 truncate">{{ auth()->user()->email }}</p>
                 </div>
-                <svg class="w-4 h-4 text-gray-500 shrink-0 transition-transform" :class="open ?'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg class="sidebar-label w-4 h-4 text-gray-500 shrink-0 transition-transform" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
                 </svg>
             </button>
@@ -95,7 +157,7 @@
                 x-transition:leave-end="opacity-0 translate-y-1"
                 @click.outside="open = false"
                 role="menu"
-                class="mt-1 bg-gray-800 border border-gray-700 rounded-lg overflow-hidden shadow-lg"
+                class="sidebar-user-menu mt-1 bg-gray-800 border border-gray-700 rounded-lg overflow-hidden shadow-xl"
                 style="display: none"
             >
                 <a href="{{ route('profile.edit') }}"
@@ -120,14 +182,43 @@
             </div>
         </div>
     </aside>
+    <script>
+        (function () {
+            var el = document.getElementById('app-sidebar');
+            if (!el) return;
+            var w = window.innerWidth;
+            var dense = @json($isDenseWorkspace);
+            var collapsed = false;
+            if (w >= 768) {
+                if (w < 1024) {
+                    collapsed = true;
+                } else if (dense && w < 1280) {
+                    collapsed = true;
+                } else {
+                    try { collapsed = localStorage.getItem('app_sidebar_collapsed') === '1'; } catch (e) {}
+                }
+            }
+            el.setAttribute('data-collapsed', collapsed ? 'true' : 'false');
+        })();
+    </script>
 
     {{-- Main --}}
     <div class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
         {{-- Topbar --}}
-        <header class="bg-gray-900 border-b border-gray-800 px-4 sm:px-6 py-4 flex items-center gap-3 sm:gap-4">
+        <header class="bg-gray-900 border-b border-gray-800 px-4 sm:px-6 py-3.5 flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button type="button" @click="sidebarOpen = true" aria-controls="app-sidebar" :aria-expanded="sidebarOpen.toString()" aria-label="{{ __('messages.open_menu') }}"
                     class="md:hidden shrink-0 w-11 h-11 -ml-1 flex items-center justify-center text-gray-300 hover:text-white hover:bg-gray-800 rounded-lg">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            </button>
+            <button type="button" @click="toggleSidebarCollapse()"
+                    aria-controls="app-sidebar"
+                    :aria-expanded="(!sidebarCollapsed).toString()"
+                    :aria-label="sidebarCollapsed ? @js(__('messages.expand_menu')) : @js(__('messages.collapse_menu'))"
+                    :title="sidebarCollapsed ? @js(__('messages.expand_menu')) : @js(__('messages.collapse_menu'))"
+                    class="sidebar-topbar-expand hidden md:inline-flex shrink-0 w-9 h-9 -ml-1 items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/>
+                </svg>
             </button>
             @if ($companyLogo)
                 <img src="{{ $companyLogo }}" alt="{{ $brandName }}" class="md:hidden h-7 max-w-12 object-contain shrink-0">

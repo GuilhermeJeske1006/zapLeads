@@ -21,7 +21,7 @@ class ConversationRepository
                   ->orWhere('last_message', 'like', "%{$search}%");
             }))
             ->orderByDesc('last_message_at')
-            ->with('lead')
+            ->with(['lead', 'whatsappChannel'])
             ->get();
     }
 
@@ -30,7 +30,7 @@ class ConversationRepository
         $e164 = Phone::canonical($phone, $empresa->country);
 
         return Conversation::firstOrCreate(
-            $e164 ? ['empresa_id' => $empresa->id, 'telefone_e164' => $e164] : ['empresa_id' => $empresa->id, 'telefone' => $phone],
+            ['empresa_id' => $empresa->id, 'channel_scope_id' => 0, ...($e164 ? ['telefone_e164' => $e164] : ['telefone' => $phone])],
             ['telefone' => $phone, 'nome_contato' => $nome, 'status' => 'active']
         );
     }

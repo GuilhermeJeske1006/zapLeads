@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin;
 
+use App\Jobs\GenerateTenantBriefingPreview;
 use App\Models\Brand;
 use App\Models\Domain;
 use App\Models\Empresa;
@@ -16,11 +17,15 @@ use App\Services\Templates\TemplateCatalog;
 use App\Services\Templates\TenantProvisioner;
 use App\Services\WhiteLabel\DomainService;
 use App\Services\WhiteLabel\ModuleRegistry;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithFileUploads;
+use Throwable;
 
 /**
  * Superadmin tenant creation studio:
@@ -42,11 +47,16 @@ class CreateTenantWizard extends Component
 
     public string $aiBriefing = '';
 
+    public string $aiRevisionInstructions = '';
+
     /** @var mixed */
     public $audioFile = null;
 
     /** @var array<string, mixed>|null */
     public ?array $aiPlanPreview = null;
+
+    #[Locked]
+    public ?string $aiPreviewRequest = null;
 
     public string $aiFeedback = '';
 
@@ -139,6 +149,9 @@ class CreateTenantWizard extends Component
     public function transcribeAudioFile(): void
     {
         $this->authorizeSuperAdmin();
+        if ($this->aiPreviewRequest !== null) {
+            return;
+        }
         $this->aiFeedback = '';
 
         if (!$this->audioFile) {
@@ -160,7 +173,7 @@ class CreateTenantWizard extends Component
         $this->aiBriefing = trim($this->aiBriefing) !== ''
             ? trim($this->aiBriefing) . "\n" . $transcript
             : $transcript;
-        $this->aiPlanPreview = null;
+        $this->updatedAiBriefing();
         $this->aiFeedback = 'Áudio transcrito. Revise o briefing e gere a prévia.';
     }
 
@@ -174,8 +187,13 @@ class CreateTenantWizard extends Component
     public function analyzeBriefing(): void
     {
         $this->authorizeSuperAdmin();
+        if ($this->aiPreviewRequest !== null) {
+            return;
+        }
         $this->aiFeedback = '';
         $this->aiPlanPreview = null;
+        $this->aiRevisionInstructions = '';
+        $this->resetErrorBag('aiRevisionInstructions');
         $this->resetErrorBag('aiBriefing');
 
         if ($this->audioFile && trim($this->aiBriefing) === '') {
@@ -186,17 +204,96 @@ class CreateTenantWizard extends Component
         }
 
         try {
-            $this->aiPlanPreview = app(AiAutoSetupService::class)->planTenantFromBriefing($this->aiBriefing);
-            $this->aiFeedback = 'Revise o plano antes de criar o projeto em rascunho.';
+            $briefing = AiAutoSetupService::validateTenantBriefing($this->aiBriefing);
         } catch (InvalidArgumentException $e) {
             $this->addError('aiBriefing', $e->getMessage());
-            $this->aiPlanPreview = null;
+
+            return;
         }
+
+        $this->queueAiPreview(['briefing' => $briefing], 'aiBriefing', GenerateTenantBriefingPreview::ERROR);
+    }
+
+    public function reviseAiPreview(): void
+    {
+        $this->authorizeSuperAdmin();
+        if ($this->aiPreviewRequest !== null || $this->aiPlanPreview === null) {
+            return;
+        }
+
+        $this->aiFeedback = '';
+        $this->resetErrorBag('aiRevisionInstructions');
+        $this->aiRevisionInstructions = trim($this->aiRevisionInstructions);
+        $this->validate(
+            ['aiRevisionInstructions' => 'required|string|max:' . AiAutoSetupService::TENANT_REVISION_LIMIT],
+            [
+                'aiRevisionInstructions.required' => 'Descreva o que você quer mudar na prévia.',
+                'aiRevisionInstructions.max' => 'O pedido de ajustes aceita até 8.000 caracteres.',
+            ],
+        );
+
+        $this->queueAiPreview(
+            ['plan' => $this->aiPlanPreview, 'instructions' => $this->aiRevisionInstructions],
+            'aiRevisionInstructions',
+            GenerateTenantBriefingPreview::REVISION_ERROR,
+        );
+    }
+
+    private function queueAiPreview(array $input, string $field, string $error): void
+    {
+        $this->aiPreviewRequest = (string) Str::uuid();
+        $key = $this->previewCacheKey();
+        try {
+            Cache::put($key, ['status' => 'queued', 'input' => Crypt::encrypt($input)], now()->addMinutes(3));
+            GenerateTenantBriefingPreview::dispatch($key);
+        } catch (Throwable $e) {
+            report($e);
+            $this->aiPreviewRequest = null;
+            $this->addError($field, $error);
+        }
+    }
+
+    public function refreshAiPreview(): void
+    {
+        $this->authorizeSuperAdmin();
+        if ($this->aiPreviewRequest === null) {
+            return;
+        }
+
+        $key = $this->previewCacheKey();
+        $result = Cache::get($key);
+        $status = $result['status'] ?? null;
+        if (in_array($status, ['queued', 'processing'], true)) {
+            return;
+        }
+
+        $revising = $this->aiPlanPreview !== null;
+        $this->aiPreviewRequest = null;
+        if ($status === 'ready') {
+            $this->aiPlanPreview = Crypt::decrypt($result['plan']);
+            $this->aiRevisionInstructions = '';
+            $this->aiFeedback = $revising
+                ? 'Prévia atualizada pela IA. Revise as alterações antes de criar o projeto.'
+                : 'Revise o plano antes de criar o projeto em rascunho.';
+        } else {
+            $error = $revising ? GenerateTenantBriefingPreview::REVISION_ERROR : GenerateTenantBriefingPreview::ERROR;
+            $this->addError($revising ? 'aiRevisionInstructions' : 'aiBriefing', $result['message'] ?? $error);
+        }
+        Cache::forget($key);
+    }
+
+    private function previewCacheKey(): string
+    {
+        return 'tenant-briefing-preview:' . auth()->id() . ':' . $this->aiPreviewRequest;
     }
 
     public function confirmAiPlan(): void
     {
         $this->authorizeSuperAdmin();
+        if ($this->aiPreviewRequest !== null) {
+            return;
+        }
+        $this->resetErrorBag('aiBriefing');
         if (!is_array($this->aiPlanPreview)) {
             $this->addError('aiBriefing', 'Gere e revise a prévia antes de confirmar.');
 
@@ -215,18 +312,25 @@ class CreateTenantWizard extends Component
         $this->createdSummary = $summary;
         $this->aiPlanPreview = null;
         $this->aiBriefing = '';
+        $this->aiRevisionInstructions = '';
     }
 
     public function updatedAiBriefing(): void
     {
+        if ($this->aiPreviewRequest !== null) {
+            Cache::forget($this->previewCacheKey());
+            $this->aiPreviewRequest = null;
+        }
         $this->aiPlanPreview = null;
+        $this->aiRevisionInstructions = '';
         $this->aiFeedback = '';
+        $this->resetErrorBag('aiRevisionInstructions');
     }
 
     public function applyPlanToForm(): void
     {
         $this->authorizeSuperAdmin();
-        if (!is_array($this->aiPlanPreview)) {
+        if ($this->aiPreviewRequest !== null || !is_array($this->aiPlanPreview)) {
             return;
         }
 

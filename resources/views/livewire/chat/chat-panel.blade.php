@@ -75,6 +75,9 @@
                                 @endif
                             </span>
                         </div>
+                        @if ($conv->whatsappChannel)
+                            <p class="truncate text-xs text-gray-400">{{ $conv->whatsappChannel->nome }}</p>
+                        @endif
                         <p class="text-xs {{ $conv->unread_count > 0 ? 'text-gray-200 font-medium' : 'text-gray-400' }} truncate mt-0.5">
                             {{ $conv->last_message }}
                         </p>
@@ -264,7 +267,7 @@
 
             {{-- Input --}}
             <div class="px-6 py-4 bg-gray-900 border-t border-gray-800">
-                @if($channels->count() > 1)
+                @if(!$activeConversation->channel_scope_id && $channels->count() > 1)
                     <div class="mb-2 flex items-center gap-2">
                         <span class="text-xs text-gray-500">{{ __('Enviar de:') }}</span>
                         <select wire:change="changeChannel($event.target.value)"
@@ -273,6 +276,18 @@
                                 <option value="{{ $channel->id }}" {{ $selectedChannelId === $channel->id ? 'selected' : '' }}>
                                     {{ $channel->nome }} · {{ $channel->numero }}
                                 </option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
+                @if ($redirectChannels !== [])
+                    <div class="mb-2 flex items-center gap-2">
+                        <label for="chat-channel-redirect" class="text-xs text-gray-400">{{ __('messages.whatsapp_redirect_label') }}</label>
+                        <select id="chat-channel-redirect" x-data class="ui-control ui-control-sm w-auto"
+                                x-on:change="if ($event.target.value) $wire.prepareChannelRedirect($event.target.value); $event.target.selectedIndex = 0">
+                            <option value="">{{ __('messages.whatsapp_redirect_choose') }}</option>
+                            @foreach ($redirectChannels as $channelId => $destination)
+                                <option value="{{ $channelId }}">{{ $destination['nome'] }}</option>
                             @endforeach
                         </select>
                     </div>

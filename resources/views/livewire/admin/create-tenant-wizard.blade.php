@@ -85,22 +85,22 @@
 
                     <dl class="space-y-1.5 text-sm">
                         <div class="flex justify-between gap-2">
-                            <dt class="text-gray-400">Nome:</dt>
-                            <dd class="text-white font-medium text-right">{{ $createdSummary['owner_name'] }}</dd>
+                            <dt class="text-gray-400 shrink-0">Nome:</dt>
+                            <dd class="text-white font-medium text-right min-w-0 break-words">{{ $createdSummary['owner_name'] }}</dd>
                         </div>
                         <div class="flex justify-between gap-2">
-                            <dt class="text-gray-400">E-mail:</dt>
-                            <dd class="text-white font-mono text-xs text-right">{{ $createdSummary['owner_email'] }}</dd>
+                            <dt class="text-gray-400 shrink-0">E-mail:</dt>
+                            <dd class="text-white font-mono text-xs text-right min-w-0 break-all">{{ $createdSummary['owner_email'] }}</dd>
                         </div>
                         @if ($createdSummary['owner_created'] && !empty($createdSummary['owner_password']))
                             <div class="flex justify-between gap-2">
-                                <dt class="text-gray-400">Senha inicial:</dt>
-                                <dd class="text-emerald-300 font-mono text-xs font-semibold text-right">{{ $createdSummary['owner_password'] }}</dd>
+                                <dt class="text-gray-400 shrink-0">Senha inicial:</dt>
+                                <dd class="text-emerald-300 font-mono text-xs font-semibold text-right min-w-0 break-all">{{ $createdSummary['owner_password'] }}</dd>
                             </div>
                         @endif
                         <div class="flex justify-between gap-2">
-                            <dt class="text-gray-400">Link de login:</dt>
-                            <dd class="text-gray-300 font-mono text-xs text-right">{{ route('login') }}</dd>
+                            <dt class="text-gray-400 shrink-0">Link de login:</dt>
+                            <dd class="text-gray-300 font-mono text-xs text-right min-w-0 break-all">{{ route('login') }}</dd>
                         </div>
                     </dl>
 
@@ -136,12 +136,12 @@
                             </span>
                         </li>
                         <li class="flex items-center justify-between gap-2">
-                            <span class="text-gray-400">Agente IA inicial:</span>
-                            <span class="text-white font-medium">{{ $createdSummary['agent_nome'] ?? 'Nenhum (criar no estúdio)' }}</span>
+                            <span class="text-gray-400">Agentes IA</span>
+                            <span class="text-right text-white font-medium">{{ implode(', ', $createdSummary['agent_names'] ?? []) ?: ($createdSummary['agent_nome'] ?? 'Nenhum (criar no estúdio)') }}</span>
                         </li>
                         <li class="flex items-center justify-between gap-2">
-                            <span class="text-gray-400">Fluxo (Workflow):</span>
-                            <span class="text-white font-medium">{{ $createdSummary['workflow_nome'] ?? 'Nenhum' }}</span>
+                            <span class="text-gray-400">Fluxos</span>
+                            <span class="text-right text-white font-medium">{{ implode(', ', $createdSummary['workflow_names'] ?? []) ?: ($createdSummary['workflow_nome'] ?? 'Nenhum') }}</span>
                         </li>
                         <li class="flex items-center justify-between gap-2">
                             <span class="text-gray-400">Base de Conhecimento:</span>
@@ -296,13 +296,14 @@
             </div>
         @endif
 
-        @if ($errors->any())
+        @if ($setupError = collect($errors->messages())->except('aiRevisionInstructions')->flatten()->first())
             <div class="ui-alert ui-alert-error text-xs" role="alert">
-                {{ $errors->first() }}
+                {{ $setupError }}
             </div>
         @endif
 
         <section class="ui-card space-y-5 border-violet-500/35"
+                 @if ($aiPreviewRequest !== null) wire:poll.2s="refreshAiPreview" @endif
                  x-data="{
                      listening: false,
                      speechSupported: ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window),
@@ -361,6 +362,7 @@
             <div class="flex flex-wrap items-center gap-2.5">
                 <button type="button"
                         @click="toggleDictation()"
+                        @disabled($aiPreviewRequest !== null)
                         class="ui-btn ui-btn-sm"
                         :class="listening ? 'ui-btn-danger' : 'ui-btn-accent'">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -375,7 +377,7 @@
                     </svg>
                     <span wire:loading.remove wire:target="audioFile,transcribeAudioFile">Enviar Áudio (.ogg, .mp3, .wav, .m4a)</span>
                     <span wire:loading wire:target="audioFile,transcribeAudioFile">Transcrevendo áudio...</span>
-                    <input id="ai-audio-upload" type="file" wire:model="audioFile" accept="audio/*,.ogg,.mp3,.wav,.m4a,.webm" class="sr-only">
+                    <input id="ai-audio-upload" type="file" wire:model="audioFile" accept="audio/*,.ogg,.mp3,.wav,.m4a,.webm" class="sr-only" @disabled($aiPreviewRequest !== null)>
                 </label>
 
                 @if (!$transcriptionConfigured)
@@ -389,12 +391,13 @@
             {{-- Briefing Textarea --}}
             <div>
                 <label for="ai-briefing-text" class="ui-label">
-                    Briefing da empresa e do agente <span class="ui-required">*</span>
+                    Briefing da empresa, da equipe de agentes e dos fluxos <span class="ui-required">*</span>
                 </label>
-                <textarea id="ai-briefing-text" rows="5" wire:model="aiBriefing"
-                          placeholder="Ex.: Cria a Clínica Sorriso de Joinville, dono Dr. Marcos (marcos@clinicasorriso.com.br). Quero agente cordial para atendimento e agendamento de consultas odontológicas, aceitamos Unimed e Bradesco, atendemos seg a sex 8h-18h. Se o cliente falar 'urgência' transfere para humano. Subdomínio sorriso.minhaplataforma.com e teto de 25 dólares/mês."
-                          class="ui-control"
+                <textarea id="ai-briefing-text" rows="20" wire:model="aiBriefing" maxlength="{{ \App\Services\Admin\AiAutoSetupService::TENANT_BRIEFING_LIMIT }}"
+                          placeholder="Ex.: A Oficina Aurora atende pelo WhatsApp. A recepção identifica o veículo e o serviço. Um especialista coleta dados para orçamento e outro orienta sobre revisões. Pedidos de garantia vão para a equipe humana. Sugira como integrar nossa agenda."
+                          class="ui-control" @readonly($aiPreviewRequest !== null) wire:loading.attr="readonly" wire:target="analyzeBriefing"
                           @error('aiBriefing') aria-invalid="true" aria-describedby="ai-briefing-err" @enderror></textarea>
+                <p class="mt-1 text-xs text-gray-400">Até 50.000 caracteres. Você pode colar o briefing completo.</p>
                 @error('aiBriefing') <p id="ai-briefing-err" class="ui-error" role="alert">{{ $message }}</p> @enderror
             </div>
 
@@ -402,11 +405,13 @@
             <div class="flex flex-wrap items-center gap-2 text-xs">
                 <span class="text-gray-400">Exemplos rápidos:</span>
                 <button type="button"
+                        @disabled($aiPreviewRequest !== null)
                         wire:click="$set('aiBriefing', 'Crie a Clínica Odonto Vida de Joinville - SC, proprietária Dra. Camila (camila@odontovida.example). Agente cordial de atendimento e agendamento. Aceitamos Unimed, Bradesco e particular, horário seg a sex das 8h às 18h. Se o cliente falar emergência transfere para humano. Subdomínio odontovida.minhaplataforma.com, teto 25 dólares/mês.')"
                         class="px-2.5 py-1 rounded-lg border border-gray-800 bg-gray-950/60 text-gray-300 hover:border-violet-500/40 hover:text-white">
                     Clínica Odontológica
                 </button>
                 <button type="button"
+                        @disabled($aiPreviewRequest !== null)
                         wire:click="$set('aiBriefing', 'Crie a Imobiliária Horizonte em Florianópolis, dono Ricardo (ricardo@horizonte.example). Agente consultivo para qualificar interessados em compra ou aluguel de apartamentos, perguntar bairro e faixa de valor, e encaminhar para corretor. Teto 40 dólares/mês.')"
                         class="px-2.5 py-1 rounded-lg border border-gray-800 bg-gray-950/60 text-gray-300 hover:border-violet-500/40 hover:text-white">
                     Imobiliária
@@ -415,32 +420,64 @@
 
             {{-- Action buttons --}}
             <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-gray-800">
-                <button type="button" wire:click="analyzeBriefing" wire:loading.attr="disabled" class="ui-btn ui-btn-primary">
-                    <span wire:loading.remove wire:target="analyzeBriefing">Gerar prévia</span>
-                    <span wire:loading wire:target="analyzeBriefing">Analisando briefing...</span>
+                <button type="button" wire:click="analyzeBriefing" wire:loading.attr="disabled" wire:target="analyzeBriefing"
+                        @disabled($aiPreviewRequest !== null) class="ui-btn ui-btn-primary">
+                    @if ($aiPreviewRequest === null)
+                        <span wire:loading.remove wire:target="analyzeBriefing">Gerar prévia</span>
+                        <span wire:loading wire:target="analyzeBriefing">Enviando briefing...</span>
+                    @elseif ($aiPlanPreview === null)
+                        Gerando prévia...
+                    @else
+                        Gerar prévia
+                    @endif
                 </button>
             </div>
 
+            @if ($aiPreviewRequest !== null && $aiPlanPreview === null)
+                <p class="ui-alert text-sm" role="status" aria-live="polite">
+                    A IA está montando o projeto. A prévia aparece aqui quando estiver pronta.
+                </p>
+            @endif
+
             {{-- AI Structured Plan Preview --}}
             @if ($aiPlanPreview !== null)
-                <div class="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-4">
+                <fieldset @disabled($aiPreviewRequest !== null) class="min-w-0 p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-4">
                     <div class="flex flex-wrap items-start justify-between gap-3">
                         <div>
                             <span class="ui-badge ui-badge-green">Prévia Pronta</span>
                             <label class="mt-1 block text-xs text-gray-300" for="ai-project-name">Nome da empresa</label>
-                            <input id="ai-project-name" type="text" maxlength="120" class="ui-input mt-1" wire:model="aiPlanPreview.empresa_nome">
+                            <input id="ai-project-name" type="text" maxlength="120" class="ui-control mt-1" wire:model="aiPlanPreview.empresa_nome">
                             @if (!empty($aiPlanPreview['resumo_executivo']))
                                 <p class="text-xs text-gray-300 mt-0.5">{{ $aiPlanPreview['resumo_executivo'] }}</p>
                             @endif
                         </div>
                         <div class="flex flex-wrap gap-2">
                             <button type="button" wire:click="applyPlanToForm" class="ui-btn ui-btn-sm ui-btn-secondary">
-                                Editar no Formulário
+                                Usar dados no formulário manual
                             </button>
                             <button type="button" wire:click="confirmAiPlan" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-primary">
                                 Criar projeto em rascunho
                             </button>
                         </div>
+                    </div>
+
+                    <div class="rounded-lg border border-violet-500/30 bg-gray-950/70 p-3 space-y-2">
+                        <label for="ai-preview-revision" class="block text-sm font-semibold text-gray-200">Editar prévia com IA</label>
+                        <textarea id="ai-preview-revision" rows="6" class="ui-control" wire:model="aiRevisionInstructions"
+                                  maxlength="{{ \App\Services\Admin\AiAutoSetupService::TENANT_REVISION_LIMIT }}"
+                                  placeholder="Ex.: Renomeie o agente principal para Lia e encaminhe pedidos de garantia para revisão humana."
+                                  aria-describedby="ai-preview-revision-help @error('aiRevisionInstructions') ai-preview-revision-error @enderror"
+                                  @error('aiRevisionInstructions') aria-invalid="true" @enderror></textarea>
+                        <p id="ai-preview-revision-help" class="text-xs text-gray-400">Até 8.000 caracteres. Revise os ajustes antes de criar o projeto.</p>
+                        @error('aiRevisionInstructions')
+                            <p id="ai-preview-revision-error" class="ui-error" role="alert">{{ $message }}</p>
+                        @enderror
+                        <button type="button" wire:click="reviseAiPreview" wire:loading.attr="disabled" wire:target="reviseAiPreview" class="ui-btn ui-btn-sm ui-btn-accent">
+                            Aplicar ajustes com IA
+                        </button>
+                        @if ($aiPreviewRequest !== null)
+                            <p class="text-xs text-violet-300" role="status" aria-live="polite">A IA está aplicando os ajustes. A prévia anterior continua visível.</p>
+                        @endif
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -456,11 +493,7 @@
                             @endif
                         </div>
                         <div class="p-3 rounded-lg bg-gray-950/70 border border-gray-800 space-y-1">
-                            <p class="text-gray-400 font-semibold uppercase text-[10px]">Agente &amp; Conhecimento</p>
-                            @if (!empty($aiPlanPreview['agent']))
-                                <p class="text-gray-200">Agente: <strong>{{ $aiPlanPreview['agent']['nome'] }}</strong> ({{ $aiPlanPreview['agent']['tier'] }})</p>
-                                <p class="text-gray-400 line-clamp-2">{{ $aiPlanPreview['agent']['instrucoes'] }}</p>
-                            @endif
+                            <p class="text-gray-400 font-semibold uppercase text-[10px]">Conhecimento e campos</p>
                             <p class="text-gray-200">
                                 Documentos Base: <strong>{{ count((array) ($aiPlanPreview['knowledge_documents'] ?? [])) }}</strong> ·
                                 Campos extras: <strong>{{ count((array) ($aiPlanPreview['custom_fields'] ?? [])) }}</strong>
@@ -468,9 +501,19 @@
                                     · Fluxo handoff: <strong>"{{ $aiPlanPreview['workflow_handoff_keyword'] }}"</strong>
                                 @endif
                             </p>
+                            @foreach ($aiPlanPreview['knowledge_documents'] ?? [] as $document)
+                                <details class="text-gray-200">
+                                    <summary class="cursor-pointer">{{ $document['titulo'] }}</summary>
+                                    <p class="mt-1 whitespace-pre-wrap">{{ $document['conteudo'] }}</p>
+                                </details>
+                            @endforeach
+                            @foreach ($aiPlanPreview['custom_fields'] ?? [] as $field)
+                                <p class="text-gray-300">{{ $field['label'] }} <span class="text-gray-400">({{ $field['field_type'] }})</span></p>
+                            @endforeach
                         </div>
                     </div>
-                </div>
+                    @include('livewire.admin.partials.ai-project-review', ['plan' => $aiPlanPreview])
+                </fieldset>
             @endif
         </section>
     @elseif ($quickMode)
@@ -494,7 +537,7 @@
                     <span class="ui-badge ui-badge-violet">{{ $selectedTemplate?->nome ?? 'Em branco' }}</span>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5">
                     @foreach ($templates as $tpl)
                         @php
                             $cfg = (array) $tpl->config;

@@ -1,7 +1,7 @@
 <div class="space-y-6">
 
     {{-- Stats Grid --}}
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-4">
         @php
         $cards = [
             ['label' => __('messages.total_leads'), 'value' => $this->stats['total'], 'color' => 'blue', 'icon' => 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z'],
@@ -13,9 +13,9 @@
 
         @foreach ($cards as $card)
             <div class="ui-card">
-                <div class="flex items-center justify-between mb-3">
-                    <span class="text-xs text-gray-400 font-medium uppercase tracking-wide">{{ $card['label'] }}</span>
-                    <div class="w-8 h-8 bg-{{ $card['color'] }}-500/10 rounded-lg flex items-center justify-center">
+                <div class="flex items-center justify-between gap-2 mb-3">
+                    <span class="min-w-0 text-xs text-gray-400 font-medium uppercase tracking-wide break-words">{{ $card['label'] }}</span>
+                    <div class="w-8 h-8 shrink-0 bg-{{ $card['color'] }}-500/10 rounded-lg flex items-center justify-center">
                         <svg class="w-4 h-4 text-{{ $card['color'] }}-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="{{ $card['icon'] }}"/>
                         </svg>

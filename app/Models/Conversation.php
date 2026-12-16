@@ -14,13 +14,14 @@ class Conversation extends Model
     use HasFactory;
 
     protected $fillable = [
-        'empresa_id', 'whatsapp_channel_id', 'agent_id', 'lead_id', 'telefone', 'telefone_e164', 'provider_user_id', 'nome_contato',
+        'empresa_id', 'channel_scope_id', 'whatsapp_channel_id', 'agent_id', 'lead_id', 'telefone', 'telefone_e164', 'provider_user_id', 'nome_contato',
         'last_message', 'last_message_at', 'last_inbound_at', 'unread_count', 'status', 'perfil_nome',
         'papel_contato', 'papel_declarado', 'automation_mode', 'human_requested_at', 'human_taken_at',
         'silencio_message_id', 'silencio_desde', 'silencio_cutucado_em', 'silencio_avisado_em',
     ];
 
     protected $casts = [
+        'channel_scope_id' => 'integer',
         'last_message_at' => 'datetime',
         'last_inbound_at' => 'datetime',
         'human_requested_at' => 'datetime',
@@ -30,7 +31,7 @@ class Conversation extends Model
         'silencio_avisado_em' => 'datetime',
     ];
 
-    protected $attributes = ['automation_mode' => 'bot'];
+    protected $attributes = ['automation_mode' => 'bot', 'channel_scope_id' => 0];
 
     /** $handingOver: the reply that asked for a person still goes out; a person who took over wins. */
     public function botMayReply(bool $handingOver = false): bool

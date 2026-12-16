@@ -98,19 +98,27 @@ if ($isSuperAdminArea) {
 @endphp
 
 @if ($isSuperAdminArea)
-    <div class="mx-2 mb-3 px-3 py-2.5 rounded-xl border border-violet-500/30 bg-violet-500/10">
-        <p class="text-[10px] font-semibold uppercase tracking-widest text-violet-300">Painel Superadmin</p>
-        <p class="text-xs text-gray-300 mt-0.5">Gestão global da plataforma</p>
+    <div class="sidebar-expanded-only mx-1 mb-2.5 px-3 py-2 rounded-xl border border-violet-500/30 bg-violet-500/10">
+        <p class="text-[10px] font-semibold uppercase tracking-widest text-violet-300 truncate">Painel Superadmin</p>
+        <p class="text-xs text-gray-300 mt-0.5 truncate">Gestão global da plataforma</p>
+    </div>
+    <div class="sidebar-collapsed-only hidden items-center justify-center mb-2.5" title="Painel Superadmin — Gestão global da plataforma">
+        <span class="w-8 h-8 rounded-lg border border-violet-500/40 bg-violet-500/15 text-[11px] font-bold text-violet-200 inline-flex items-center justify-center">SA</span>
     </div>
 @elseif ($activeEmpresa)
-    <div class="mx-2 mb-2.5 px-3 py-2 rounded-xl border border-gray-800 bg-gray-950/50">
-        <p class="text-[10px] font-semibold uppercase tracking-widest text-emerald-400">{{ $tenantRoleLabel }}</p>
+    <div class="sidebar-expanded-only mx-1 mb-2 px-3 py-2 rounded-xl border border-gray-800 bg-gray-950/50">
+        <p class="text-[10px] font-semibold uppercase tracking-widest text-emerald-400 truncate">{{ $tenantRoleLabel }}</p>
         <p class="text-xs font-medium text-white truncate mt-0.5">{{ $activeEmpresa->nome ?: __('Minha Empresa') }}</p>
+    </div>
+    <div class="sidebar-collapsed-only hidden items-center justify-center mb-2" title="{{ $tenantRoleLabel }} — {{ $activeEmpresa->nome ?: __('Minha Empresa') }}">
+        <span class="w-8 h-8 rounded-lg border border-gray-800 bg-gray-950/70 text-xs font-bold text-emerald-400 inline-flex items-center justify-center">
+            {{ mb_strtoupper(mb_substr($activeEmpresa->nome ?: 'E', 0, 1)) }}
+        </span>
     </div>
 @endif
 
 @if (!$isSuperAdminArea && $canSwitchTenant && \Illuminate\Support\Facades\Route::has('tenant.switch'))
-    <form method="POST" action="{{ route('tenant.switch') }}" class="px-2 pb-2.5 mb-2 border-b border-gray-800/80">
+    <form method="POST" action="{{ route('tenant.switch') }}" class="sidebar-expanded-only px-1 pb-2.5 mb-2 border-b border-gray-800/80">
         @csrf
         <label for="tenant-switcher" class="block px-1 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400">{{ __('Empresa ativa') }}</label>
         <select id="tenant-switcher" name="empresa_id" onchange="this.form.submit()"
@@ -122,17 +130,27 @@ if ($isSuperAdminArea) {
             @endforeach
         </select>
     </form>
+    <div class="sidebar-collapsed-only hidden justify-center pb-2 mb-2 border-b border-gray-800/80">
+        <button type="button" @click="expandAndFocus('#tenant-switcher')"
+                title="{{ __('Empresa ativa') }}"
+                aria-label="{{ __('Empresa ativa') }}"
+                class="w-9 h-9 rounded-lg border border-gray-800 bg-gray-950/60 text-gray-400 hover:text-white hover:bg-gray-800 inline-flex items-center justify-center transition-colors">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
+            </svg>
+        </button>
+    </div>
 @endif
 
 @foreach ($navGroups as $groupIndex => $group)
     @if ($groupIndex > 0)
-        <div class="pt-2.5 mt-1">
+        <div class="sidebar-group-sep pt-2.5 mt-1">
             @if ($group['label'])
-                <p class="px-3 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400 select-none">{{ $group['label'] }}</p>
+                <p class="sidebar-group-heading px-2.5 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400 select-none truncate">{{ $group['label'] }}</p>
             @endif
         </div>
     @elseif ($group['label'])
-        <p class="px-3 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400 select-none">{{ $group['label'] }}</p>
+        <p class="sidebar-group-heading px-2.5 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400 select-none truncate">{{ $group['label'] }}</p>
     @endif
     @foreach ($group['items'] as $item)
         @if (\Illuminate\Support\Facades\Route::has($item['route']))
@@ -158,8 +176,9 @@ if ($isSuperAdminArea) {
                 $iconActiveClasses = $isSuperAdminArea ? 'text-violet-300' : 'text-green-400';
             @endphp
             <a href="{{ $href }}"
+               title="{{ $item['label'] }}"
                @if ($isActive) aria-current="page" @endif
-               class="relative flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors group
+               class="sidebar-item relative flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium transition-colors group min-w-0
                       {{ $isActive ? $activeClasses : 'text-gray-400 hover:text-white hover:bg-gray-800/70' }}">
                 @if ($isActive)
                     <span class="absolute left-0 inset-y-2 w-0.5 rounded-r {{ $barClasses }}" aria-hidden="true"></span>
@@ -167,27 +186,29 @@ if ($isSuperAdminArea) {
                 <svg class="w-[18px] h-[18px] flex-shrink-0 {{ $isActive ? $iconActiveClasses : 'text-gray-500 group-hover:text-gray-300' }} transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="{{ $item['icon'] }}"/>
                 </svg>
-                {{ $item['label'] }}
+                <span class="sidebar-label truncate">{{ $item['label'] }}</span>
             </a>
         @endif
     @endforeach
 @endforeach
 
 @if ($isMasterAdmin)
-    <div class="pt-3 mt-3 border-t border-gray-800/80 px-2">
+    <div class="pt-3 mt-3 border-t border-gray-800/80 px-1">
         @if ($isSuperAdminArea)
             @if ($activeEmpresa && \Illuminate\Support\Facades\Route::has('dashboard'))
                 <a href="{{ route('dashboard') }}"
-                   class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium border border-gray-700 bg-gray-800/70 text-gray-200 hover:bg-gray-800 hover:text-white transition-colors">
-                    <span>Painel da Empresa</span>
-                    <span aria-hidden="true">→</span>
+                   title="Painel da Empresa"
+                   class="sidebar-item flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium border border-gray-700 bg-gray-800/70 text-gray-200 hover:bg-gray-800 hover:text-white transition-colors">
+                    <span class="sidebar-label truncate">Painel da Empresa</span>
+                    <span aria-hidden="true" class="shrink-0">→</span>
                 </a>
             @endif
         @elseif (\Illuminate\Support\Facades\Route::has('admin.operations.index'))
             <a href="{{ route('admin.operations.index') }}"
-               class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium border border-violet-500/30 bg-violet-500/10 text-violet-200 hover:bg-violet-500/20 transition-colors">
-                <span>Painel Superadmin</span>
-                <span aria-hidden="true">→</span>
+               title="Painel Superadmin"
+               class="sidebar-item flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium border border-violet-500/30 bg-violet-500/10 text-violet-200 hover:bg-violet-500/20 transition-colors">
+                <span class="sidebar-label truncate">Painel Superadmin</span>
+                <span aria-hidden="true" class="shrink-0">→</span>
             </a>
         @endif
     </div>

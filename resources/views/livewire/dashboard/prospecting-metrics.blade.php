@@ -21,9 +21,9 @@
                         @endforeach
                     </select>
                 </div>
-                <div>
+                <div class="min-w-0 w-full sm:w-auto">
                     <label for="funnel-busca" class="ui-label">{{ __('messages.funnel_search') }}</label>
-                    <select id="funnel-busca" wire:model.live="buscaId" class="{{ $selectClass }} max-w-64">
+                    <select id="funnel-busca" wire:model.live="buscaId" class="ui-control ui-control-sm w-full sm:w-auto sm:max-w-64">
                         <option value="">{{ __('messages.funnel_all_searches') }}</option>
                         @foreach ($searches as $s)
                             <option value="{{ $s->id }}">{{ $s->created_at->setTimezone($timezone)->format('d/m') }} · {{ \Illuminate\Support\Str::limit($s->tipo_cliente, 40) }}</option>
@@ -73,7 +73,7 @@
         </select>
         <p class="text-xs text-gray-400">{{ __('prospecting.segment_cost_hint') }}</p>
         <div class="overflow-x-auto">
-            <table class="ui-table">
+            <table class="ui-table ui-table-compact">
                 <thead><tr>
                     @foreach (['segment', 'leads', 'attended', 'won', 'cost_per_attended', 'cost_per_won'] as $column)
                         <th scope="col">{{ __('prospecting.metric_' . $column) }}</th>
@@ -103,7 +103,7 @@
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div class="lg:col-span-2 overflow-x-auto">
-                <table class="ui-table">
+                <table class="ui-table ui-table-compact">
                     <caption class="sr-only">{{ __('messages.ab_by_angle') }}</caption>
                     <thead>
                         <tr>

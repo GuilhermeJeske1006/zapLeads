@@ -16,7 +16,7 @@ class WhatsAppChannel extends Model
     public const PROVIDER_CLOUD = 'whatsapp_cloud'; // official Meta WhatsApp Cloud API (opt-in adapter)
 
     protected $fillable = [
-        'empresa_id', 'provider', 'provider_account_id', 'provider_token', 'webhook_hmac_key',
+        'empresa_id', 'agent_id', 'provider', 'provider_account_id', 'provider_token', 'webhook_hmac_key',
         'status', 'disconnect_reason', 'last_connected_at',
         'profile_name',
         'nome', 'numero', 'is_default', 'ativo', 'limite_diario_prospeccao',
@@ -69,6 +69,11 @@ class WhatsAppChannel extends Model
     public function hasSessionWindow(): bool
     {
         return in_array($this->provider, [self::PROVIDER_TWILIO, self::PROVIDER_CLOUD], true);
+    }
+
+    public function agent(): BelongsTo
+    {
+        return $this->belongsTo(Agent::class);
     }
 
     public function empresa(): BelongsTo

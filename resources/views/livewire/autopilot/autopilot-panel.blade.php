@@ -15,7 +15,7 @@
     {{-- On / off --}}
     <section class="{{ $card }}" aria-labelledby="piloto-titulo">
         <div class="flex flex-wrap items-start gap-4">
-            <div class="flex-1 min-w-[16rem]">
+            <div class="flex-1 min-w-0 basis-64">
                 <h2 id="piloto-titulo" class="text-base font-semibold text-white">
                     {{ $empresa->piloto_ativo ? __('messages.autopilot_on') : __('messages.autopilot_off') }}
                 </h2>
@@ -125,7 +125,9 @@
         @empty
             <p class="text-sm text-gray-400">{{ __('prospecting.tasks_empty') }}</p>
         @endforelse
-        {{ $tasks->links() }}
+        <div class="overflow-x-auto max-w-full">
+            {{ $tasks->links() }}
+        </div>
     </section>
 
     <section class="{{ $card }} space-y-3">
@@ -221,7 +223,7 @@
         <h2 id="reunioes-titulo" class="text-base font-semibold text-white">{{ __('messages.meetings_title') }}</h2>
         @forelse ($meetings as $meeting)
             <div class="flex flex-wrap items-center gap-3 py-3 border-b border-gray-800 last:border-0" wire:key="meeting-{{ $meeting->id }}">
-                <div class="flex-1 min-w-[12rem]">
+                <div class="flex-1 min-w-0 basis-48">
                     <button type="button" wire:click="$dispatch('open-lead-dossier', { leadId: {{ $meeting->lead_id }} })"
                             class="text-sm font-medium text-white hover:underline text-left rounded">
                         {{ $meeting->lead?->nome }}
@@ -273,7 +275,7 @@
                 </div>
                 @error('agendaDias') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
             </fieldset>
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 @foreach ([['agendaInicio', 'agenda_from', 'time'], ['agendaFim', 'agenda_to', 'time'], ['agendaDuracao', 'agenda_length', 'number'], ['agendaAntecedencia', 'agenda_notice', 'number'], ['agendaHorizonte', 'agenda_horizon', 'number']] as [$model, $text, $type])
                     <div>
                         <label for="piloto-{{ $model }}" class="{{ $label }}">{{ __("messages.{$text}") }}</label>

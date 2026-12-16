@@ -59,21 +59,21 @@
         </div>
 
         {{-- Primary separation KPIs: Anthropic vs Other APIs vs Grand Total --}}
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             <section class="ui-card border-violet-500/40 bg-gradient-to-br from-violet-500/10 via-gray-900 to-gray-900 space-y-3">
-                <div class="flex items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                     <h2 class="text-xs font-semibold uppercase tracking-wider text-violet-300">API Anthropic (Claude)</h2>
                     <span class="ui-badge ui-badge-violet tabular-nums">{{ $anthropicShare }}% do total</span>
                 </div>
-                <p class="text-3xl font-bold text-white tabular-nums">{{ $usd($anthropicUsd) }}</p>
+                <p class="text-2xl sm:text-3xl font-bold text-white tabular-nums break-words">{{ $usd($anthropicUsd) }}</p>
                 <div class="grid grid-cols-2 gap-2 pt-2 border-t border-gray-800/80 text-xs">
-                    <div>
+                    <div class="min-w-0">
                         <span class="text-gray-400 block">Chamadas</span>
-                        <strong class="text-gray-100 tabular-nums">{{ $num($anthropicTotals['chamadas']) }}</strong>
+                        <strong class="text-gray-100 tabular-nums break-words">{{ $num($anthropicTotals['chamadas']) }}</strong>
                     </div>
-                    <div>
+                    <div class="min-w-0">
                         <span class="text-gray-400 block">Tokens (in / out)</span>
-                        <strong class="text-gray-100 tabular-nums">{{ $num($anthropicTotals['entrada']) }} / {{ $num($anthropicTotals['saida']) }}</strong>
+                        <strong class="text-gray-100 tabular-nums break-words">{{ $num($anthropicTotals['entrada']) }} / {{ $num($anthropicTotals['saida']) }}</strong>
                     </div>
                 </div>
                 @if ($anthropicTotals['economia_cache_usd'] > 0)
@@ -84,23 +84,23 @@
             </section>
 
             <section class="ui-card space-y-3">
-                <div class="flex items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                     <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-400">Outras APIs Pagas</h2>
                     <span class="ui-badge ui-badge-neutral tabular-nums">{{ $otherShare }}% do total</span>
                 </div>
-                <p class="text-3xl font-bold text-white tabular-nums">{{ $usd($otherUsd) }}</p>
+                <p class="text-2xl sm:text-3xl font-bold text-white tabular-nums break-words">{{ $usd($otherUsd) }}</p>
                 <p class="text-xs text-gray-400 pt-2 border-t border-gray-800/80">
                     Google Places, Twilio Lookup e Transcrição de áudio (OpenAI / Groq) ·
                     <strong class="text-gray-200 tabular-nums">{{ $num($otherTotals['chamadas']) }}</strong> chamadas.
                 </p>
             </section>
 
-            <section class="ui-card space-y-3">
-                <div class="flex items-center justify-between gap-2">
+            <section class="ui-card space-y-3 md:col-span-2 xl:col-span-1">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                     <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('messages.costs_total') }} ({{ $dias }}d)</h2>
                     <span class="ui-badge ui-badge-green">Consolidado</span>
                 </div>
-                <p class="text-3xl font-bold text-white tabular-nums">{{ $usd($totalAllUsd) }}</p>
+                <p class="text-2xl sm:text-3xl font-bold text-white tabular-nums break-words">{{ $usd($totalAllUsd) }}</p>
                 <div class="pt-2 border-t border-gray-800/80 space-y-1.5">
                     <div class="ui-progress" role="img" aria-label="Proporção Anthropic {{ $anthropicShare }}% vs Outras APIs {{ $otherShare }}%">
                         <div class="ui-progress-bar bg-violet-500" style="width: {{ min(100, $anthropicShare) }}%"></div>
@@ -150,9 +150,9 @@
                 @endif
             </section>
 
-            {{-- Anthropic by Claude model + cache (full-width so all columns fit cleanly without scroll) --}}
+            {{-- Anthropic by Claude model + cache --}}
             <section class="ui-card overflow-x-auto p-0">
-                <table class="ui-table">
+                <table class="ui-table ui-table-compact">
                     <caption class="ui-table-caption">Modelos Claude &amp; {{ __('messages.costs_cache_title') }}</caption>
                     <thead>
                         <tr>
@@ -197,17 +197,17 @@
 
             {{-- Anthropic spend per company + quota tracking --}}
             <section class="ui-card overflow-x-auto p-0">
-                <table class="ui-table">
+                <table class="ui-table ui-table-compact">
                     <caption class="ui-table-caption">Anthropic vs Outras APIs por Empresa (com teto mensal)</caption>
                     <thead>
                         <tr>
                             <th scope="col">Empresa</th>
-                            <th scope="col" class="text-right">Agentes / Conversas</th>
-                            <th scope="col" class="text-right">Prospecção / Abordagem</th>
-                            <th scope="col" class="text-right">Fluxos / Simulador</th>
+                            <th scope="col" class="text-right">Agentes / Conv.</th>
+                            <th scope="col" class="text-right">Prospecção</th>
+                            <th scope="col" class="text-right">Fluxos / Sim.</th>
                             <th scope="col" class="text-right">Total Anthropic</th>
                             <th scope="col" class="text-right">Outras APIs</th>
-                            <th scope="col" class="text-right">Teto Mensal (mês atual)</th>
+                            <th scope="col" class="text-right">Teto Mensal</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -290,7 +290,7 @@
 
         {{-- Prospecting efficiency per empresa (kept compatible with qualified-lead report) --}}
         <section class="ui-card overflow-x-auto p-0">
-            <table class="ui-table">
+            <table class="ui-table ui-table-compact">
                 <caption class="ui-table-caption">{{ __('messages.costs_by_empresa') }} — Prospecção &amp; Lead Qualificado</caption>
                 <thead>
                     <tr>
@@ -321,7 +321,7 @@
 
         {{-- Per search --}}
         <section class="ui-card overflow-x-auto p-0">
-            <table class="ui-table">
+            <table class="ui-table ui-table-compact">
                 <caption class="ui-table-caption">{{ __('messages.costs_by_search') }}</caption>
                 <thead>
                     <tr>

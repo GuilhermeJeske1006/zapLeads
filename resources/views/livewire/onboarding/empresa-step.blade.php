@@ -1,7 +1,7 @@
 <div id="onboarding-empresa-step-root" data-autoprompt="{{ $shouldRequestLocation ? '1' : '0' }}" class="grid grid-cols-1 lg:grid-cols-5 shadow-2xl rounded-2xl overflow-hidden">
 
     {{-- Left: form --}}
-    <div class="ui-card lg:col-span-3 lg:border-r-0 lg:rounded-r-none p-10">
+    <div class="ui-card lg:col-span-3 lg:border-r-0 lg:rounded-r-none p-5 sm:p-8 lg:p-10">
         <div class="mb-8">
             <h2 class="text-2xl font-bold text-white mb-2">{{ __('messages.company_data') }}</h2>
             <p class="text-gray-400 text-sm">{{ __('messages.onboarding_catalog_hint') }}</p>
@@ -117,7 +117,7 @@
                 @error('whatsapp') <p id="f-empresa-step-whatsapp-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
             </div>
 
-            <div class="grid grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label class="ui-label" for="f-empresa-step-cidade">{{ __('messages.your_city') }}</label>
                     <input

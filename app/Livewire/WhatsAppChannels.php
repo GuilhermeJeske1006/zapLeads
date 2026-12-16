@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Models\Agent;
 use App\Models\Empresa;
 use App\Models\WhatsAppChannel;
 use App\Services\ChannelHealthService;
@@ -11,6 +12,7 @@ use App\Services\WhatsApp\WuzapiException;
 use App\Support\Phone;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -33,6 +35,7 @@ class WhatsAppChannels extends Component
     public ?int $editingId = null;
 
     public string $nome = '';
+    public ?int $agentId = null;
     public int $limiteDiario = 30;
     public bool $isDefault = false;
     public bool $usePairingCode = false;
@@ -285,12 +288,18 @@ class WhatsAppChannels extends Component
         $this->nome = $channel->nome;
         $this->limiteDiario = $channel->limite_diario_prospeccao;
         $this->isDefault = $channel->is_default;
+        $this->agentId = $channel->agent_id;
         $this->showForm = true;
     }
 
     public function salvar(): void
     {
-        $this->validate();
+        $this->validate($this->rules() + [
+            'agentId' => ['nullable', 'integer', Rule::exists('agents', 'id')->where(
+                fn ($query) => $query->where('empresa_id', $this->empresaId)->where('tipo', Agent::TIPO_ATENDIMENTO)
+                    ->where('ativo', true)->whereNotNull('published_version_id'),
+            )],
+        ]);
         $channel = $this->channel((int) $this->editingId);
 
         DB::transaction(function () use ($channel) {
@@ -298,6 +307,7 @@ class WhatsAppChannels extends Component
                 WhatsAppChannel::where('empresa_id', $this->empresaId)->update(['is_default' => false]);
             }
             $channel->update([
+                'agent_id'                 => $this->agentId,
                 'nome'                     => trim($this->nome),
                 'limite_diario_prospeccao' => $this->limiteDiario,
                 'is_default'               => $this->isDefault,
@@ -337,6 +347,7 @@ class WhatsAppChannels extends Component
     public function render()
     {
         $channels = WhatsAppChannel::where('empresa_id', $this->empresaId)
+            ->with('agent')
             ->orderByDesc('is_default')
             ->orderBy('nome')
             ->get();
@@ -345,6 +356,11 @@ class WhatsAppChannels extends Component
 
         return view('livewire.whatsapp-channels', [
             'channels'  => $channels,
+            'agents'    => $this->editingId ? Agent::where('empresa_id', $this->empresaId)
+                ->where('tipo', Agent::TIPO_ATENDIMENTO)
+                ->where(fn ($query) => $query->where('id', $this->agentId)
+                    ->orWhere(fn ($query) => $query->where('ativo', true)->whereNotNull('published_version_id')))
+                ->orderBy('nome')->get(['id', 'nome']) : collect(),
             'linking'   => $linking,
             'linkState' => $linking ? $this->linkState($linking) : null,
             'country'   => Empresa::find($this->empresaId)?->country ?: 'BR',
@@ -413,6 +429,7 @@ class WhatsAppChannels extends Component
 
     private function resetForm(): void
     {
+        $this->agentId = null;
         $this->showForm = false;
         $this->showCloudForm = false;
         $this->editingId = null;

@@ -316,7 +316,8 @@ class OutreachService
         $text = $template ? $template['template']->render($template['variables']) : $draft->texto_final;
 
         $conversation = Conversation::firstOrCreate(
-            ['empresa_id' => $draft->empresa_id, 'telefone_e164' => $lead->telefone_e164],
+            ['empresa_id' => $draft->empresa_id, 'channel_scope_id' => $channel->agent_id ? $channel->id : 0,
+                'telefone_e164' => $lead->telefone_e164],
             [
                 'telefone'            => $lead->telefone,
                 'lead_id'             => $lead->id,
@@ -613,7 +614,7 @@ class OutreachService
      */
     private function templateFor(OutreachDraft $draft, WhatsAppChannel $channel): ?array
     {
-        if (!$channel->hasSessionWindow() || $this->conversationOf($draft)?->isSessionOpen()) {
+        if (!$channel->hasSessionWindow() || $this->conversationOf($draft, $channel)?->isSessionOpen()) {
             return null;
         }
 
@@ -626,11 +627,12 @@ class OutreachService
             ?? throw new OutreachException('template_incomplete');
     }
 
-    private function conversationOf(OutreachDraft $draft): ?Conversation
+    private function conversationOf(OutreachDraft $draft, ?WhatsAppChannel $channel = null): ?Conversation
     {
         return Conversation::where('empresa_id', $draft->empresa_id)
             ->where('telefone_e164', $draft->lead->telefone_e164)
-            ->first();
+            ->when($channel, fn ($query) => $query->where('whatsapp_channel_id', $channel->id))
+            ->latest('last_message_at')->first();
     }
 
     /**

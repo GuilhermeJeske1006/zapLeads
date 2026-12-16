@@ -13,7 +13,7 @@
     <ul class="divide-y divide-gray-800">
         @forelse ($sellers as $seller)
             <li class="py-3 flex flex-wrap items-center gap-3" wire:key="seller-{{ $seller->id }}">
-                <div class="flex-1 min-w-[14rem]">
+                <div class="flex-1 min-w-0 basis-56">
                     <p class="text-sm font-medium text-white">
                         {{ $seller->nome }}
                         @unless ($seller->ativo) <span class="text-xs text-gray-500">({{ __('sellers.inactive') }})</span> @endunless

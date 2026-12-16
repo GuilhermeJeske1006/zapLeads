@@ -95,7 +95,7 @@
                      }">
                     <label for="tipo-cliente-input" class="block text-sm font-medium text-gray-200">{{ __('messages.ideal_customer') }}</label>
                     <p id="tipo-cliente-hint" class="text-xs text-gray-400 mt-0.5">{{ __('messages.ideal_customer_hint') }}</p>
-                    <div class="ui-control" @error('tiposCliente') aria-invalid="true" @enderror>
+                    <div class="ui-control flex flex-wrap items-center gap-1.5" @error('tiposCliente') aria-invalid="true" @enderror>
                         <template x-for="(tipo, i) in tipos" :key="tipo">
                             <span class="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-sm text-emerald-100">
                                 <span x-text="tipo"></span>
@@ -109,7 +109,7 @@
                                @keydown.enter.prevent="add()" @keydown.comma.prevent="add()" @blur="add()"
                                @keydown.backspace="if (novo === '' && tipos.length) remove(tipos.length - 1)"
                                placeholder="{{ __('messages.ideal_customer_placeholder') }}"
-                               class="flex-1 min-w-40 bg-transparent border-0 p-1 text-sm text-gray-100 placeholder-gray-500">
+                               class="flex-1 min-w-[8rem] bg-transparent border-0 p-1 text-sm text-gray-100 placeholder-gray-500">
                     </div>
                     @error('tiposCliente') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
                 </div>
@@ -177,7 +177,7 @@
                         </div>
                     </div>
 
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
                         <label for="raio" class="text-sm text-gray-200">{{ __('messages.search_radius') }}</label>
                         <input id="raio" type="number" wire:model="raioBuscaKm" min="1" step="any"
                                class="ui-control w-36" @error('raioBuscaKm') aria-invalid="true" aria-describedby="raio-error" @enderror>
