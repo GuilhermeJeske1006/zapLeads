@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\AutoRespondJob;
+use App\Jobs\DeliverAutomatedReplyJob;
 use App\Livewire\Admin\CreateTenantWizard;
 use App\Livewire\Agency\ProjectManager;
 use App\Livewire\Platform\IntegrationsManager;
@@ -21,7 +22,9 @@ use App\Services\Agency\ProjectManifest;
 use App\Services\Agency\ProjectMetrics;
 use App\Services\Agents\AgentEngine;
 use App\Services\Agents\AgentService;
+use App\Services\Autopilot\OperationControl;
 use App\Services\Autopilot\OperationHealth;
+use App\Services\Prospecting\OutboundMessagePolicy;
 use App\Services\Templates\TenantProvisioner;
 use App\Services\Workflows\WorkflowEngine;
 use App\Services\Workflows\WorkflowService;
@@ -48,6 +51,7 @@ class AgencyProjectTest extends TestCase
         $project = $deployment->start($empresa, $operator, 'atendimento');
         $this->assertSame($project->id, $deployment->start($empresa, $operator)->id);
         $this->assertSame(AgencyProject::DRAFT, $project->status);
+        $this->reject(fn () => app(OperationControl::class)->activate($empresa, fullAuto: true), 'controles operacionais');
         $deployment->advance($empresa, $operator, AgencyProject::DRAFT);
         $this->reject(fn () => $deployment->advance($empresa, $operator, AgencyProject::DRAFT), 'O projeto mudou');
 
@@ -96,7 +100,15 @@ class AgencyProjectTest extends TestCase
         $channel->update(['status' => 'ready']);
         $deployment->advance($empresa, $operator, AgencyProject::PILOT, operationalChecks: true);
         $this->assertSame(AgencyProject::ACTIVE, $project->fresh()->status);
-        $this->assertTrue($deployment->permitsReply($unexpected));
+        $nextInbound = $unexpected->messages()->create(['sender' => 'lead', 'message' => 'Olá', 'type' => 'text']);
+        $this->assertTrue($deployment->permitsReply($unexpected, $nextInbound->id));
+        $this->assertFalse($deployment->permitsReply($otherRoute, $inbound->id));
+        $queued = $unexpected->messages()->create([
+            'sender' => 'user', 'message' => 'Resposta atrasada', 'status' => 'sending',
+            'ai_generated' => true, 'automation_purpose' => 'reply', 'reply_to_message_id' => $nextInbound->id,
+            'automation_reply_state' => DeliverAutomatedReplyJob::QUEUED,
+        ]);
+        $this->assertNull(app(OutboundMessagePolicy::class)->reason($queued, $empresa->id, $unexpected->telefone_e164));
 
         ApiUsage::create(['empresa_id' => $empresa->id, 'origem' => 'teste', 'servico' => 'fake', 'sku' => 'fake', 'custo_usd' => 0.12]);
         ApiUsage::create(['empresa_id' => $other->id, 'origem' => 'teste', 'servico' => 'fake', 'sku' => 'fake', 'custo_usd' => 42]);
@@ -106,6 +118,10 @@ class AgencyProjectTest extends TestCase
         Livewire::actingAs($operator)->test(ProjectManager::class, ['empresa' => $empresa])->assertSee('Custo de API da empresa');
 
         $deployment->resetToReview($empresa, $operator);
+        $this->assertSame('project_operation_blocked', app(OutboundMessagePolicy::class)->reason($queued, $empresa->id, $unexpected->telefone_e164));
+        $this->mock(WhatsAppService::class)->shouldNotReceive('sendTextMessage');
+        app()->call([new DeliverAutomatedReplyJob($queued->id), 'handle']);
+        $this->assertSame('failed', $queued->fresh()->status);
         $this->assertSame(AgencyProject::REVIEW, $project->fresh()->status);
         $this->assertFalse((bool) $empresa->fresh()->bot_ativo);
         $this->assertFalse($deployment->permitsReply($contact));

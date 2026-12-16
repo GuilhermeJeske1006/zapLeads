@@ -11,6 +11,7 @@ use App\Models\Integration;
 use App\Models\Tool;
 use App\Models\ToolRun;
 use App\Models\User;
+use App\Services\Agency\ProjectDeployment;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\KillSwitchService;
 use App\Support\Net\SafeHttp;
@@ -69,6 +70,10 @@ class ToolExecutor
 
         if (!$tool) {
             return $this->recordBlocked($empresa, $agent, null, $toolName, $payloadHash, $redactedInput, $conversation, $agentRun, 'tool_not_found');
+        }
+
+        if ($tool->isWrite() && !app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_TOOLS)) {
+            return $this->recordBlocked($empresa, $agent, $tool, $toolName, $payloadHash, $redactedInput, $conversation, $agentRun, 'project_operation_blocked');
         }
 
         // 3. Verify explicit active Agent <-> Tool authorization in the same tenant.

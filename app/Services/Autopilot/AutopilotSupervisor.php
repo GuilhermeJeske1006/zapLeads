@@ -2,6 +2,8 @@
 
 namespace App\Services\Autopilot;
 
+use App\Services\Agency\ProjectDeployment;
+use App\Services\Operations\KillSwitchService;
 use App\Jobs\EnrichLeadJob;
 use App\Jobs\FindInternetLeadsJob;
 use App\Jobs\GenerateOutreachDraftJob;
@@ -28,7 +30,7 @@ class AutopilotSupervisor
     {
         Cache::lock("operations:supervise:{$empresa->id}", 240)->get(function () use ($empresa) {
             $empresa->refresh();
-            if (!$empresa->piloto_ativo || $empresa->operacao_pausada_at) {
+            if (!$empresa->piloto_ativo || !app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
                 return;
             }
 

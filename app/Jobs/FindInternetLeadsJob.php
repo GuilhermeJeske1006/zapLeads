@@ -2,6 +2,8 @@
 
 namespace App\Jobs;
 
+use App\Services\Agency\ProjectDeployment;
+use App\Services\Operations\KillSwitchService;
 use App\Models\ProspectingSearch;
 use App\Services\Prospecting\ProspectingService;
 use Illuminate\Bus\Queueable;
@@ -33,7 +35,7 @@ class FindInternetLeadsJob implements ShouldQueue
         if (!$search || $search->status === 'done') {
             return;
         }
-        if ($search->empresa?->operacao_pausada_at) {
+        if (!app(ProjectDeployment::class)->permitsAutomation($search->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
             $search->update(['status' => 'failed', 'error' => 'operations.paused']);
             $search->broadcastProgress();
 

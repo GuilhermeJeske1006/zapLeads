@@ -17,6 +17,7 @@ class KillSwitchService
     public const SCOPE_ALL = 'all';
     public const SCOPE_AGENT_ENGINE = 'agent_engine';
     public const SCOPE_DELEGATIONS = 'delegations';
+    public const SCOPE_PROSPECTING = 'prospecting';
     public const SCOPE_TOOLS = 'tools';
     public const SCOPE_WORKFLOWS = 'workflows';
 
@@ -24,6 +25,7 @@ class KillSwitchService
         self::SCOPE_ALL,
         self::SCOPE_AGENT_ENGINE,
         self::SCOPE_DELEGATIONS,
+        self::SCOPE_PROSPECTING,
         self::SCOPE_TOOLS,
         self::SCOPE_WORKFLOWS,
     ];

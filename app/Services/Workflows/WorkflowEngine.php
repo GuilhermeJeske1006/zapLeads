@@ -11,6 +11,7 @@ use App\Models\ToolRun;
 use App\Models\Workflow;
 use App\Models\WorkflowRun;
 use App\Notifications\ProspectNeedsYou;
+use App\Services\Agency\ProjectDeployment;
 use App\Services\AIService;
 use App\Services\Autopilot\OwnerWhatsAppNotifier;
 use App\Services\Costs\UsageMeter;
@@ -49,7 +50,7 @@ class WorkflowEngine
             return false;
         }
 
-        return !app(KillSwitchService::class)->isHalted($empresa, KillSwitchService::SCOPE_WORKFLOWS);
+        return app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_WORKFLOWS);
     }
 
     /**
@@ -276,6 +277,9 @@ class WorkflowEngine
         if (app(KillSwitchService::class)->isHalted($empresa, KillSwitchService::SCOPE_WORKFLOWS)) {
             throw new InvalidArgumentException('Kill switch ativo para workflows.');
         }
+        if (!app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_WORKFLOWS)) {
+            throw new InvalidArgumentException('Execução de workflow bloqueada pelos controles operacionais.');
+        }
 
         $version = $workflow->publishedVersion();
         if (!$version) {
@@ -321,7 +325,7 @@ class WorkflowEngine
             return $run;
         }
 
-        if (app(KillSwitchService::class)->isHalted($run->empresa, KillSwitchService::SCOPE_WORKFLOWS)) {
+        if (!app(ProjectDeployment::class)->permitsAutomation($run->empresa, KillSwitchService::SCOPE_WORKFLOWS)) {
             return $run;
         }
 
@@ -429,6 +433,19 @@ class WorkflowEngine
         $currentId = $run->current_step_id;
 
         while ($currentId !== null) {
+            if (!app(ProjectDeployment::class)->permitsAutomation($run->empresa, KillSwitchService::SCOPE_WORKFLOWS)) {
+                $run->update([
+                    'status' => WorkflowRun::STATUS_CANCELLED,
+                    'erro' => 'project_operation_blocked',
+                    'state' => $state,
+                    'checkpoints' => $checkpoints,
+                    'steps_executed' => $executed,
+                    'current_step_id' => $currentId,
+                ]);
+
+                return $run->refresh();
+            }
+
             if ($run->expires_at && $run->expires_at->isPast()) {
                 $run->update([
                     'status' => WorkflowRun::STATUS_FAILED,

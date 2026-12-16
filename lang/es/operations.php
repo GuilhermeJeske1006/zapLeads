@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'project_activation_blocked' => 'La prospección está pendiente de autorización en los controles operativos.',
+    'project_operation_blocked' => 'Este envío está pendiente de autorización en los controles operativos.',
     'metric_interested' => 'Interés confirmado',
     'metric_attended' => 'Reuniones realizadas',
     'metric_proposals' => 'Propuestas',

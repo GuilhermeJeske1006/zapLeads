@@ -6,6 +6,8 @@ use App\Jobs\RunAutopilotJob;
 use App\Models\Empresa;
 use App\Models\Seller;
 use App\Services\Agenda\AvailabilityService;
+use App\Services\Agency\ProjectDeployment;
+use App\Services\Operations\KillSwitchService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -14,6 +16,7 @@ class OperationControl
     public function activate(Empresa $empresa, bool $fullAuto = false, ?string $ownerCalendarUrl = null): void
     {
         $empresa->refresh();
+        $this->ensureMayActivate($empresa);
         $blockers = app(AutopilotService::class)->blockers($empresa);
         if (app(AvailabilityService::class)->freeSlots($empresa) === []) {
             $blockers[] = 'agenda';
@@ -44,20 +47,33 @@ class OperationControl
             }
         }
 
-        $empresa->update($updates);
+        DB::transaction(function () use ($empresa, $updates, $fullAuto, $ownerCalendarUrl) {
+            $empresa = Empresa::whereKey($empresa->id)->lockForUpdate()->firstOrFail();
+            $this->ensureMayActivate($empresa);
 
-        $calendarUrl = trim((string) $ownerCalendarUrl);
-        if ($fullAuto && $calendarUrl !== '' && !$empresa->sellers()->active()->exists()) {
-            Seller::create([
-                'empresa_id' => $empresa->id,
-                'nome' => $empresa->nome_vendedor ?: ($empresa->user?->name ?: $empresa->nome),
-                'email' => $empresa->user?->email,
-                'calendar_url' => $calendarUrl,
-                'ativo' => true,
-            ]);
-        }
+            $empresa->update($updates);
+
+            $calendarUrl = trim((string) $ownerCalendarUrl);
+            if ($fullAuto && $calendarUrl !== '' && !$empresa->sellers()->active()->exists()) {
+                Seller::create([
+                    'empresa_id' => $empresa->id,
+                    'nome' => $empresa->nome_vendedor ?: ($empresa->user?->name ?: $empresa->nome),
+                    'email' => $empresa->user?->email,
+                    'calendar_url' => $calendarUrl,
+                    'ativo' => true,
+                ]);
+            }
+        });
+        $empresa->refresh();
 
         RunAutopilotJob::dispatch($empresa->id);
+    }
+
+    private function ensureMayActivate(Empresa $empresa): void
+    {
+        if (!app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING, activating: true)) {
+            throw ValidationException::withMessages(['operation' => __('operations.project_activation_blocked', [], $empresa->locale ?: 'pt_BR')]);
+        }
     }
 
     public function pause(Empresa $empresa): void

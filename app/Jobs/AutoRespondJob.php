@@ -179,7 +179,8 @@ class AutoRespondJob implements ShouldQueue
     private function respond(OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability, Empresa $empresa): void
     {
         $channel = $this->conversation->whatsappChannel;
-        $playbook = !$channel?->agent_id || $channel->agent?->tipo === Agent::TIPO_PROSPECCAO
+        $managed = app(ProjectDeployment::class)->hasProject($empresa);
+        $playbook = !$managed && (!$channel?->agent_id || $channel->agent?->tipo === Agent::TIPO_PROSPECCAO)
             ? ReplyPlaybook::for($this->conversation) : null;
         $replyTo = $this->messageId;
 

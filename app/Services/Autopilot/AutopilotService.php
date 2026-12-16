@@ -3,6 +3,8 @@
 namespace App\Services\Autopilot;
 
 use App\Jobs\FindInternetLeadsJob;
+use App\Services\Agency\ProjectDeployment;
+use App\Services\Operations\KillSwitchService;
 use App\Models\ApiUsage;
 use App\Models\AutopilotEvent;
 use App\Models\AutopilotRun;
@@ -82,7 +84,7 @@ class AutopilotService
     {
         Cache::lock("autopilot:{$empresa->id}", 120)->get(function () use ($empresa) {
             $empresa->refresh();
-            if (!$empresa->piloto_ativo || $empresa->operacao_pausada_at) {
+            if (!$empresa->piloto_ativo || !app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
                 return;
             }
             $empresa->update(['piloto_ultima_execucao_at' => now()]);

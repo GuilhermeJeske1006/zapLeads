@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'project_activation_blocked' => 'A prospecção aguarda liberação nos controles operacionais.',
+    'project_operation_blocked' => 'Este envio aguarda liberação nos controles operacionais.',
     'metric_interested' => 'Interesse confirmado',
     'metric_attended' => 'Reuniões realizadas',
     'metric_proposals' => 'Propostas',

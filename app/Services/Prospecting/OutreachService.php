@@ -5,6 +5,8 @@ namespace App\Services\Prospecting;
 use App\Jobs\GenerateOutreachDraftJob;
 use App\Jobs\SendOutreachDraftJob;
 use App\Jobs\SendWhatsAppMessageJob;
+use App\Services\Agency\ProjectDeployment;
+use App\Services\Operations\KillSwitchService;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
@@ -114,6 +116,9 @@ class OutreachService
         $this->assertReachable($lead);
 
         $empresa = $lead->empresa;
+        if (!app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+            throw new OutreachException('project_operation_blocked');
+        }
         if ($channel && (int) $channel->empresa_id !== (int) $empresa->id) {
             throw new OutreachException('no_channel');
         }
@@ -164,7 +169,7 @@ class OutreachService
      */
     public function prepare(OutreachDraft $draft): void
     {
-        if ($draft->empresa()->value('operacao_pausada_at')) {
+        if (!app(ProjectDeployment::class)->permitsAutomation($draft->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
             return;
         }
         $written = $this->meter->within(

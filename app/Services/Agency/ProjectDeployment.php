@@ -90,7 +90,10 @@ class ProjectDeployment
             $project = AgencyProject::where('empresa_id', $tenant->id)->lockForUpdate()->firstOrFail();
             $previous = $project->status;
 
-            $tenant->update(['bot_ativo' => false, 'agent_engine_ativo' => false]);
+            $tenant->update([
+                'bot_ativo' => false, 'agent_engine_ativo' => false, 'piloto_ativo' => false,
+                'prospeccao_envio_automatico' => false, 'indicacao_envio_automatico' => false,
+            ]);
             $project->update([
                 'status' => AgencyProject::REVIEW,
                 'tested_version_id' => null, 'tested_configuration' => null, 'tested_at' => null,
@@ -100,24 +103,51 @@ class ProjectDeployment
         });
     }
 
+    public function hasProject(Empresa $empresa): bool
+    {
+        return AgencyProject::where('empresa_id', $empresa->id)->exists();
+    }
+
+    public function permitsAutomation(?Empresa $empresa, string $scope, bool $activating = false): bool
+    {
+        return $empresa !== null
+            && ($activating || !Empresa::whereKey($empresa->id)->whereNotNull('operacao_pausada_at')->exists())
+            && !app(KillSwitchService::class)->isHalted($empresa, $scope)
+            // The existing release approves inbound atendimento only.
+            && !$this->hasProject($empresa);
+    }
+
     public function permitsReply(Conversation $conversation, ?int $messageId = null): bool
     {
+        $empresa = $conversation->empresa;
+        if (!$empresa || $empresa->operacao_pausada_at || app(KillSwitchService::class)->isHalted($empresa)) {
+            return false;
+        }
+
         $project = AgencyProject::where('empresa_id', $conversation->empresa_id)->first();
-        if (!$project || $project->status === AgencyProject::ACTIVE) {
+        if (!$project) {
             return true;
         }
 
-        return $project->status === AgencyProject::PILOT
-            && (bool) config('agents.engine_enabled')
-            && (bool) $conversation->empresa?->agent_engine_ativo
-            && $project->pilot_channel_id !== null
-            && (int) $project->pilot_channel_id === (int) $conversation->whatsapp_channel_id
-            && hash_equals((string) $project->pilot_contact_hash, $this->contactHash($conversation->telefone_e164 ?? $conversation->telefone))
-            && $this->channelReady($project, $project->pilot_channel_id)
-            && !app(KillSwitchService::class)->isHalted($project->empresa)
-            && $this->versionReady($project)
-            && ($messageId !== null && $conversation->messages()->whereKey($messageId)->where('sender', 'lead')
-                ->where('created_at', '>=', $project->pilot_started_at)->exists());
+        if (!in_array($project->status, [AgencyProject::PILOT, AgencyProject::ACTIVE], true)
+            || !config('agents.engine_enabled') || !$empresa->agent_engine_ativo
+            || $project->pilot_channel_id === null || $project->pilot_started_at === null
+            || (int) $project->pilot_channel_id !== (int) $conversation->whatsapp_channel_id
+            || !$this->channelReady($project, $project->pilot_channel_id) || !$this->versionReady($project)) {
+            return false;
+        }
+
+        $channel = $conversation->whatsappChannel;
+        if ($channel?->agent_id && (int) $channel->agent?->published_version_id !== (int) $project->tested_version_id) {
+            return false;
+        }
+        if ($project->status === AgencyProject::PILOT
+            && !hash_equals((string) $project->pilot_contact_hash, $this->contactHash($conversation->telefone_e164 ?? $conversation->telefone))) {
+            return false;
+        }
+
+        return $messageId !== null && $conversation->messages()->whereKey($messageId)->where('sender', 'lead')
+            ->where('created_at', '>=', $project->pilot_started_at)->exists();
     }
 
     public function fingerprint(AgentVersion $version): string

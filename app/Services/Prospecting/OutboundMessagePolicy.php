@@ -4,6 +4,8 @@ namespace App\Services\Prospecting;
 
 use App\Models\Message;
 use App\Models\ScheduledCallback;
+use App\Services\Agency\ProjectDeployment;
+use App\Services\Operations\KillSwitchService;
 use App\Support\Phone;
 
 /** Final guard at the provider boundary, including messages already waiting in a queue. */
@@ -26,6 +28,16 @@ class OutboundMessagePolicy
         $purpose = $message->automation_purpose ?? ($draft ? 'prospecting' : null);
         if ($purpose === null) {
             return $message->ai_generated ? 'legacy_automation_review' : null;
+        }
+        $deployment = app(ProjectDeployment::class);
+        $reply = in_array($purpose, ['reply', 'handover', 'audio_not_heard'], true);
+        if (($reply && !$deployment->permitsReply($conversation, $message->reply_to_message_id))
+            || (!$reply && !$deployment->permitsAutomation($conversation->empresa, KillSwitchService::SCOPE_PROSPECTING))) {
+            return 'project_operation_blocked';
+        }
+        if ($reply && $message->reply_to_message_id
+            && $conversation->messages()->where('sender', 'lead')->where('id', '>', $message->reply_to_message_id)->exists()) {
+            return 'contact_replied';
         }
         if (!$conversation->botMayReply($purpose === 'handover')) {
             return 'human_takeover';

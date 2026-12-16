@@ -12,6 +12,7 @@ use App\Models\KnowledgeBase;
 use App\Models\Tool;
 use App\Models\ToolRun;
 use App\Models\UsageRecord;
+use App\Services\Agency\ProjectDeployment;
 use App\Services\AIService;
 use App\Services\Costs\BudgetExceeded;
 use App\Services\Costs\UsageMeter;
@@ -157,12 +158,18 @@ RULES;
             return $this->blocked($conversation, $reason);
         }
 
+        $deployment = app(ProjectDeployment::class);
+        $managed = $empresa && $deployment->hasProject($empresa);
+        if ($managed && !$deployment->permitsReply($conversation, $messageId)) {
+            return $this->blocked($conversation, 'project_operation_blocked');
+        }
+
         $enabled = (bool) config('agents.engine_enabled') && (bool) $empresa?->agent_engine_ativo;
         $agent = $enabled ? $this->agentFor($conversation) : null;
         $version = $agent?->publishedVersion();
 
         if (!$version) {
-            if ($conversation->whatsappChannel?->agent_id) {
+            if ($managed || $conversation->whatsappChannel?->agent_id) {
                 return $this->blocked($conversation, 'channel_agent_unavailable');
             }
             if ($enabled && $conversation->agent_id && Agent::whereKey($conversation->agent_id)
@@ -234,7 +241,7 @@ RULES;
             return $this->blocked($conversation, $answer['erro'], $run);
         }
 
-        if ($silent && $conversation->whatsappChannel?->agent_id) {
+        if ($silent && ($managed || $conversation->whatsappChannel?->agent_id)) {
             return $this->blocked($conversation, 'channel_agent_no_answer', $run);
         }
 

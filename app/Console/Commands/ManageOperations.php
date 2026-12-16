@@ -14,7 +14,7 @@ class ManageOperations extends Command
     protected $signature = 'operations:manage
         {acao : status | kill-switch-ativar | kill-switch-desativar | recover-queue | backup-verify}
         {--empresa= : ID da empresa (opcional)}
-        {--scope=agent_engine : Escopo global (all, agent_engine, delegations, tools, workflows)}
+        {--scope=agent_engine : Escopo global (all, agent_engine, delegations, prospecting, tools, workflows)}
         {--motivo=Acionado via CLI : Motivo do kill switch}
         {--limit=20 : Limite de jobs falhos a recuperar}
         {--dry-run : Apenas simula a recuperação de fila}

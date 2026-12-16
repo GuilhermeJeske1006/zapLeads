@@ -9,6 +9,7 @@ class OutreachException extends RuntimeException
 {
     private const MESSAGES = [
         'operation_paused' => 'operations.paused',
+        'project_operation_blocked' => 'operations.project_operation_blocked',
         'delivery_unknown' => 'operations.incident_delivery',
         'permission_required' => 'prospecting.permission_required',
         'human_takeover' => 'prospecting.human_takeover',
