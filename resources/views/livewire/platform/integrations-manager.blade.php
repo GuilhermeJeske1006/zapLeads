@@ -101,6 +101,10 @@
             </div>
 
             @if ($canAdmin)
+                <x-studio-ai-briefing id="integration-ai-briefing" label="Descreva a integração ou ferramenta"
+                    placeholder="Ex.: Integre o ERP de estoque com autenticação Bearer. Para consulta, use GET /estoque e receba o SKU."
+                    :actions="['generateIntegrationDraft' => 'Gerar prévia da integração', 'generateToolDraft' => 'Gerar prévia da ferramenta']" />
+                <p class="ui-hint">Insira credenciais no campo Token / Chave do formulário.</p>
                 <form wire:submit="createIntegration" class="pt-4 border-t border-gray-800 space-y-3">
                     <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Nova Integração') }}</h3>
                     <div>
@@ -139,7 +143,7 @@
                         </div>
                     @endif
                     <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-primary w-full">
-                        {{ __('Salvar Integração') }}
+                        {{ $aiIntegrationDraft ? 'Salvar integração pausada' : __('Salvar Integração') }}
                     </button>
                 </form>
             @endif
@@ -243,11 +247,11 @@
                     @endif
                     <div>
                         <label for="tool-schema" class="ui-label">{{ __('JSON Schema de entrada') }}</label>
-                        <textarea id="tool-schema" rows="2" wire:model="toolInputSchemaJson" class="{{ $input }} font-mono text-xs" @error('toolInputSchemaJson') aria-invalid="true" aria-describedby="tool-schema-error" @enderror></textarea>
+                        <textarea id="tool-schema" rows="{{ $aiToolDraft ? 7 : 2 }}" wire:model="toolInputSchemaJson" class="{{ $input }} font-mono text-xs" @error('toolInputSchemaJson') aria-invalid="true" aria-describedby="tool-schema-error" @enderror></textarea>
                         @error('toolInputSchemaJson') <p id="tool-schema-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                     <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-primary w-full">
-                        {{ __('Registrar Ferramenta') }}
+                        {{ $aiToolDraft ? 'Salvar ferramenta pausada' : __('Registrar Ferramenta') }}
                     </button>
                 </form>
 

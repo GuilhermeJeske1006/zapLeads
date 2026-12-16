@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Platform;
 
+use App\Livewire\Concerns\UsesAiBriefing;
 use App\Models\CustomFieldDefinition;
 use App\Models\Empresa;
 use App\Models\EmpresaUser;
@@ -22,6 +23,8 @@ use Livewire\Component;
  */
 class TemplatesAndFieldsManager extends Component
 {
+    use UsesAiBriefing;
+
     #[Locked]
     public Empresa $empresa;
 
@@ -128,6 +131,22 @@ class TemplatesAndFieldsManager extends Component
 
         $this->reset('novaEmpresaNome', 'ownerEmail');
         $this->feedback = "Empresa '{$created->nome}' provisionada a partir do template '{$this->templateSlug}'. Use o seletor de empresa na barra lateral para alternar.";
+    }
+
+    public function generateFieldDraft(): void
+    {
+        $draft = $this->draftFromBriefing('field');
+        if ($draft === null) {
+            return;
+        }
+
+        $this->entityType = $draft['entity'];
+        $this->fieldKey = $draft['key'];
+        $this->fieldLabel = $draft['label'];
+        $this->fieldType = $draft['type'];
+        $this->optionsCsv = $draft['options_csv'];
+        $this->fieldRequired = $draft['required'];
+        $this->feedback = 'Prévia preenchida. Revise as opções antes de salvar o campo.';
     }
 
     public function saveCustomField(): void

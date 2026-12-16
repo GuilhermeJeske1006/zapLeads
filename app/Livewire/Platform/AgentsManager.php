@@ -2,12 +2,12 @@
 
 namespace App\Livewire\Platform;
 
+use App\Livewire\Concerns\UsesAiBriefing;
 use App\Models\Agent;
 use App\Models\AgentRun;
 use App\Models\Empresa;
 use App\Models\KnowledgeBase;
 use App\Models\Tool;
-use App\Services\Admin\AiAutoSetupService;
 use App\Services\Agents\AgentEngine;
 use App\Services\Agents\AgentService;
 use App\Services\Operations\AuditLogger;
@@ -16,7 +16,6 @@ use App\Services\Tools\IntegrationHub;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
-use Livewire\WithFileUploads;
 
 /**
  * Superadmin Livewire studio for configurable agents per tenant:
@@ -25,7 +24,7 @@ use Livewire\WithFileUploads;
  */
 class AgentsManager extends Component
 {
-    use WithFileUploads;
+    use UsesAiBriefing;
 
     #[Locked]
     public Empresa $empresa;
@@ -35,12 +34,13 @@ class AgentsManager extends Component
     public bool $showCreatePanel = false;
 
     // AI Text/Audio quick agent generator
-    public string $aiAgentBriefing = '';
+    #[Locked]
+    public bool $aiAgentDraft = false;
+    public string $novoTier = 'quality';
+    public int $novoMaxCaracteres = 300;
+    public bool $novoCatalogo = true;
+    public bool $novoHandoff = true;
 
-    /** @var mixed */
-    public $aiAudioFile = null;
-
-    // Legacy AI persona (fallback bot)
     public string $aiPersona = '';
 
     // Create form
@@ -143,93 +143,25 @@ class AgentsManager extends Component
         $this->resetValidation();
     }
 
-    public function updatedAiAudioFile(): void
-    {
-        if (!$this->aiAudioFile) {
-            return;
-        }
-        $this->authorizeAdmin();
-        try {
-            $transcript = app(AiAutoSetupService::class)->transcribeAudio($this->aiAudioFile);
-            $this->aiAgentBriefing = trim($this->aiAgentBriefing) !== ''
-                ? trim($this->aiAgentBriefing) . "\n" . $transcript
-                : $transcript;
-            $this->feedback = 'Áudio transcrito para o gerador de agente!';
-        } catch (InvalidArgumentException $e) {
-            $this->addError('aiAgentBriefing', $e->getMessage());
-        } finally {
-            $this->aiAudioFile = null;
-        }
-    }
-
-    /** Generates agent fields from free-form text/audio and fills the creation form for review. */
     public function generateDraftFromBriefing(): void
     {
-        $this->authorizeAdmin();
-        $this->resetErrorBag('aiAgentBriefing');
-
-        try {
-            $spec = app(AiAutoSetupService::class)->generateAgentFromBriefing($this->empresa, $this->aiAgentBriefing);
-        } catch (InvalidArgumentException $e) {
-            $this->addError('aiAgentBriefing', $e->getMessage());
-
+        $spec = $this->draftFromBriefing('agent');
+        if ($spec === null) {
             return;
         }
 
         $this->showCreatePanel = true;
+        $this->aiAgentDraft = true;
         $this->novoNome = $spec['nome'];
         $this->novoTipo = $spec['tipo'];
         $this->novoObjetivo = $spec['objetivo'];
         $this->novoTom = $spec['tom'];
         $this->novasInstrucoes = $spec['instrucoes'];
-        $this->feedback = "Agente '{$spec['nome']}' preenchido pela IA — revise e clique em Criar e Publicar Agora.";
-    }
-
-    /** 1-click flow: generates tailored agent from text/audio briefing, creates and publishes immediately. */
-    public function generateAndPublishFromBriefing(): void
-    {
-        $this->authorizeAdmin();
-        $this->resetErrorBag('aiAgentBriefing');
-
-        try {
-            $spec = app(AiAutoSetupService::class)->generateAgentFromBriefing($this->empresa, $this->aiAgentBriefing);
-            $defaultBases = KnowledgeBase::where('empresa_id', $this->empresa->id)
-                ->where('ativo', true)
-                ->pluck('id')
-                ->map(fn ($id) => (int) $id)
-                ->all();
-
-            $service = app(AgentService::class);
-            $agent = $service->create($this->empresa, $spec['nome'], [
-                'objetivo' => $spec['objetivo'],
-                'tom' => $spec['tom'],
-                'instrucoes' => $spec['instrucoes'],
-                'tier' => $spec['tier'],
-                'idioma' => $this->empresa->locale ?: 'pt_BR',
-                'catalogo' => $spec['catalogo'],
-                'handoff' => $spec['handoff'],
-                'max_caracteres' => $spec['max_caracteres'],
-                'base_conhecimento_ids' => $defaultBases,
-            ], $spec['tipo']);
-            $version = $service->publish($agent);
-        } catch (InvalidArgumentException $e) {
-            $this->addError('aiAgentBriefing', $e->getMessage());
-
-            return;
-        }
-
-        app(AuditLogger::class)->record(
-            action: 'agent.auto_created_by_ai',
-            actor: auth()->user(),
-            empresa: $this->empresa,
-            targetType: 'agent',
-            targetId: $agent->id,
-            context: ['versao' => $version->versao],
-        );
-
-        $this->aiAgentBriefing = '';
-        $this->selectAgent($agent->id);
-        $this->feedback = "Agente '{$agent->nome}' gerado pela IA e publicado (v{$version->versao})!";
+        $this->novoTier = $spec['tier'];
+        $this->novoMaxCaracteres = $spec['max_caracteres'];
+        $this->novoCatalogo = $spec['catalogo'];
+        $this->novoHandoff = $spec['handoff'];
+        $this->feedback = 'Prévia preenchida. Revise os campos e crie o rascunho.';
     }
 
     public function applyCreatePreset(string $presetKey): void
@@ -501,6 +433,7 @@ class AgentsManager extends Component
     private function createAgentInternal(bool $publishNow): void
     {
         $this->authorizeAdmin();
+        $publishNow = $publishNow && !$this->aiAgentDraft;
         $this->validate([
             'novoNome' => 'required|string|max:80',
             'novoTipo' => 'required|in:' . Agent::TIPO_ATENDIMENTO . ',' . Agent::TIPO_PROSPECCAO . ',' . Agent::TIPO_ESPECIALISTA,
@@ -521,6 +454,19 @@ class AgentsManager extends Component
             'instrucoes' => trim($this->novasInstrucoes),
             'base_conhecimento_ids' => $defaultBases,
         ], fn ($v) => $v !== '' && $v !== null);
+
+        if ($this->aiAgentDraft) {
+            $this->validate([
+                'novoTier' => 'required|in:quality,fast',
+                'novoMaxCaracteres' => 'required|integer|min:80|max:1000',
+            ]);
+            $config += [
+                'tier' => $this->novoTier,
+                'max_caracteres' => $this->novoMaxCaracteres,
+                'catalogo' => $this->novoCatalogo,
+                'handoff' => $this->novoHandoff,
+            ];
+        }
 
         try {
             $service = app(AgentService::class);
@@ -543,7 +489,8 @@ class AgentsManager extends Component
             return;
         }
 
-        $this->reset('novoNome', 'novasInstrucoes', 'novoObjetivo', 'novoTom');
+        $this->reset('novoNome', 'novasInstrucoes', 'novoObjetivo', 'novoTom', 'novoTier', 'novoMaxCaracteres',
+            'novoCatalogo', 'novoHandoff', 'aiAgentDraft', 'aiBriefing');
         $this->novoTipo = Agent::TIPO_ATENDIMENTO;
         $this->selectAgent($agent->id);
         $this->feedback = $publishNow

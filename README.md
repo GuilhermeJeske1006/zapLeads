@@ -30,6 +30,8 @@ Use uma base de desenvolvimento e mantenha credenciais fora do Git. O arquivo `.
 
 As integrações usam ferramentas associadas à empresa. Configure credenciais por empresa, valide parâmetros, defina aprovação para escritas e teste no sandbox do serviço. WuzAPI, WhatsApp Cloud API e Twilio têm contratos distintos de webhook e envio. Confirme o fluxo específico do canal antes da ativação.
 
+No Estúdio do superadmin, descreva um agente, fluxo, integração, ferramenta, base de conhecimento ou campo personalizado. Digite, use o ditado quando disponível no navegador ou anexe um áudio. Revise a transcrição e gere a prévia para preencher o formulário. Salve o agente ou fluxo como rascunho. Integrações e ferramentas geradas são salvas pausadas, com credenciais preenchidas no formulário de integração. Anexos de áudio usam o provedor configurado em `TRANSCRIPTION_PROVIDER`.
+
 ## Testes
 
 ```bash

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Platform;
 
+use App\Livewire\Concerns\UsesAiBriefing;
 use App\Models\Agent;
 use App\Models\Empresa;
 use App\Models\ToolRun;
@@ -23,6 +24,8 @@ use Livewire\Component;
  */
 class WorkflowsManager extends Component
 {
+    use UsesAiBriefing;
+
     #[Locked]
     public Empresa $empresa;
 
@@ -99,6 +102,19 @@ class WorkflowsManager extends Component
         $this->feedback = 'Dados do fluxo atualizados.';
     }
 
+    public function generateWorkflowDraft(): void
+    {
+        $draft = $this->draftFromBriefing('workflow');
+        if ($draft === null) {
+            return;
+        }
+
+        $this->novoNome = $draft['name'];
+        $this->novoTrigger = $draft['trigger'];
+        $this->novaDefinicaoJson = $draft['definition_json'];
+        $this->feedback = 'Prévia preenchida. Revise os passos e crie o rascunho para abrir o editor visual.';
+    }
+
     public function createWorkflow(): void
     {
         $this->authorizeAdmin();
@@ -111,13 +127,17 @@ class WorkflowsManager extends Component
 
         try {
             $workflow = app(WorkflowService::class)->create($this->empresa, $this->novoNome, $definition, $this->novoTrigger);
+        } catch (\TypeError) {
+            $this->addError('novaDefinicaoJson', 'Revise os tipos dos campos na definição do fluxo.');
+
+            return;
         } catch (InvalidArgumentException $e) {
             $this->addError('novoNome', $e->getMessage());
 
             return;
         }
 
-        $this->reset('novoNome');
+        $this->reset('novoNome', 'novoTrigger', 'novaDefinicaoJson', 'aiBriefing');
         $this->selectWorkflow($workflow->id);
         $this->feedback = "Workflow '{$workflow->nome}' criado em rascunho.";
     }

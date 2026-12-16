@@ -40,9 +40,9 @@ final class LogRedactor
         'cpf',
     ];
 
-    public static function redact(mixed $value): mixed
+    public static function redact(mixed $value, ?int $maxLength = 2000): mixed
     {
-        return self::walk($value, redactPii: false);
+        return self::walk($value, redactPii: false, maxLength: $maxLength);
     }
 
     /** Redacts both secrets/credentials and personal identifiable information (PII) for audit/observability logs. */

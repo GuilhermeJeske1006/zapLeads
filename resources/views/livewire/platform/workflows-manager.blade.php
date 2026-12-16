@@ -50,6 +50,9 @@
             </div>
 
             @if ($canAdmin)
+                <x-studio-ai-briefing id="workflow-ai-briefing" label="Descreva o fluxo para a IA"
+                    placeholder="Ex.: Se a mensagem mencionar orçamento, encaminhe para vendas. Encerre as demais conversas."
+                    :actions="['generateWorkflowDraft' => 'Gerar prévia do fluxo']" />
                 <form wire:submit="createWorkflow" class="pt-4 border-t border-gray-800 space-y-3">
                     <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Novo Workflow') }}</h3>
                     <div>
@@ -68,8 +71,45 @@
                             @endforeach
                         </select>
                     </div>
+                    @if ($novaDefinicaoJson !== '{"entry_step":"inicio","steps":{"inicio":{"type":"end"}}}')
+                        @php
+                            $previewSteps = data_get(json_decode($novaDefinicaoJson, true), 'steps', []);
+                        @endphp
+                        @if (is_array($previewSteps) && count($previewSteps))
+                            <div class="space-y-2 text-sm">
+                                <p class="font-medium text-gray-200">Passos propostos</p>
+                                <ol class="list-decimal space-y-1 pl-5 text-gray-300">
+                                    @foreach ($previewSteps as $stepId => $step)
+                                        <li>
+                                            {{ str_replace('_', ' ', $stepId) }}
+                                            @php
+                                                $stepType = data_get($step, 'type');
+                                                $details = match ($stepType) {
+                                                    'condition' => [data_get($step, 'field'), data_get($step, 'op'), data_get($step, 'value'), 'Sim', data_get($step, 'then'), 'Não', data_get($step, 'else')],
+                                                    'action' => [data_get($step, 'action'), data_get($step, 'next')],
+                                                    'tool' => [data_get($step, 'tool'), data_get($step, 'next')],
+                                                    'wait' => [data_get($step, 'minutes'), 'minutos', data_get($step, 'next')],
+                                                    'approval' => ['Aprovação', data_get($step, 'prompt')],
+                                                    'handoff' => ['Encaminhamento humano', data_get($step, 'motivo')],
+                                                    'end' => ['Encerramento'],
+                                                    default => [],
+                                                };
+                                            @endphp
+                                            <span class="block text-xs text-gray-400">{{ implode(' · ', array_filter($details, 'is_scalar')) }}</span>
+                                        </li>
+                                    @endforeach
+                                </ol>
+                            </div>
+                        @endif
+                        <details class="text-sm text-gray-300">
+                            <summary class="cursor-pointer">Revisar definição JSON</summary>
+                            <label for="workflow-draft-json" class="sr-only">Definição JSON do fluxo</label>
+                            <textarea id="workflow-draft-json" wire:model="novaDefinicaoJson" rows="8" class="{{ $input }} mt-2 font-mono text-xs"></textarea>
+                        </details>
+                    @endif
+                    @error('novaDefinicaoJson') <p class="ui-error">{{ $message }}</p> @enderror
                     <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-primary w-full">
-                        {{ __('Criar Workflow') }}
+                        {{ __('Criar rascunho do fluxo') }}
                     </button>
                 </form>
             @endif

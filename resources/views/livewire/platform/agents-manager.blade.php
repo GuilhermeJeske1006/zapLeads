@@ -119,7 +119,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 pb-4">
                     <div>
                         <h3 class="text-base font-semibold text-white">Novo Agente para {{ $empresa->nome }}</h3>
-                        <p class="text-xs text-gray-400 mt-0.5">Escolha um modelo pronto (opcional), ajuste as instruções e clique em Criar e Publicar.</p>
+                        <p class="text-xs text-gray-400 mt-0.5">Use a IA ou um modelo como ponto de partida. Revise as instruções antes de criar.</p>
                     </div>
                     @if ($selected)
                         <button type="button" wire:click="closeCreatePanel" class="ui-btn ui-btn-sm ui-btn-ghost">
@@ -128,66 +128,9 @@
                     @endif
                 </div>
 
-                {{-- AI Text/Audio Agent Generator --}}
-                <div class="p-4 rounded-xl border border-violet-500/30 bg-violet-500/5 space-y-3"
-                     x-data="{
-                         listening: false,
-                         speechSupported: ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window),
-                         speechError: '',
-                         rec: null,
-                         toggleMic() {
-                             if (!this.speechSupported) { this.speechError = 'Navegador sem ditado ao vivo; envie um áudio ou digite.'; return; }
-                             if (this.listening && this.rec) { this.rec.stop(); this.listening = false; return; }
-                             this.speechError = '';
-                             const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-                             const r = new SR();
-                             r.lang = 'pt-BR'; r.continuous = true; r.interimResults = false;
-                             r.onresult = (e) => {
-                                 let txt = '';
-                                 for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) txt += e.results[i][0].transcript + ' ';
-                                 if (txt.trim()) { const cur = $wire.get('aiAgentBriefing') || ''; $wire.set('aiAgentBriefing', (cur ? cur.trim() + ' ' : '') + txt.trim()); }
-                             };
-                             r.onerror = () => { this.listening = false; };
-                             r.onend = () => { this.listening = false; };
-                             this.rec = r; r.start(); this.listening = true;
-                         }
-                     }">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <p class="text-xs font-semibold uppercase tracking-wider text-violet-300">Gerar Agente por Texto ou Áudio (IA)</p>
-                            <p class="text-[11px] text-gray-400">Fale ou descreva o papel do agente e a IA monta e publica as instruções automaticamente.</p>
-                        </div>
-                        <div class="flex flex-wrap gap-1.5">
-                            <button type="button" @click="toggleMic()" class="ui-btn ui-btn-sm" :class="listening ? 'ui-btn-danger' : 'ui-btn-accent'">
-                                <span x-text="listening ? 'Parar Microfone' : 'Falar'"></span>
-                            </button>
-                            <label for="agent-ai-audio" class="ui-btn ui-btn-sm ui-btn-secondary cursor-pointer">
-                                <span wire:loading.remove wire:target="aiAudioFile">Áudio</span>
-                                <span wire:loading wire:target="aiAudioFile">...</span>
-                                <input id="agent-ai-audio" type="file" wire:model="aiAudioFile" accept="audio/*,.ogg,.mp3,.wav,.m4a,.webm" class="sr-only">
-                            </label>
-                        </div>
-                    </div>
-                    <div>
-                        <label for="agent-ai-briefing" class="sr-only">Descrição do agente por texto ou áudio</label>
-                        <textarea id="agent-ai-briefing" rows="2" wire:model="aiAgentBriefing"
-                                  placeholder="Ex.: Crie um agente vendedor simpático para tirar dúvidas sobre planos, perguntar porte da empresa e encaminhar orçamento ao consultor."
-                                  class="{{ $input }}"
-                                  @error('aiAgentBriefing') aria-invalid="true" aria-describedby="agent-ai-briefing-err" @enderror></textarea>
-                        @error('aiAgentBriefing') <p id="agent-ai-briefing-err" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                        <p x-show="speechError" x-cloak x-text="speechError" class="ui-error" role="alert"></p>
-                    </div>
-                    <div class="flex flex-wrap justify-end gap-2">
-                        <button type="button" wire:click="generateDraftFromBriefing" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary">
-                            <span wire:loading.remove wire:target="generateDraftFromBriefing">Preencher Prévia</span>
-                            <span wire:loading wire:target="generateDraftFromBriefing">Gerando...</span>
-                        </button>
-                        <button type="button" wire:click="generateAndPublishFromBriefing" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-primary">
-                            <span wire:loading.remove wire:target="generateAndPublishFromBriefing">Gerar e Publicar Agora</span>
-                            <span wire:loading wire:target="generateAndPublishFromBriefing">Publicando...</span>
-                        </button>
-                    </div>
-                </div>
+                <x-studio-ai-briefing id="agent-ai-briefing" label="Descreva o agente para a IA"
+                    placeholder="Ex.: Tire dúvidas sobre planos, pergunte o porte da empresa e encaminhe pedidos de orçamento."
+                    :actions="['generateDraftFromBriefing' => 'Gerar prévia do agente']" />
 
                 {{-- 1-click starter presets --}}
                 <div class="space-y-2">
@@ -202,7 +145,7 @@
                     </div>
                 </div>
 
-                <form wire:submit="createAndPublishAgent" class="space-y-4">
+                <form wire:submit="{{ $aiAgentDraft ? 'createAgent' : 'createAndPublishAgent' }}" class="space-y-4">
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                             <label for="agent-new-name" class="ui-label">
@@ -247,14 +190,32 @@
                         </div>
                     </div>
 
+                    @if ($aiAgentDraft)
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            <label for="agent-new-tier" class="ui-label">Modelo
+                                <select id="agent-new-tier" wire:model="novoTier" class="{{ $input }}">
+                                    <option value="quality">Qualidade</option>
+                                    <option value="fast">Rápido</option>
+                                </select>
+                            </label>
+                            <label for="agent-new-limit" class="ui-label">Limite de caracteres
+                                <input id="agent-new-limit" type="number" wire:model="novoMaxCaracteres" min="80" max="1000" class="{{ $input }}">
+                                @error('novoMaxCaracteres') <span class="ui-error">{{ $message }}</span> @enderror
+                            </label>
+                            <label class="text-sm text-gray-300"><input type="checkbox" wire:model="novoCatalogo"> Usar catálogo</label>
+                            <label class="text-sm text-gray-300"><input type="checkbox" wire:model="novoHandoff"> Permitir encaminhamento humano</label>
+                        </div>
+                    @endif
                     <div class="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-gray-800">
                         <button type="button" wire:click="createAgent" wire:loading.attr="disabled" class="ui-btn ui-btn-secondary">
-                            Criar apenas como Rascunho
+                            Criar rascunho
                         </button>
+                        @unless ($aiAgentDraft)
                         <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-primary">
                             <span wire:loading.remove wire:target="createAndPublishAgent">Criar e Publicar Agora</span>
                             <span wire:loading wire:target="createAndPublishAgent">Criando...</span>
                         </button>
+                        @endunless
                     </div>
                 </form>
             @elseif ($selected)

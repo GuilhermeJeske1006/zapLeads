@@ -113,6 +113,9 @@
             </div>
 
             @if ($canAdmin)
+                <x-studio-ai-briefing id="field-ai-briefing" label="Descreva o campo personalizado"
+                    placeholder="Ex.: No lead, adicione um campo obrigatório de urgência, com as opções hoje, esta semana e sem prazo."
+                    :actions="['generateFieldDraft' => 'Gerar prévia do campo']" />
                 <form wire:submit="saveCustomField" class="pt-4 border-t border-gray-800 space-y-3">
                     <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Definir Campo Personalizado') }}</h3>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">

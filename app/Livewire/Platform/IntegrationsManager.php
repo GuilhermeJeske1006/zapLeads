@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Platform;
 
+use App\Livewire\Concerns\UsesAiBriefing;
 use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\Empresa;
@@ -25,6 +26,8 @@ use Livewire\Component;
  */
 class IntegrationsManager extends Component
 {
+    use UsesAiBriefing;
+
     #[Locked]
     public Empresa $empresa;
 
@@ -53,6 +56,12 @@ class IntegrationsManager extends Component
     // Attachment form
     public ?int $attachAgentId = null;
     public ?int $attachToolId = null;
+
+    #[Locked]
+    public bool $aiIntegrationDraft = false;
+
+    #[Locked]
+    public bool $aiToolDraft = false;
 
     public string $feedback = '';
 
@@ -110,6 +119,52 @@ class IntegrationsManager extends Component
         $this->feedback = "Chave própria removida. '{$this->empresa->nome}' agora usa a chave fallback da plataforma.";
     }
 
+    public function generateIntegrationDraft(): void
+    {
+        $draft = $this->draftFromBriefing('integration');
+        if ($draft === null) {
+            return;
+        }
+
+        $this->intNome = $draft['name'];
+        $this->intBaseUrl = $draft['base_url'];
+        $this->intAuthType = $draft['auth_type'];
+        $this->intAuthHeader = $draft['auth_header'];
+        $this->intHealthPath = $draft['health_path'];
+        $this->reset('intSecretToken');
+        $this->aiIntegrationDraft = true;
+        $this->feedback = 'Revise a integração abaixo. Complete a URL e a credencial nos campos próprios.';
+    }
+
+    public function generateToolDraft(): void
+    {
+        $draft = $this->draftFromBriefing('tool');
+        if ($draft === null) {
+            return;
+        }
+
+        $this->toolName = $draft['name'];
+        $this->toolDescription = $draft['description'];
+        $this->toolHandlerType = $draft['handler'];
+        $this->toolHttpMethod = $draft['method'] ?: 'GET';
+        $this->toolHttpPath = $draft['path'];
+        $this->toolInternalAction = $draft['action'];
+        $this->toolInputSchemaJson = $draft['schema_json'];
+        $this->toolIntegrationId = null;
+        $this->aiToolDraft = true;
+        $this->toolRisk = $this->reviewedToolRisk();
+        $this->feedback = 'Revise a ferramenta. Se for HTTP, selecione a integração para autorizar o vínculo.';
+    }
+
+    private function reviewedToolRisk(): string
+    {
+        $writes = $this->toolHandlerType === Tool::HANDLER_HTTP
+            ? $this->toolHttpMethod !== 'GET'
+            : !in_array($this->toolInternalAction, ['search_contacts', 'get_lead_context', 'check_availability'], true);
+
+        return $writes ? Tool::RISK_WRITE_CRITICAL : Tool::RISK_READ_ONLY;
+    }
+
     public function createIntegration(): void
     {
         $this->authorizeAdmin();
@@ -129,6 +184,7 @@ class IntegrationsManager extends Component
                 'auth_header' => $this->intAuthHeader ?: null,
                 'credentials' => $credentials,
                 'health_path' => $this->intHealthPath ?: null,
+                'ativo' => !$this->aiIntegrationDraft,
             ]);
         } catch (InvalidArgumentException $e) {
             $this->addError('intBaseUrl', $e->getMessage());
@@ -148,7 +204,10 @@ class IntegrationsManager extends Component
         $this->reset('intNome', 'intBaseUrl', 'intAuthHeader', 'intSecretToken');
         $this->intAuthType = Integration::AUTH_NONE;
         $this->intHealthPath = '/health';
-        $this->feedback = "Integração '{$integration->nome}' cadastrada com credenciais criptografadas.";
+        $this->feedback = $this->aiIntegrationDraft
+            ? "Integração '{$integration->nome}' salva pausada. Teste a conexão antes de ativar."
+            : "Integração '{$integration->nome}' cadastrada com credenciais criptografadas.";
+        $this->reset('aiIntegrationDraft');
     }
 
     public function testIntegration(int $integrationId): void
@@ -167,6 +226,7 @@ class IntegrationsManager extends Component
         $preset = ToolPresets::definitions()[$name] ?? null;
         abort_unless($preset, 404);
 
+        $this->aiToolDraft = false;
         $this->toolName = $name;
         $this->toolDescription = $preset['description'];
         $this->toolHandlerType = $preset['type'];
@@ -201,7 +261,9 @@ class IntegrationsManager extends Component
                 'integration_id' => $this->toolHandlerType === Tool::HANDLER_HTTP ? $this->toolIntegrationId : null,
                 'operation' => $operation,
                 'input_schema' => $schema,
-                'risk' => $this->toolRisk,
+                'risk' => $this->aiToolDraft && $this->reviewedToolRisk() === Tool::RISK_WRITE_CRITICAL
+                    ? Tool::RISK_WRITE_CRITICAL : $this->toolRisk,
+                'ativo' => !$this->aiToolDraft,
             ]);
         } catch (InvalidArgumentException $e) {
             $this->addError('toolName', $e->getMessage());
@@ -210,7 +272,10 @@ class IntegrationsManager extends Component
         }
 
         $this->reset('toolName', 'toolDescription');
-        $this->feedback = "Ferramenta '{$tool->name}' registrada.";
+        $this->feedback = $this->aiToolDraft
+            ? "Ferramenta '{$tool->name}' salva pausada."
+            : "Ferramenta '{$tool->name}' registrada.";
+        $this->reset('aiToolDraft');
     }
 
     public function attachTool(): void

@@ -42,6 +42,11 @@
             </div>
 
             @if ($canAdmin)
+                @if (auth()->user()?->isMasterAdmin())
+                    <x-studio-ai-briefing id="knowledge-ai-briefing" label="Descreva a base de conhecimento"
+                        placeholder="Ex.: Crie uma base para orientar a equipe sobre trocas, prazos e devoluções."
+                        :actions="['generateKnowledgeDraft' => 'Gerar prévia da base']" />
+                @endif
                 <form wire:submit="createBase" class="pt-4 border-t border-gray-800 space-y-3">
                     <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Nova Base') }}</h3>
                     <div>

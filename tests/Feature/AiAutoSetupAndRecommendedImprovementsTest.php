@@ -5,6 +5,10 @@ namespace Tests\Feature;
 use Anthropic\Client as AnthropicClient;
 use App\Livewire\Admin\CreateTenantWizard;
 use App\Livewire\Platform\AgentsManager;
+use App\Livewire\Platform\IntegrationsManager;
+use App\Livewire\Platform\KnowledgeManager;
+use App\Livewire\Platform\TemplatesAndFieldsManager;
+use App\Livewire\Platform\WorkflowsManager;
 use App\Models\Agent;
 use App\Models\ApiUsage;
 use App\Models\AuditLog;
@@ -157,7 +161,7 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             ->assertSee('Revise o briefing e gere a prévia.');
     }
 
-    public function test_agents_manager_generates_and_publishes_tailored_agent_from_briefing(): void
+    public function test_agents_manager_keeps_generated_agent_in_draft_after_review(): void
     {
         $superadmin = $this->createSuperadmin();
         $owner = User::factory()->create(['onboarding_completed_at' => now()]);
@@ -180,16 +184,129 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             'max_caracteres' => 280,
         ]]);
 
-        Livewire::actingAs($superadmin)
+        $form = Livewire::actingAs($superadmin)
             ->test(AgentsManager::class, ['empresa' => $empresa])
-            ->set('aiAgentBriefing', 'Quero um agente rápido para vender autopeças perguntando modelo e ano do carro.')
-            ->call('generateAndPublishFromBriefing')
+            ->set('aiBriefing', 'Quero um agente rápido para vender autopeças perguntando modelo e ano do carro.')
+            ->call('generateDraftFromBriefing')
             ->assertHasNoErrors()
-            ->assertSee("Agente 'Consultor de Peças' gerado pela IA e publicado (v1)!");
+            ->assertSet('novoTier', 'fast')
+            ->assertSee('Criar rascunho');
+        $this->assertFalse(Agent::where('empresa_id', $empresa->id)->exists());
+
+        $form->set('novoNome', 'Consultor de Peças Revisado')
+            ->call('createAgent')
+            ->assertHasNoErrors();
 
         $agent = Agent::where('empresa_id', $empresa->id)->sole();
-        $this->assertSame('Consultor de Peças', $agent->nome);
-        $this->assertSame('fast', $agent->publishedVersion()->config['tier']);
+        $this->assertSame('Consultor de Peças Revisado', $agent->nome);
+        $this->assertNull($agent->publishedVersion());
+        $this->assertSame('fast', $agent->versions()->sole()->config['tier']);
+    }
+
+    public function test_studio_transcribes_audio_and_generates_editable_workflow_draft(): void
+    {
+        $empresa = $this->createStudioCompany();
+        $superadmin = $this->createSuperadmin();
+        config([
+            'transcription.provider' => 'openai',
+            'transcription.providers.openai.key' => 'sk-test-audio',
+            'transcription.providers.openai.base_url' => 'https://api.openai.test/v1',
+            'transcription.providers.openai.model' => 'gpt-4o-mini-transcribe',
+        ]);
+        Http::fake([
+            'api.openai.test/*' => Http::response(['text' => 'Encaminhe mensagens de cobrança para o financeiro.']),
+        ]);
+        $this->fakeClaude([[
+            'name' => 'Triagem de cobrança',
+            'trigger' => 'message.received',
+            'definition_json' => json_encode(['entry_step' => 'triagem', 'steps' => [
+                'triagem' => ['type' => 'condition', 'field' => 'message', 'op' => 'contains', 'value' => 'cobrança', 'then' => 'financeiro', 'else' => 'fim'],
+                'financeiro' => ['type' => 'handoff', 'motivo' => 'Cobrança', 'mensagem' => 'Vou encaminhar ao financeiro.'],
+                'fim' => ['type' => 'end'],
+            ]]),
+        ]]);
+
+        $form = Livewire::actingAs($superadmin)->test(WorkflowsManager::class, ['empresa' => $empresa])
+            ->set('aiAudio', UploadedFile::fake()->createWithContent('briefing.ogg', str_repeat('OggS', 200)))
+            ->assertSet('aiBriefing', 'Encaminhe mensagens de cobrança para o financeiro.')
+            ->call('generateWorkflowDraft')
+            ->assertHasNoErrors()
+            ->assertSee('Passos propostos')
+            ->assertSee('financeiro');
+        $this->assertFalse($empresa->workflows()->exists());
+        $form->set('novoNome', 'Financeiro')->call('createWorkflow')->assertHasNoErrors();
+        $workflow = $empresa->workflows()->sole();
+        $this->assertSame('Financeiro', $workflow->nome);
+        $this->assertNull($workflow->publishedVersion());
+        $this->assertSame('financeiro', $workflow->versions()->sole()->definition['steps']['triagem']['then']);
+    }
+
+    public function test_studio_saves_reviewed_integration_and_write_tool_paused(): void
+    {
+        $empresa = $this->createStudioCompany();
+        $this->app->instance(DnsResolver::class, new class extends DnsResolver {
+            public function resolve(string $host): array
+            {
+                return $host === 'api.erp.example' ? ['93.184.216.34'] : [];
+            }
+        });
+        $this->fakeClaude([
+            ['name' => 'ERP', 'base_url' => 'https://api.erp.example', 'auth_type' => 'bearer', 'auth_header' => '', 'health_path' => '/health'],
+            ['name' => 'criar_orcamento', 'description' => 'Cria orçamento no ERP', 'handler' => 'http',
+                'method' => 'POST', 'path' => '/orcamentos', 'action' => '',
+                'schema_json' => '{"type":"object","properties":{"sku":{"type":"string"}},"required":["sku"]}'],
+        ]);
+
+        $form = Livewire::actingAs($this->createSuperadmin())->test(IntegrationsManager::class, ['empresa' => $empresa])
+            ->set('aiBriefing', 'ERP em https://api.erp.example com Bearer e /health')
+            ->call('generateIntegrationDraft')
+            ->assertHasNoErrors()
+            ->assertSet('intSecretToken', '')
+            ->assertSet('intBaseUrl', 'https://api.erp.example');
+        $this->assertFalse($empresa->integrations()->exists());
+        $form->set('intSecretToken', 'reviewed-secret')->call('createIntegration')->assertHasNoErrors();
+        $integration = $empresa->integrations()->sole();
+        $this->assertFalse($integration->ativo);
+        $this->assertSame('reviewed-secret', $integration->credentials_encrypted['token']);
+        $this->assertNull($integration->last_tested_at);
+
+        $form->set('aiBriefing', 'Crie orçamento usando POST /orcamentos e SKU')
+            ->call('generateToolDraft')
+            ->assertHasNoErrors()
+            ->assertSet('toolIntegrationId', null)
+            ->assertSet('toolRisk', Tool::RISK_WRITE_CRITICAL);
+        $this->assertFalse(Tool::where('empresa_id', $empresa->id)->exists());
+        $form->set('toolIntegrationId', $integration->id)
+            ->set('toolRisk', Tool::RISK_READ_ONLY)
+            ->call('registerTool')->assertHasNoErrors();
+        $tool = Tool::where('empresa_id', $empresa->id)->sole();
+        $this->assertFalse($tool->ativo);
+        $this->assertTrue($tool->requires_approval);
+    }
+
+    public function test_studio_fills_knowledge_and_custom_field_forms_for_review(): void
+    {
+        $empresa = $this->createStudioCompany();
+        $admin = $this->createSuperadmin();
+        $this->fakeClaude([
+            ['name' => 'Trocas', 'description' => 'Políticas de troca e devolução.'],
+            ['entity' => 'lead', 'key' => 'urgencia', 'label' => 'Urgência', 'type' => 'enum',
+                'options_csv' => 'Hoje, Esta semana', 'required' => true],
+        ]);
+        Livewire::actingAs($admin)->test(KnowledgeManager::class, ['empresa' => $empresa])
+            ->set('aiBriefing', 'Crie base para política de trocas e devoluções.')
+            ->call('generateKnowledgeDraft')
+            ->assertHasNoErrors()
+            ->assertSet('novaBaseNome', 'Trocas');
+        Livewire::actingAs($admin)->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])
+            ->set('aiBriefing', 'Crie um campo de urgência no lead.')
+            ->call('generateFieldDraft')
+            ->assertHasNoErrors()
+            ->assertSet('fieldKey', 'urgencia')
+            ->assertSet('optionsCsv', 'Hoje, Esta semana')
+            ->assertSet('fieldRequired', true);
+        $this->assertDatabaseMissing('knowledge_bases', ['empresa_id' => $empresa->id, 'nome' => 'Trocas']);
+        $this->assertDatabaseMissing('custom_field_definitions', ['empresa_id' => $empresa->id, 'key' => 'urgencia']);
     }
 
     public function test_inline_domain_registration_on_post_creation_success_screen(): void
@@ -350,6 +467,16 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
         $this->assertStringContainsString('Outras APIs (USD)', $csv);
         // Formula injection neutralized with leading apostrophe.
         $this->assertStringContainsString("'=HYPERLINK(", $csv);
+    }
+
+    private function createStudioCompany(): Empresa
+    {
+        return Empresa::create([
+            'user_id' => User::factory()->create()->id,
+            'nome' => 'Empresa do Estúdio',
+            'slug' => 'empresa-estudio-' . Str::lower(Str::random(6)),
+            'ativo' => true,
+        ]);
     }
 
     private function createSuperadmin(): User

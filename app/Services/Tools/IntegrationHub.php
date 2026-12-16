@@ -16,9 +16,9 @@ use InvalidArgumentException;
  */
 class IntegrationHub
 {
-    private const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+    public const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
-    private const INTERNAL_ACTIONS = [
+    public const INTERNAL_ACTIONS = [
         'search_contacts',
         'create_lead',
         'handoff',

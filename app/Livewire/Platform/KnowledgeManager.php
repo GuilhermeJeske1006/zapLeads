@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Platform;
 
+use App\Livewire\Concerns\UsesAiBriefing;
 use App\Models\Document;
 use App\Models\Empresa;
 use App\Models\KnowledgeBase;
@@ -10,7 +11,6 @@ use App\Services\Operations\RoleAccessService;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
-use Livewire\WithFileUploads;
 
 /**
  * Tenant Livewire CRUD for isolated knowledge bases: create bases, ingest/reindex/delete documents,
@@ -18,7 +18,7 @@ use Livewire\WithFileUploads;
  */
 class KnowledgeManager extends Component
 {
-    use WithFileUploads;
+    use UsesAiBriefing;
 
     private const ALLOWED_UPLOAD_EXTENSIONS = ['txt', 'md', 'csv', 'json'];
     private const MAX_UPLOAD_KB = 512;
@@ -58,6 +58,18 @@ class KnowledgeManager extends Component
         $base = KnowledgeBase::where('empresa_id', $this->empresa->id)->findOrFail($baseId);
         $this->selectedBaseId = $base->id;
         $this->resultadosTeste = [];
+    }
+
+    public function generateKnowledgeDraft(): void
+    {
+        $draft = $this->draftFromBriefing('knowledge');
+        if ($draft === null) {
+            return;
+        }
+
+        $this->novaBaseNome = $draft['name'];
+        $this->novaBaseDescricao = $draft['description'];
+        $this->feedback = 'Revise o nome e o escopo da base antes de criar.';
     }
 
     public function createBase(): void
