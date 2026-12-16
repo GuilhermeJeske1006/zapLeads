@@ -9,4 +9,8 @@ return [
     'mail_subject' => ':nome parou de responder',
     'mail_line' => ':nome não responde há :minutos minutos.',
     'mail_last' => 'Última mensagem do contato: :texto',
+    'reply_delay_title' => 'Tempo de espera antes de responder',
+    'reply_delay_hint' => 'Quantos segundos o robô aguarda após uma mensagem do cliente antes de responder (máx. 600s). Se o cliente continuar digitando ou mandar novas mensagens, o robô espera e responde tudo junto.',
+    'reply_delay_min' => 'Espera mínima (segundos)',
+    'reply_delay_max' => 'Espera máxima (segundos)',
 ];

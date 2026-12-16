@@ -167,5 +167,5 @@
 
 <div class="border-t border-gray-800 pt-3">
     <button type="button" class="workflow-tool text-red-300" :disabled="ids.length === 1"
-            @click="if (confirm('Remover a etapa e suas conexões?')) remove()">Remover etapa</button>
+            @click="window.appConfirm({ message: 'Remover a etapa e suas conexões?', confirmLabel: 'Remover etapa', tone: 'danger' }).then((ok) => { if (ok) remove(); })">Remover etapa</button>
 </div>

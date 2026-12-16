@@ -113,7 +113,7 @@ class LeadDossier extends Component
     public function gerarAbordagem(): void
     {
         try {
-            app(OutreachService::class)->request($this->lead());
+            app(OutreachService::class)->request($this->lead(), manual: true);
         } catch (OutreachException $e) {
             $this->dispatch('toast', type: 'error', message: __($e->messageKey()));
             return;

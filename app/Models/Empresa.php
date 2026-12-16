@@ -43,6 +43,9 @@ class Empresa extends Model
         'bot_ativo',
         'bot_horario_inicio',
         'bot_horario_fim',
+        'bot_espera_min_seg',
+        'bot_espera_max_seg',
+        'bot_fluxo_completo_ia',
         'ai_persona',
         'anthropic_api_key',
         'nome_vendedor',
@@ -119,6 +122,9 @@ class Empresa extends Model
         'notificar_dono_whatsapp' => 'boolean',
         'silencio_cutucar_min' => 'integer',
         'silencio_avisar_min' => 'integer',
+        'bot_espera_min_seg' => 'integer',
+        'bot_espera_max_seg' => 'integer',
+        'bot_fluxo_completo_ia' => 'boolean',
         'agent_engine_ativo' => 'boolean',
         'agent_prospecting_ativo' => 'boolean',
         'modulos_habilitados' => 'array',
@@ -149,6 +155,7 @@ class Empresa extends Model
         'silencio_avisar_min' => 60,
         'agent_engine_ativo' => false,
         'agent_prospecting_ativo' => false,
+        'bot_fluxo_completo_ia' => false,
     ];
 
     public static array $countryDefaults = [
@@ -162,6 +169,24 @@ class Empresa extends Model
             'ARS' => '$',
             default => 'R$',
         };
+    }
+
+    /**
+     * Seconds the bot waits before answering an inbound message, so multi-message bursts are read
+     * as one turn. Null columns inherit the global defaults in config/services.php.
+     *
+     * @return array{0: int, 1: int} [minSeconds, maxSeconds]
+     */
+    public function replyDelayRangeSeconds(): array
+    {
+        $min = $this->bot_espera_min_seg !== null
+            ? max(0, (int) $this->bot_espera_min_seg)
+            : max(0, (int) config('services.bot.reply_delay_min', 8));
+        $max = $this->bot_espera_max_seg !== null
+            ? max(0, (int) $this->bot_espera_max_seg)
+            : max(0, (int) config('services.bot.reply_delay_max', 25));
+
+        return [$min, max($min, $max)];
     }
 
     public function user(): BelongsTo

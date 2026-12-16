@@ -60,6 +60,10 @@
         </div>
     </div>
 
+    @if ($automationPaused)
+        <p class="ui-alert ui-alert-info" role="status">{{ __('prospecting.manual_active_while_paused') }}</p>
+    @endif
+
     @if ($placesLimited)
         <p class="ui-alert ui-alert-warning" role="status">{{ __('messages.prospecting_limited_mode') }}</p>
     @endif

@@ -35,6 +35,7 @@ class ProspectNeedsYou extends Notification implements ShouldQueue
         public readonly ?int $meetingId = null,
         /** The time the meeting had before it was moved. */
         public readonly ?string $antes = null,
+        public readonly ?int $conversationId = null,
     ) {}
 
     /** @return list<string> */
@@ -59,7 +60,9 @@ class ProspectNeedsYou extends Notification implements ShouldQueue
             ->line(__('messages.prospect_mail_phone', ['telefone' => self::plain((string) ($this->lead->telefone_e164 ?? $this->lead->telefone))]))
             ->action(
                 __($meeting ? 'messages.prospect_mail_open_lead' : 'messages.prospect_mail_open_chat'),
-                $meeting ? route('leads.index', ['busca' => $this->lead->nome]) : route('chat.index'),
+                $meeting
+                    ? route('leads.index', ['busca' => $this->lead->nome])
+                    : ($this->conversationId ? route('chat.index', ['conversation' => $this->conversationId]) : route('chat.index')),
             )
             ->salutation(__('messages.mail_salutation', ['app' => config('app.name')]));
 

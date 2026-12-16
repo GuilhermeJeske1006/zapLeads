@@ -2,6 +2,7 @@
 
 namespace App\Services\Simulator;
 
+use App\Jobs\AutoRespondJob;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
@@ -52,6 +53,7 @@ class ProspectingSimulator
             'bot_horario_fim'             => null,
             'piloto_ativo'                => false,
             'prospeccao_envio_automatico' => false,
+            'notificar_dono_whatsapp'     => false,
             // Pausing the real operation must not block a simulation: nothing here is ever sent.
             'operacao_pausada_at'         => null,
             'agenda_ativa'                => $agenda,
@@ -146,16 +148,58 @@ class ProspectingSimulator
     }
 
     /** The prospect writes from $phone, as the webhook would deliver it. */
-    public function reply(int $empresaId, string $phone, string $text, ?string $profileName): void
+    public function reply(int $empresaId, string $phone, string $text, ?string $profileName, bool $autoReply = true): void
     {
-        $this->sandbox->run($empresaId, function () use ($phone, $text, $profileName) {
+        $this->sandbox->run($empresaId, function () use ($phone, $text, $profileName, $autoReply) {
             app(InboundMessageService::class)->store(
                 WhatsAppChannel::query()->firstOrFail(),
                 $phone,
                 $text,
                 'sim-' . Str::uuid(),
                 $profileName ?: null,
+                dispatchAutoReply: $autoReply,
             );
+        });
+    }
+
+    /** Runs the pending bot reply for the latest unanswered lead burst on $phone. */
+    public function triggerPendingReply(int $empresaId, string $phone): bool
+    {
+        return $this->sandbox->run($empresaId, function () use ($phone) {
+            $conversation = $this->findConversation($phone);
+            if (!$conversation || !$conversation->empresa?->bot_ativo || !$conversation->botMayReply()) {
+                return false;
+            }
+
+            $latest = $this->pendingLeadMessage($conversation);
+            if (!$latest) {
+                return false;
+            }
+
+            AutoRespondJob::dispatchSync($conversation, (string) $latest->message, $latest->id);
+
+            return true;
+        });
+    }
+
+    /** Returns an awaiting_human/human conversation to the bot and optionally answers a pending lead message. */
+    public function returnToBot(int $empresaId, string $phone, bool $replyPending = true): bool
+    {
+        return $this->sandbox->run($empresaId, function () use ($phone, $replyPending) {
+            $conversation = $this->findConversation($phone);
+            if (!$conversation || $conversation->status === 'blocked') {
+                return false;
+            }
+
+            $conversation->returnToBot();
+
+            if ($replyPending && $conversation->empresa?->bot_ativo && $conversation->botMayReply()) {
+                if ($latest = $this->pendingLeadMessage($conversation)) {
+                    AutoRespondJob::dispatchSync($conversation, (string) $latest->message, $latest->id);
+                }
+            }
+
+            return true;
         });
     }
 
@@ -221,19 +265,31 @@ class ProspectingSimulator
                     'variantes' => $d->variantes ?? [],
                     'dor'       => $d->dor_hipotese,
                 ])->all(),
-                'conversations' => Conversation::with(['messages' => fn ($q) => $q->orderBy('id')])->orderBy('id')->get()->map(fn (Conversation $c) => [
-                    'telefone' => $c->telefone_e164,
-                    'label'    => Phone::display($c->telefone_e164 ?? $c->telefone, $region),
-                    'blocked'  => $c->status === 'blocked',
-                    'messages' => $c->messages->map(fn ($m) => [
-                        'id'     => $m->id,
-                        'lead'   => $m->sender === 'lead',
-                        'texto'  => $m->message,
-                        'imagem' => $m->type === 'image' ? $m->media_url : null,
-                        'status' => $m->status,
-                        'hora'   => $m->created_at->setTimezone($timezone)->format('H:i'),
-                    ])->all(),
-                ])->all(),
+                'conversations' => Conversation::with(['messages' => fn ($q) => $q->orderBy('id')])->orderBy('id')->get()->map(function (Conversation $c) use ($region, $timezone) {
+                    $last = $c->messages->last();
+                    $pending = $last !== null
+                        && $last->sender === 'lead'
+                        && $last->automation_reply_state === null
+                        && $c->status !== 'blocked'
+                        && $c->botMayReply();
+
+                    return [
+                        'telefone'        => $c->telefone_e164 ?? $c->telefone,
+                        'label'           => Phone::display($c->telefone_e164 ?? $c->telefone, $region),
+                        'blocked'         => $c->status === 'blocked',
+                        'automation_mode' => $c->automation_mode,
+                        'awaiting_human'  => in_array($c->automation_mode, ['awaiting_human', 'human'], true),
+                        'pending_reply'   => $pending,
+                        'messages'        => $c->messages->map(fn ($m) => [
+                            'id'     => $m->id,
+                            'lead'   => $m->sender === 'lead',
+                            'texto'  => $m->message,
+                            'imagem' => $m->type === 'image' ? $m->media_url : null,
+                            'status' => $m->status,
+                            'hora'   => $m->created_at->setTimezone($timezone)->format('H:i'),
+                        ])->all(),
+                    ];
+                })->all(),
                 'cadence' => $enrollment ? ['status' => $enrollment->status, 'step' => (int) $enrollment->current_step] : null,
                 'cost'    => (float) DB::table('api_usages')->sum('custo_usd'),
             ];
@@ -243,5 +299,23 @@ class ProspectingSimulator
     public function reset(int $empresaId): void
     {
         $this->sandbox->delete($empresaId);
+    }
+
+    private function findConversation(string $phone): ?Conversation
+    {
+        return Conversation::where('telefone_e164', $phone)
+            ->orWhere('telefone', $phone)
+            ->latest('id')
+            ->first();
+    }
+
+    private function pendingLeadMessage(Conversation $conversation): ?\App\Models\Message
+    {
+        $last = $conversation->messages()->latest('id')->first();
+        if (!$last || $last->sender !== 'lead' || $last->automation_reply_state !== null) {
+            return null;
+        }
+
+        return $last;
     }
 }

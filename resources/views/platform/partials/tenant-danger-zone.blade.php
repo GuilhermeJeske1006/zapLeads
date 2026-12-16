@@ -12,11 +12,14 @@
     <div class="space-y-2">
         @if ($empresa->ativo)
             <p class="ui-hint">Desativar tira o catálogo do ar, desliga bot, piloto automático e envio automático e para o motor de agentes, ferramentas e workflows. Os dados ficam guardados.</p>
-            <form method="POST" action="{{ route('admin.tenants.status', $empresa) }}">
+            <form method="POST" action="{{ route('admin.tenants.status', $empresa) }}"
+                  data-confirm="{{ 'Desativar ' . $empresa->nome . '? Bots e automações param na hora.' }}"
+                  data-confirm-title="Desativar empresa"
+                  data-confirm-tone="warning"
+                  data-confirm-action="Desativar empresa">
                 @csrf
                 <input type="hidden" name="action" value="deactivate">
-                <button type="submit" class="ui-btn ui-btn-warning"
-                        onclick="return confirm({{ \Illuminate\Support\Js::from('Desativar '.$empresa->nome.'? Bots e automações param na hora.') }})">
+                <button type="submit" class="ui-btn ui-btn-warning">
                     Desativar empresa
                 </button>
             </form>

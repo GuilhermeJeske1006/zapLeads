@@ -55,6 +55,21 @@
                     @endforeach
                 </select>
             @endif
+            <div class="flex items-center gap-1.5" role="group" aria-label="{{ __('operations.chat_filter_label') }}">
+                <button type="button" wire:click="$set('modeFilter', 'all')"
+                        aria-pressed="{{ $modeFilter === 'all' ? 'true' : 'false' }}"
+                        class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors {{ $modeFilter === 'all' ? 'bg-green-600/20 border-green-500/40 text-green-300' : 'border-gray-700 text-gray-400 hover:text-gray-200' }}">
+                    {{ __('operations.chat_filter_all') }}
+                </button>
+                <button type="button" wire:click="$set('modeFilter', 'awaiting_human')"
+                        aria-pressed="{{ $modeFilter === 'awaiting_human' ? 'true' : 'false' }}"
+                        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors {{ $modeFilter === 'awaiting_human' ? 'bg-amber-500/20 border-amber-500/50 text-amber-200' : 'border-gray-700 text-gray-400 hover:text-gray-200' }}">
+                    <span>{{ __('operations.chat_filter_awaiting_human') }}</span>
+                    @if ($awaitingHumanCount > 0)
+                        <span class="min-w-4 h-4 px-1 rounded-full bg-amber-500 text-gray-950 text-[10px] font-bold inline-flex items-center justify-center">{{ $awaitingHumanCount > 99 ? '99+' : $awaitingHumanCount }}</span>
+                    @endif
+                </button>
+            </div>
         </div>
 
         {{-- List --}}
@@ -91,6 +106,15 @@
                         <p class="text-xs {{ $conv->unread_count > 0 ? 'text-gray-200 font-medium' : 'text-gray-400' }} truncate mt-0.5">
                             {{ $conv->last_message }}
                         </p>
+                        @if ($conv->automation_mode === 'awaiting_human')
+                            <span class="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                                {{ __('operations.badge_awaiting_human') }}
+                            </span>
+                        @elseif ($conv->automation_mode === 'human')
+                            <span class="mt-1 inline-flex items-center gap-1 rounded-full bg-sky-500/15 border border-sky-500/40 px-2 py-0.5 text-[10px] font-medium text-sky-300">
+                                {{ __('operations.badge_human') }}
+                            </span>
+                        @endif
                     </div>
                     @if ($conv->unread_count > 0)
                         <span class="shrink-0 min-w-5 h-5 bg-green-500 rounded-full text-xs text-white flex items-center justify-center font-bold px-1">

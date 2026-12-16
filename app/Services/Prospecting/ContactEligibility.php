@@ -12,7 +12,7 @@ class ContactEligibility
 {
     public function __construct(private readonly ContactPermissionService $permissions) {}
 
-    public function reason(Lead $lead, ?Conversation $conversation = null, bool $requiresPermission = true): ?string
+    public function reason(Lead $lead, ?Conversation $conversation = null, bool $requiresPermission = true, bool $manual = false): ?string
     {
         $lead = $lead->fresh();
         if ($conversation && (int) $conversation->empresa_id !== (int) $lead->empresa_id) {
@@ -23,11 +23,13 @@ class ContactEligibility
             : null);
         $phone = $conversation?->telefone_e164 ?? $lead->telefone_e164;
 
-        if ($lead->empresa()->value('operacao_pausada_at')) {
-            return 'operation_paused';
-        }
-        if (!app(ProjectDeployment::class)->permitsAutomation($lead->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
-            return 'project_operation_blocked';
+        if (!$manual) {
+            if ($lead->empresa()->value('operacao_pausada_at')) {
+                return 'operation_paused';
+            }
+            if (!app(ProjectDeployment::class)->permitsAutomation($lead->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+                return 'project_operation_blocked';
+            }
         }
         if (!$phone) {
             return 'invalid_phone';
@@ -35,7 +37,7 @@ class ContactEligibility
         if ($lead->isOptedOut() || $conversation?->status === 'blocked') {
             return 'opted_out';
         }
-        if ($conversation && !$conversation->botMayReply()) {
+        if ($conversation && ($manual ? $conversation->automation_mode !== 'bot' : !$conversation->botMayReply())) {
             return 'human_takeover';
         }
         if (in_array($lead->status, ['descartado', 'convertido'], true)) {
@@ -57,9 +59,9 @@ class ContactEligibility
         return null;
     }
 
-    public function assert(Lead $lead, ?Conversation $conversation = null): void
+    public function assert(Lead $lead, ?Conversation $conversation = null, bool $manual = false): void
     {
-        if ($reason = $this->reason($lead, $conversation)) {
+        if ($reason = $this->reason($lead, $conversation, manual: $manual)) {
             throw new OutreachException($reason);
         }
     }

@@ -389,6 +389,52 @@ class EmpresaAnthropicKeyTest extends TestCase
         $this->assertSame('sk-ant-platform-fallback', app(AnthropicKeyResolver::class)->forEmpresa($fallbackEmpresa));
     }
 
+    public function test_invalid_or_autofilled_passwords_are_rejected_as_anthropic_api_keys(): void
+    {
+        $owner = User::factory()->create(['onboarding_completed_at' => now()]);
+        $empresa = Empresa::create([
+            'user_id' => $owner->id,
+            'nome' => 'Empresa Protegida',
+            'whatsapp' => '47999990000',
+            'endereco' => 'Rua A, 1',
+            'cidade' => 'Blumenau',
+        ]);
+        $admin = User::factory()->create(['onboarding_completed_at' => now()]);
+        $admin->forceFill(['is_master_admin' => true])->save();
+
+        // Company settings rejects non-sk-ant- values (e.g., browser password autofill).
+        $this->actingAs($owner)
+            ->put(route('empresa.update'), [
+                'nome' => 'Empresa Protegida',
+                'whatsapp' => '47999990000',
+                'endereco' => 'Rua A, 1',
+                'cidade' => 'Blumenau',
+                'anthropic_api_key' => 'g1h2j34g',
+            ])
+            ->assertSessionHasErrors('anthropic_api_key');
+        $this->assertNull($empresa->fresh()->anthropic_api_key);
+
+        // Superadmin studio rejects non-sk-ant- values.
+        $this->actingAs($admin);
+        Livewire::test(IntegrationsManager::class, ['empresa' => $empresa])
+            ->set('anthropicApiKey', 'g1h2j34g')
+            ->call('saveAnthropicApiKey')
+            ->assertHasErrors(['anthropicApiKey']);
+        $this->assertNull($empresa->fresh()->anthropic_api_key);
+
+        // CreateTenantWizard rejects non-sk-ant- values.
+        Livewire::test(CreateTenantWizard::class)
+            ->set('empresaNome', 'Tenant Rejeitada')
+            ->set('ownerMode', 'new')
+            ->set('ownerName', 'João')
+            ->set('ownerEmail', 'joao.rejeitada@example.com')
+            ->set('ownerPassword', 'SenhaForte123!')
+            ->set('anthropicApiKey', 'g1h2j34g')
+            ->call('createTenant')
+            ->assertHasErrors(['anthropicApiKey']);
+        $this->assertDatabaseMissing('empresas', ['nome' => 'Tenant Rejeitada']);
+    }
+
     /** @param array<int, Response> $responses */
     private function fakeClaude(array $responses, string $defaultClientApiKey = 'test-key'): void
     {

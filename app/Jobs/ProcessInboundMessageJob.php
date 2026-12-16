@@ -27,6 +27,7 @@ class ProcessInboundMessageJob implements ShouldQueue, ShouldBeEncrypted
         public readonly int $messageId,
         /** @var array{base64: ?string, mime: string, seconds: int, media_id?: string, channel_id?: int}|null */
         public readonly ?array $audio = null,
+        public readonly bool $dispatchAutoReply = true,
     ) {}
 
     public function handle(InboundMessageService $inbound): void
@@ -37,7 +38,7 @@ class ProcessInboundMessageJob implements ShouldQueue, ShouldBeEncrypted
                 $inbound->transcribe($message, $this->audio);
             }
 
-            $inbound->process($message);
+            $inbound->process($message, $this->dispatchAutoReply);
         }
     }
 }

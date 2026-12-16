@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Lead;
 use App\Models\Message;
+use App\Models\OutreachDraft;
 use App\Models\ScheduledCallback;
 use App\Services\Prospecting\OutreachService;
 use App\Services\WhatsAppService;
@@ -58,7 +59,10 @@ class SendWhatsAppMessageJob implements ShouldQueue
             return;
         }
 
-        if ($conversation->empresa?->operacao_pausada_at || $conversation->status === 'blocked'
+        $manualProspecting = $this->outreachDraftId !== null
+            && OutreachDraft::whereKey($this->outreachDraftId)->where('manual', true)->exists();
+
+        if ((!$manualProspecting && $conversation->empresa?->operacao_pausada_at) || $conversation->status === 'blocked'
             || $conversation->lead?->isOptedOut()
             || ($this->outreachDraftId !== null && $channel?->isProspectingPaused())) {
             $this->failed(null);

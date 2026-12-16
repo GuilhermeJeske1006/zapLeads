@@ -69,6 +69,26 @@ class AutopilotPanel extends Component
 
     public int $silencioCutucar = 15;
     public int $silencioAvisar = 60;
+    public int $botEsperaMin = 8;
+    public int $botEsperaMax = 25;
+
+    public function salvarEsperaResposta(): void
+    {
+        $this->validate([
+            'botEsperaMin' => 'required|integer|min:0|max:600',
+            'botEsperaMax' => 'required|integer|min:0|max:600|gte:botEsperaMin',
+        ], attributes: [
+            'botEsperaMin' => __('silence.reply_delay_min'),
+            'botEsperaMax' => __('silence.reply_delay_max'),
+        ]);
+
+        $this->empresa->update([
+            'bot_espera_min_seg' => $this->botEsperaMin,
+            'bot_espera_max_seg' => $this->botEsperaMax,
+        ]);
+
+        $this->dispatch('toast', type: 'success', message: __('messages.saved'));
+    }
 
     public function salvarSilencio(): void
     {
@@ -96,12 +116,14 @@ class AutopilotPanel extends Component
         $this->gastoDia = (string) $e->piloto_gasto_dia_usd;
         $this->silencioCutucar = $e->silencio_cutucar_min;
         $this->silencioAvisar = $e->silencio_avisar_min;
+        [$this->botEsperaMin, $this->botEsperaMax] = $e->replyDelayRangeSeconds();
         $this->atendimentoDia = (string) $e->piloto_atendimento_dia_usd;
         $this->resumoFrequencia = $e->piloto_resumo_frequencia;
         $this->retornoBotHoras = (int) $e->piloto_retorno_bot_horas;
         $this->autoEncerrarReuniaoHoras = (int) $e->reuniao_auto_encerrar_horas;
         $this->notificarDonoWhatsapp = (bool) $e->notificar_dono_whatsapp;
         $this->notificarDonoTelefone = (string) ($e->notificar_dono_telefone ?? '');
+        $this->botFluxoCompletoIa = (bool) $e->bot_fluxo_completo_ia;
         $this->agendaAtiva = $e->agenda_ativa;
         $this->agendaDias = array_map('strval', $e->agenda_dias ?? AvailabilityService::DEFAULT_DAYS);
         $this->agendaInicio = $e->agenda_inicio;
@@ -117,6 +139,7 @@ class AutopilotPanel extends Component
     public int $autoEncerrarReuniaoHoras = 0;
     public bool $notificarDonoWhatsapp = false;
     public string $notificarDonoTelefone = '';
+    public bool $botFluxoCompletoIa = false;
 
     public function ativarOperacao(\App\Services\Autopilot\OperationControl $control): void
     {
@@ -149,6 +172,7 @@ class AutopilotPanel extends Component
             'autoEncerrarReuniaoHoras' => 'required|integer|min:0|max:168',
             'notificarDonoWhatsapp' => 'boolean',
             'notificarDonoTelefone' => 'nullable|string|max:32',
+            'botFluxoCompletoIa' => 'boolean',
         ]);
         $telefone = trim($this->notificarDonoTelefone);
         $this->empresa->update([
@@ -158,6 +182,7 @@ class AutopilotPanel extends Component
             'reuniao_auto_encerrar_horas' => $this->autoEncerrarReuniaoHoras,
             'notificar_dono_whatsapp' => $this->notificarDonoWhatsapp,
             'notificar_dono_telefone' => $telefone !== '' ? $telefone : null,
+            'bot_fluxo_completo_ia' => $this->botFluxoCompletoIa,
         ]);
         $this->dispatch('toast', type: 'success', message: __('messages.saved'));
     }

@@ -72,7 +72,7 @@
 
         {{-- Conversation --}}
         <div class="space-y-4 min-w-0">
-            <div wire:loading.flex wire:target="iniciar,enviar,responder,semResposta,tentarDeNovo" role="status"
+            <div wire:loading.flex wire:target="iniciar,enviar,responder,enviarComoCliente,responderPendente,devolverAoRobo,semResposta,tentarDeNovo" role="status"
                  class="items-center gap-3 px-4 py-3 bg-gray-900 border border-green-600/30 rounded-xl text-sm text-green-300">
                 <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
@@ -153,19 +153,94 @@
                             @endforeach
                         </div>
 
-                        <div class="p-4 border-t border-gray-800 space-y-3">
+                        <div class="p-4 border-t border-gray-800 space-y-3"
+                             x-data="{
+                                 remaining: 0,
+                                 typing: false,
+                                 typingTimer: null,
+                                 tickTimer: null,
+                                 pending: @js((bool) ($ativa['pending_reply'] ?? false)),
+                                 startCountdown(seconds) {
+                                     const secs = Math.max(0, Number(seconds) || 0);
+                                     this.stopCountdown();
+                                     if (secs <= 0) return;
+                                     this.remaining = secs;
+                                     this.tickTimer = setInterval(() => {
+                                         if (this.typing) return;
+                                         if (this.remaining > 1) {
+                                             this.remaining--;
+                                         } else {
+                                             this.stopCountdown();
+                                             this.$wire.responderPendente();
+                                         }
+                                     }, 1000);
+                                 },
+                                 stopCountdown() {
+                                     if (this.tickTimer) {
+                                         clearInterval(this.tickTimer);
+                                         this.tickTimer = null;
+                                     }
+                                     this.remaining = 0;
+                                 },
+                                 onInput(val) {
+                                     const hasText = String(val || '').trim().length > 0;
+                                     this.typing = hasText;
+                                     if (this.typingTimer) clearTimeout(this.typingTimer);
+                                     if (hasText) {
+                                         if (this.remaining > 0) {
+                                             this.remaining = Math.max(this.remaining, Number(this.$wire.esperaSegundos) || 0);
+                                         }
+                                         this.typingTimer = setTimeout(() => { this.typing = false; }, 3500);
+                                     }
+                                 },
+                                 replyNow() {
+                                     this.typing = false;
+                                     this.stopCountdown();
+                                     this.$wire.responderPendente();
+                                 },
+                             }"
+                             x-on:simulator-lead-sent.window="startCountdown($event.detail.seconds)">
                             @if ($ativa['blocked'])
                                 <p class="text-sm text-amber-300">{{ __('simulator.blocked') }}</p>
                             @else
-                                <p class="text-xs font-medium text-gray-400">{{ __('simulator.reply_as') }}</p>
+                                @if (!empty($ativa['awaiting_human']))
+                                    <div role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                                        <span>{{ __('simulator.awaiting_human_banner') }}</span>
+                                        <button type="button" wire:click="devolverAoRobo" wire:loading.attr="disabled" class="{{ $secondary }} border-amber-500/40 text-amber-200 hover:bg-amber-500/20">
+                                            {{ __('simulator.return_to_bot') }}
+                                        </button>
+                                    </div>
+                                @endif
+
+                                @if (!empty($ativa['pending_reply']))
+                                    <div role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-green-600/30 bg-green-600/10 px-3 py-2 text-xs text-green-200">
+                                        <span x-show="typing" x-cloak>{{ __('simulator.client_typing') }}</span>
+                                        <span x-show="!typing && remaining > 0" x-cloak>
+                                            {{ __('simulator.waiting_bot_prefix') }} <strong x-text="remaining + 's'"></strong>
+                                        </span>
+                                        <span x-show="!typing && remaining === 0">{{ __('simulator.pending_reply_ready') }}</span>
+                                        <button type="button" @click="replyNow()" wire:loading.attr="disabled" class="{{ $secondary }}">
+                                            {{ __('simulator.reply_now') }}
+                                        </button>
+                                    </div>
+                                @endif
+
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <p class="text-xs font-medium text-gray-400">{{ __('simulator.reply_as') }}</p>
+                                    <label class="flex items-center gap-2 text-xs text-gray-400">
+                                        <span>{{ __('simulator.wait_seconds') }}</span>
+                                        <input id="sim-espera" type="number" min="0" max="600" wire:model.live="esperaSegundos"
+                                               class="w-20 rounded-lg border border-gray-700 bg-gray-900 px-2 py-1 text-xs text-white focus:border-green-500 focus:outline-none">
+                                    </label>
+                                </div>
                                 <div class="flex flex-wrap gap-2">
-                                    @foreach (__('simulator.quick_replies') as $pronta)
-                                        <button type="button" wire:click="responder(@js($pronta))" wire:loading.attr="disabled" class="{{ $secondary }} text-left">{{ $pronta }}</button>
+                                    @foreach ((array) __('simulator.quick_replies') as $pronta)
+                                        <button type="button" wire:click="enviarComoCliente(@js($pronta))" wire:loading.attr="disabled" class="{{ $secondary }} text-left">{{ $pronta }}</button>
                                     @endforeach
                                 </div>
-                                <form wire:submit="responder" class="flex gap-2">
+                                <form wire:submit="enviarComoCliente" @submit="typing = false" class="flex gap-2">
                                     <label for="sim-resposta" class="sr-only">{{ __('simulator.reply_placeholder') }}</label>
-                                    <input id="sim-resposta" type="text" wire:model="resposta" placeholder="{{ __('simulator.reply_placeholder') }}" class="{{ $input }}">
+                                    <input id="sim-resposta" type="text" wire:model="resposta" @input="onInput($event.target.value)" placeholder="{{ __('simulator.reply_placeholder') }}" class="{{ $input }}">
                                     <button type="submit" class="{{ $primary }}" wire:loading.attr="disabled">{{ __('simulator.reply') }}</button>
                                 </form>
                                 <label for="sim-perfil" class="sr-only">{{ __('simulator.profile_name') }}</label>

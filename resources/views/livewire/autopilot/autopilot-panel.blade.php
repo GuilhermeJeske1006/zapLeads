@@ -62,6 +62,21 @@
         </div>
     </section>
 
+    <form wire:submit="salvarEsperaResposta" class="{{ $card }} space-y-3" aria-labelledby="espera-resposta-titulo">
+        <h2 id="espera-resposta-titulo" class="text-base font-semibold text-white">{{ __('silence.reply_delay_title') }}</h2>
+        <p class="text-xs text-gray-500">{{ __('silence.reply_delay_hint') }}</p>
+        <div class="grid sm:grid-cols-2 gap-3">
+            @foreach ([['botEsperaMin', 'reply_delay_min', 600], ['botEsperaMax', 'reply_delay_max', 600]] as [$model, $text, $max])
+                <div>
+                    <label for="piloto-{{ $model }}" class="{{ $label }}">{{ __("silence.{$text}") }}</label>
+                    <input id="piloto-{{ $model }}" type="number" min="0" max="{{ $max }}" wire:model="{{ $model }}" class="{{ $input }}" @error($model) aria-invalid="true" aria-describedby="piloto-{{ $model }}-error" @enderror>
+                    @error($model) <p id="piloto-{{ $model }}-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                </div>
+            @endforeach
+        </div>
+        <button type="submit" class="{{ $primary }}" wire:loading.attr="disabled">{{ __('messages.save') }}</button>
+    </form>
+
     <form wire:submit="salvarSilencio" class="{{ $card }} space-y-3" aria-labelledby="silencio-titulo">
         <h2 id="silencio-titulo" class="text-base font-semibold text-white">{{ __('silence.title') }}</h2>
         <p class="text-xs text-gray-500">{{ __('silence.hint') }}</p>
@@ -178,10 +193,28 @@
                 <input id="notify-owner-phone" type="text" maxlength="32" wire:model="notificarDonoTelefone" placeholder="{{ __('operations.notify_owner_phone_placeholder') }}" class="{{ $input }}" @error('notificarDonoTelefone') aria-invalid="true" aria-describedby="notify-owner-phone-error" @enderror>
                 @error('notificarDonoTelefone') <p id="notify-owner-phone-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
             </div>
+            <label class="flex items-start gap-2 text-sm text-gray-200 cursor-pointer">
+                <input type="checkbox" wire:model="botFluxoCompletoIa" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-green-600">
+                <span>
+                    <span class="block">{{ __('operations.full_ai_flow') }}</span>
+                    <span class="block text-xs text-gray-500">{{ __('operations.full_ai_flow_hint') }}</span>
+                </span>
+            </label>
             <button class="{{ $ghost }}">{{ __('messages.save') }}</button>
         </form>
         @foreach ($incidents as $incident)
-            <p class="text-sm text-yellow-300">{{ __('operations.incident_' . explode(':', $incident->key)[0]) }} <span class="text-gray-500">#{{ $incident->id }}</span></p>
+            @php
+                $incidentKind = explode(':', $incident->key, 2)[0];
+                $incidentConvId = (int) ($incident->details['conversation_id'] ?? 0);
+            @endphp
+            <p class="text-sm text-yellow-300 flex flex-wrap items-center gap-2">
+                <span>{{ __('operations.incident_' . $incidentKind) }} <span class="text-gray-500">#{{ $incident->id }}</span></span>
+                @if ($incidentKind === 'human' && $incidentConvId > 0)
+                    <a href="{{ route('chat.index', ['conversation' => $incidentConvId]) }}" class="text-xs font-medium text-emerald-300 underline hover:text-emerald-200">
+                        {{ __('operations.open_conversation') }} →
+                    </a>
+                @endif
+            </p>
         @endforeach
         <details class="text-sm text-gray-400">
             <summary>{{ __('operations.history') }}</summary>

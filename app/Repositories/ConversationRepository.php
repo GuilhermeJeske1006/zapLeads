@@ -9,12 +9,13 @@ use Illuminate\Database\Eloquent\Collection;
 
 class ConversationRepository
 {
-    public function getForEmpresa(Empresa $empresa, string $search = '', ?int $channelId = null): Collection
+    public function getForEmpresa(Empresa $empresa, string $search = '', ?int $channelId = null, string $modeFilter = 'all'): Collection
     {
         return Conversation::query()
             ->where('empresa_id', $empresa->id)
             ->where('status', 'active')
             ->when($channelId !== null, fn ($q) => $q->where('whatsapp_channel_id', $channelId))
+            ->when($modeFilter === 'awaiting_human', fn ($q) => $q->where('automation_mode', 'awaiting_human'))
             ->when($search, fn ($q) => $q->where(function ($q) use ($search) {
                 $q->where('nome_contato', 'like', "%{$search}%")
                   ->orWhere('telefone', 'like', "%{$search}%")

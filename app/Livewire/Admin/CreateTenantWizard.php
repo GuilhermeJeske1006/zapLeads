@@ -10,6 +10,7 @@ use App\Models\SolutionTemplate;
 use App\Models\TenantQuota;
 use App\Models\User;
 use App\Services\Admin\AiAutoSetupService;
+use App\Services\Anthropic\AnthropicKeyResolver;
 use App\Services\Admin\BriefingCompanyProfile;
 use App\Services\Agency\ProjectDeployment;
 use App\Services\Operations\AuditLogger;
@@ -804,13 +805,16 @@ class CreateTenantWizard extends Component
         }
 
         if ($step === 4) {
+            $this->anthropicApiKey = trim($this->anthropicApiKey);
             $this->validate([
                 'monthlyAgentRunsLimit' => ['nullable', 'integer', 'min:1', 'max:10000000'],
                 'monthlyDelegationsLimit' => ['nullable', 'integer', 'min:1', 'max:10000000'],
                 'monthlyCostUsdLimit' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
                 'implantationStatus' => ['required', 'in:' . implode(',', TenantQuota::IMPLANTATION_STATUSES)],
                 'implantationNotes' => ['nullable', 'string', 'max:255'],
-                'anthropicApiKey' => ['nullable', 'string', 'max:255'],
+                'anthropicApiKey' => ['nullable', 'string', 'max:255', 'regex:' . AnthropicKeyResolver::KEY_PATTERN],
+            ], [
+                'anthropicApiKey.regex' => __('messages.anthropic_key_invalid_format'),
             ]);
         }
     }

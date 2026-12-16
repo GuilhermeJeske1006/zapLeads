@@ -23,6 +23,7 @@ use App\Services\Prospecting\CallbackService;
 use App\Services\Prospecting\ContactRoleReader;
 use App\Services\Prospecting\ReferralService;
 use App\Services\Prospecting\ReplyPlaybook;
+use App\Services\WhatsApp\ContactTypingTracker;
 use App\Services\WhatsAppService;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
@@ -31,9 +32,11 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Queue\Jobs\SyncJob;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Testing\Fakes\QueueFake;
 
 class AutoRespondJob implements ShouldQueue
 {
@@ -55,11 +58,17 @@ class AutoRespondJob implements ShouldQueue
 
     private const DEFERRAL_DELAY_SECONDS = 20;
 
+    /** Bounded grace period while the contact is actively typing ("composing") on WhatsApp. */
+    public const MAX_TYPING_DEFERRALS = 6;
+
+    public const TYPING_DEFER_SECONDS = 15;
+
     public function __construct(
         private Conversation $conversation,
         private string $incomingText,
         private ?int $messageId = null,
         private int $deferrals = 0,
+        private int $typingDeferrals = 0,
     ) {}
 
     public function handle(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability, TenantContext $tenants): void
@@ -107,6 +116,11 @@ class AutoRespondJob implements ShouldQueue
                         || !app(ProjectDeployment::class)->permitsReply($this->conversation, $this->messageId)) {
                         return;
                     }
+                    if ($this->shouldDeferForTyping()) {
+                        $this->deferForTyping();
+
+                        return;
+                    }
                     if (!$this->claimInbound()) {
                         return;
                     }
@@ -143,9 +157,33 @@ class AutoRespondJob implements ShouldQueue
         }
 
         if ($type === 'lead') {
-            dispatch(new self($this->conversation, $this->incomingText, $this->messageId, $this->deferrals + 1))
+            dispatch(new self($this->conversation, $this->incomingText, $this->messageId, $this->deferrals + 1, $this->typingDeferrals))
                 ->delay(now()->addSeconds(self::DEFERRAL_DELAY_SECONDS));
         }
+    }
+
+    private function shouldDeferForTyping(): bool
+    {
+        if ($this->typingDeferrals >= self::MAX_TYPING_DEFERRALS) {
+            return false;
+        }
+        if ($this->job instanceof SyncJob) {
+            return false;
+        }
+        if ($this->job === null && config('queue.default') === 'sync' && !(Queue::getFacadeRoot() instanceof QueueFake)) {
+            return false;
+        }
+        if ($this->messageId !== null && $this->conversation->messages()->where('sender', 'lead')->where('id', '>', $this->messageId)->exists()) {
+            return false;
+        }
+
+        return app(ContactTypingTracker::class)->isTyping($this->conversation);
+    }
+
+    private function deferForTyping(): void
+    {
+        dispatch(new self($this->conversation, $this->incomingText, $this->messageId, $this->deferrals, $this->typingDeferrals + 1))
+            ->delay(now()->addSeconds(self::TYPING_DEFER_SECONDS));
     }
 
     private function claimInbound(): bool
@@ -289,8 +327,19 @@ class AutoRespondJob implements ShouldQueue
             }
 
             // Asked for a person, or the contact is left unanswered (failed or rejected reply).
+            // Guard against premature human handover when:
+            // 1) The model misclassifies a gatekeeper referral exchange ("vou passar pra supervisora") as humano; or
+            // 2) The empresa enabled full AI flow (bot_fluxo_completo_ia) and the contact didn't explicitly ask for a human.
             $unanswered = $aiResponse === '' && ($reply['etapa'] ?? null) !== 'automatica';
-            if ($unanswered || (!$callbackRequest && ($reply['etapa'] ?? null) === 'humano')) {
+            $contactAskedHuman = $this->contactRequestedHuman($this->incomingText);
+            $suppressSoftHandover = !$unanswered
+                && ($reply['etapa'] ?? null) === 'humano'
+                && !$contactAskedHuman
+                && (
+                    (bool) $empresa->bot_fluxo_completo_ia
+                    || (($playbook['gatekeeper'] ?? false) && !$this->replyPromisesHuman($aiResponse))
+                );
+            if ($unanswered || (!$callbackRequest && !$suppressSoftHandover && ($reply['etapa'] ?? null) === 'humano')) {
                 $outreach->askForHuman($this->conversation, $lead);
                 $handingOver = true;
             }
@@ -397,26 +446,31 @@ class AutoRespondJob implements ShouldQueue
      * Pauses automation on non-prospect handoffs and notifies the tenant owner (email via ProspectNeedsYou
      * when a lead exists, plus WhatsApp when notificar_dono_whatsapp is enabled), deduplicated per conversation.
      */
+    private function contactRequestedHuman(string $text): bool
+    {
+        return (bool) preg_match(
+            '/\b(humano|humana|atendente|falar com (uma )?pessoa|falar com algu[eé]m|rob[oô]|atendimento humano|persona real|hablar con alguien)\b/iu',
+            $text,
+        );
+    }
+
+    private function replyPromisesHuman(string $text): bool
+    {
+        return (bool) preg_match(
+            '/\b(algu[eé]m da (empresa|equipe)|nossa equipe (vai|te)|um (atendente|especialista|vendedor) (vai|te)|uma pessoa (da empresa|vai|pode assumir)|alguien del equipo)\b/iu',
+            $text,
+        );
+    }
+
     private function escalateNonProspectToHuman(Empresa $empresa, OutreachService $outreach, string $motivo): void
     {
         $lead = $this->conversation->lead;
         if ($lead) {
-            $outreach->askForHuman($this->conversation, $lead);
-        } else {
-            $this->conversation->requestHuman();
+            $outreach->askForHuman($this->conversation, $lead, $motivo);
+            return;
         }
 
-        $channel = $this->conversation->whatsappChannel;
-        if ($empresa->notificar_dono_whatsapp || filled($channel?->handoff_whatsapp)) {
-            $contact = $lead?->nome ?: ($this->conversation->perfil_nome ?: $this->conversation->telefone);
-            $text = "[{$empresa->nome}] Atendimento precisa de humano ({$contact}): {$motivo}";
-            app(OwnerWhatsAppNotifier::class)->send(
-                $empresa,
-                $text,
-                dedupeKey: "handoff:conv:{$this->conversation->id}",
-                cooldownMinutes: 30,
-                channel: $channel,
-            );
-        }
+        $this->conversation->requestHuman();
+        app(OwnerWhatsAppNotifier::class)->notifyHumanNeeded($empresa, $this->conversation, null, $motivo);
     }
 }

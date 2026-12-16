@@ -6,7 +6,9 @@ use App\Jobs\FindInternetLeadsJob;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\ProspectingSearch;
+use App\Services\Agency\ProjectDeployment;
 use App\Services\Geo\GeocodingService;
+use App\Services\Operations\KillSwitchService;
 use App\Services\Places\PlacesDatabase;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
@@ -291,7 +293,11 @@ class ProspectingWizard extends Component
             return;
         }
 
+        $filtros = $old->filtros ?? [];
+        unset($filtros['piloto']);
+
         $this->start($old->replicate(['keywords', 'status', 'stage', 'progress', 'results_count', 'error'])->fill([
+            'filtros' => $filtros,
             'keywords' => [],
             'status' => 'queued',
         ]));
@@ -379,7 +385,7 @@ class ProspectingWizard extends Component
             }
 
             try {
-                $outreach->request($lead);
+                $outreach->request($lead, manual: true);
                 $queued++;
             } catch (OutreachException) {
                 $skipped++;
@@ -666,6 +672,7 @@ class ProspectingWizard extends Component
             'placesLimited' => config('places.provider') === 'mapbox',
             'receitaCoverage' => app(ReceitaProspecting::class)->coverage(),
             'mapCoverage' => $this->mapCoverage(),
+            'automationPaused' => ! app(ProjectDeployment::class)->permitsAutomation($this->empresa, KillSwitchService::SCOPE_PROSPECTING),
         ]);
     }
 

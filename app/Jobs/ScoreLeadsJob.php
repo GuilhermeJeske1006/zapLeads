@@ -33,7 +33,7 @@ class ScoreLeadsJob implements ShouldQueue
         }
 
         app(UsageMeter::class)->within(
-            ['empresa_id' => $empresa->id, 'origem' => 'score'],
+            ['empresa_id' => $empresa->id, 'origem' => 'score', 'manual' => true],
             fn () => $scoring->evaluate($empresa, $empresa->leads()->whereKey($this->leadIds)->get()),
         );
     }

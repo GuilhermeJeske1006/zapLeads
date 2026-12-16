@@ -47,9 +47,9 @@ class OutreachService
     ) {}
 
     /** @throws OutreachException when the lead can't receive WhatsApp messages */
-    public function assertReachable(Lead $lead): void
+    public function assertReachable(Lead $lead, bool $manual = false): void
     {
-        if ($lead->empresa()->value('operacao_pausada_at')) {
+        if (!$manual && $lead->empresa()->value('operacao_pausada_at')) {
             throw new OutreachException('operation_paused');
         }
         if (trim((string) $lead->telefone) === '') {
@@ -85,10 +85,10 @@ class OutreachService
         }
     }
 
-    private function assertReachableByApi(Lead $lead): void
+    private function assertReachableByApi(Lead $lead, bool $manual = false): void
     {
-        $this->assertReachable($lead);
-        app(ContactEligibility::class)->assert($lead);
+        $this->assertReachable($lead, $manual);
+        app(ContactEligibility::class)->assert($lead, manual: $manual);
 
         if ($lead->lacksProbableWhatsApp()) {
             throw new OutreachException('no_whatsapp');
@@ -99,24 +99,25 @@ class OutreachService
      * Puts the lead in the review queue; the message is written in the background. A lead already
      * in the queue keeps its draft. No channel is needed: the user may send it from their own WhatsApp.
      * $indicacao: the lead's team passed this number on (ReferralService), the message says so.
+     * $manual: started explicitly by a person on the UI; works even when automation is paused.
      *
      * @throws OutreachException
      */
-    public function request(Lead $lead, ?WhatsAppChannel $channel = null, bool $indicacao = false): OutreachDraft
+    public function request(Lead $lead, ?WhatsAppChannel $channel = null, bool $indicacao = false, bool $manual = false): OutreachDraft
     {
-        return DB::transaction(function () use ($lead, $channel, $indicacao) {
+        return DB::transaction(function () use ($lead, $channel, $indicacao, $manual) {
             Empresa::whereKey($lead->empresa_id)->lockForUpdate()->firstOrFail();
 
-            return $this->requestLocked($lead, $channel, $indicacao);
+            return $this->requestLocked($lead, $channel, $indicacao, $manual);
         });
     }
 
-    private function requestLocked(Lead $lead, ?WhatsAppChannel $channel, bool $indicacao): OutreachDraft
+    private function requestLocked(Lead $lead, ?WhatsAppChannel $channel, bool $indicacao, bool $manual): OutreachDraft
     {
-        $this->assertReachable($lead);
+        $this->assertReachable($lead, $manual);
 
         $empresa = $lead->empresa;
-        if (!app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+        if (!$manual && !app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
             throw new OutreachException('project_operation_blocked');
         }
         if ($channel && (int) $channel->empresa_id !== (int) $empresa->id) {
@@ -129,6 +130,10 @@ class OutreachService
             ->first();
 
         if ($pending) {
+            if ($manual && !$pending->manual) {
+                $pending->update(['manual' => true]);
+            }
+
             return $pending;
         }
 
@@ -151,6 +156,7 @@ class OutreachService
             'whatsapp_channel_id' => $channel?->id,
             'status'              => 'generating',
             'indicacao'           => $indicacao,
+            'manual'              => $manual,
         ]);
 
         if (!$channel && ($assigned = $this->writingChannel($draft))) {
@@ -169,11 +175,13 @@ class OutreachService
      */
     public function prepare(OutreachDraft $draft): void
     {
-        if (!app(ProjectDeployment::class)->permitsAutomation($draft->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+        $manual = (bool) $draft->manual;
+        $automationPermitted = app(ProjectDeployment::class)->permitsAutomation($draft->empresa, KillSwitchService::SCOPE_PROSPECTING);
+        if (!$manual && !$automationPermitted) {
             return;
         }
         $written = $this->meter->within(
-            ['empresa_id' => $draft->empresa_id, 'lead_id' => $draft->lead_id, 'origem' => 'abordagem'],
+            ['empresa_id' => $draft->empresa_id, 'lead_id' => $draft->lead_id, 'origem' => 'abordagem', 'manual' => $manual],
             fn () => match (true) {
                 $draft->isFollowUp() => $this->writeFollowUp($draft),
                 $draft->indicacao    => $this->writeReferral($draft),
@@ -187,13 +195,15 @@ class OutreachService
         }
 
         $draft->refresh();
-        if ($draft->status !== 'generating' || $draft->empresa()->value('operacao_pausada_at')) {
+        if ($draft->status !== 'generating' || (!$manual && $draft->empresa()->value('operacao_pausada_at'))) {
             return;
         }
         $draft->update($written + ['status' => 'draft', 'erro' => null]);
 
         // A number the lead's own team passed on may skip review on its own switch: someone there asked for the contact.
-        if ($draft->empresa->prospeccao_envio_automatico || ($draft->indicacao && $draft->empresa->indicacao_envio_automatico)) {
+        // Auto-send only runs while automation is permitted; manual drafts created during a pause wait for human review.
+        if (app(ProjectDeployment::class)->permitsAutomation($draft->empresa, KillSwitchService::SCOPE_PROSPECTING)
+            && ($draft->empresa->prospeccao_envio_automatico || ($draft->indicacao && $draft->empresa->indicacao_envio_automatico))) {
             try {
                 $this->approve($draft);
             } catch (OutreachException) {
@@ -219,18 +229,18 @@ class OutreachService
      *
      * @throws OutreachException
      */
-    public function approve(OutreachDraft $draft, ?string $texto = null): OutreachDraft
+    public function approve(OutreachDraft $draft, ?string $texto = null, bool $manual = false): OutreachDraft
     {
-        return DB::transaction(function () use ($draft, $texto) {
+        return DB::transaction(function () use ($draft, $texto, $manual) {
             // Serialize slot reservations across all workers and channels of this tenant.
             Empresa::whereKey($draft->empresa_id)->lockForUpdate()->firstOrFail();
             $draft->refresh();
 
-            return $this->approveLocked($draft, $texto);
+            return $this->approveLocked($draft, $texto, $manual);
         });
     }
 
-    private function approveLocked(OutreachDraft $draft, ?string $texto): OutreachDraft
+    private function approveLocked(OutreachDraft $draft, ?string $texto, bool $manual): OutreachDraft
     {
         $this->assertStatus($draft, 'draft');
 
@@ -241,7 +251,8 @@ class OutreachService
             throw new OutreachException('empty_message');
         }
 
-        $this->assertReachableByApi($draft->lead);
+        $isManual = $manual || (bool) $draft->manual;
+        $this->assertReachableByApi($draft->lead, $isManual);
         $channel = $this->channelFor($draft);
         $this->assertLinked($channel);
         $this->templateFor($draft, $channel);
@@ -253,6 +264,7 @@ class OutreachService
             'status'              => 'approved',
             'scheduled_for'       => $slot,
             'erro'                => null,
+            'manual'              => $isManual,
         ])->save();
 
         SendOutreachDraftJob::dispatch($draft->id)->delay($slot)->afterCommit();
@@ -269,7 +281,7 @@ class OutreachService
             if ($draft->status !== 'approved') {
                 return true;
             }
-            $this->assertReachableByApi($draft->lead);
+            $this->assertReachableByApi($draft->lead, (bool) $draft->manual);
             $this->assertStillWanted($draft);
             if ($draft->scheduled_for?->isFuture()) {
                 return true;
@@ -314,7 +326,7 @@ class OutreachService
         }
 
         $lead = $draft->lead;
-        $this->assertReachableByApi($lead);
+        $this->assertReachableByApi($lead, (bool) $draft->manual);
         $this->assertStillWanted($draft);
         $channel = $this->channelFor($draft);
         $template = $this->templateFor($draft, $channel);
@@ -387,11 +399,11 @@ class OutreachService
     public function markAssisted(OutreachDraft $draft, string $texto): OutreachAttempt
     {
         $this->assertStatus($draft, 'draft');
-        $this->assertReachable($draft->lead);
+        $this->assertReachable($draft->lead, manual: true);
 
-        app(ContactEligibility::class)->assert($draft->lead);
+        app(ContactEligibility::class)->assert($draft->lead, manual: true);
 
-        $draft->update(['texto_final' => trim($texto), 'status' => 'sent', 'sent_at' => now()]);
+        $draft->update(['texto_final' => trim($texto), 'status' => 'sent', 'sent_at' => now(), 'manual' => true]);
 
         $draft->lead->markApproached();
         $this->approachReferred($draft);
@@ -431,19 +443,21 @@ class OutreachService
     }
 
     /** A failed draft goes back: rewritten when generation failed, otherwise to review with its text. */
-    public function retry(OutreachDraft $draft): void
+    public function retry(OutreachDraft $draft, bool $manual = false): void
     {
         if ($draft->status !== 'failed') {
             return;
         }
 
+        $isManual = $manual || (bool) $draft->manual;
+
         if ($draft->erro === 'generation_failed' || trim((string) $draft->texto_final) === '') {
-            $draft->update(['status' => 'generating', 'erro' => null]);
+            $draft->update(['status' => 'generating', 'erro' => null, 'manual' => $isManual]);
             GenerateOutreachDraftJob::dispatch($draft->id);
             return;
         }
 
-        $draft->update(['status' => 'draft', 'erro' => null, 'scheduled_for' => null]);
+        $draft->update(['status' => 'draft', 'erro' => null, 'scheduled_for' => null, 'manual' => $isManual]);
     }
 
     /** An inbound message from the number credits the last attempt to reach it, ends the cold cadence and moves the lead to "respondeu". */
@@ -504,19 +518,23 @@ class OutreachService
         $this->tellOwner($lead, ProspectNeedsYou::MEETING);
     }
 
-    /** The bot can't carry this conversation on: the owner is e-mailed, once in a while. */
-    public function askForHuman(Conversation $conversation, Lead $lead): void
+    /** The bot can't carry this conversation on: the owner is notified by email and WhatsApp (when enabled). */
+    public function askForHuman(Conversation $conversation, Lead $lead, ?string $reason = null): void
     {
         $conversation->requestHuman();
         if (Cache::add("prospect_needs_human:{$conversation->id}", true, now()->addHours(self::HUMAN_ALERT_HOURS))) {
-            $this->tellOwner($lead, ProspectNeedsYou::HUMAN);
+            $this->tellOwner($lead, ProspectNeedsYou::HUMAN, $conversation->id);
+        }
+
+        if ($empresa = $conversation->empresa ?? $lead->empresa) {
+            app(\App\Services\Autopilot\OwnerWhatsAppNotifier::class)->notifyHumanNeeded($empresa, $conversation, $lead, $reason);
         }
     }
 
-    private function tellOwner(Lead $lead, string $motivo): void
+    private function tellOwner(Lead $lead, string $motivo, ?int $conversationId = null): void
     {
         $empresa = $lead->empresa;
-        $empresa?->user?->notify((new ProspectNeedsYou($lead, $motivo))->locale($empresa->locale ?: 'pt_BR'));
+        $empresa?->user?->notify((new ProspectNeedsYou($lead, $motivo, conversationId: $conversationId))->locale($empresa->locale ?: 'pt_BR'));
     }
 
     /**
@@ -526,10 +544,10 @@ class OutreachService
      *
      * @return array{mode: string, reason?: string, template?: string, preview?: string}
      */
-    public function deliveryPlan(OutreachDraft $draft): array
+    public function deliveryPlan(OutreachDraft $draft, bool $manual = false): array
     {
         try {
-            $this->assertReachableByApi($draft->lead);
+            $this->assertReachableByApi($draft->lead, $manual || (bool) $draft->manual);
             $channel = $this->channelFor($draft);
             $this->assertLinked($channel);
             $template = $this->templateFor($draft, $channel);

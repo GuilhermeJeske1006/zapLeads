@@ -45,6 +45,7 @@ class WuzapiEventHandler
     public function __construct(
         private readonly InboundMessageService $inbound,
         private readonly ChannelLinker $linker,
+        private readonly ContactTypingTracker $typing,
     ) {}
 
     /**
@@ -73,6 +74,7 @@ class WuzapiEventHandler
         match (true) {
             $type === 'PushNameSetting' => $this->profileNameChanged($channel, $event['Action']['name'] ?? $event['Action']['Name'] ?? null),
             $type === 'Message'                                         => $this->messageReceived($channel, $event, $payload),
+            $type === 'ChatPresence'                                    => $this->chatPresence($channel, $event, $payload),
             $type === 'ReadReceipt'                                     => $this->receipt($channel, (string) ($payload['state'] ?? ''), $event),
             array_key_exists($type, self::CONNECTION_EVENTS)            => $this->linkChanged($channel, self::CONNECTION_EVENTS[$type]),
             default                                                     => null,
@@ -149,6 +151,32 @@ class WuzapiEventHandler
             'mime'    => (string) ($payload['mimeType'] ?? $message['audioMessage']['mimetype'] ?? 'audio/ogg'),
             'seconds' => $seconds,
         ];
+    }
+
+    /**
+     * Inbound typing/recording presence from WuzAPI (whatsmeow events.ChatPresence).
+     *
+     * @param array<string, mixed> $event
+     * @param array<string, mixed> $payload
+     */
+    private function chatPresence(WhatsAppChannel $channel, array $event, array $payload): void
+    {
+        $source = is_array($event['MessageSource'] ?? null) ? $event['MessageSource'] : $event;
+        if (!empty($source['IsFromMe']) || !empty($source['IsGroup'])) {
+            return;
+        }
+
+        $contact = $this->contactOf($source);
+        if ($contact === null) {
+            return;
+        }
+
+        $state = strtolower(trim((string) ($event['State'] ?? $payload['state'] ?? '')));
+        if ($state === 'composing') {
+            $this->typing->markTyping($channel, $contact, true);
+        } elseif ($state === 'paused') {
+            $this->typing->markTyping($channel, $contact, false);
+        }
     }
 
     /**

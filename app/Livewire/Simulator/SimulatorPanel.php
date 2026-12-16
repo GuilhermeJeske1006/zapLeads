@@ -33,6 +33,8 @@ class SimulatorPanel extends Component
 
     public string $perfilNome = '';
 
+    public int $esperaSegundos = 0;
+
     public ?string $conversa = null;
 
     /** @var list<array{tipo: string, dados: array<string, string>}> */
@@ -47,6 +49,7 @@ class SimulatorPanel extends Component
         foreach (ProspectingSimulator::PROFILE_FIELDS as $field) {
             $this->profile[$field] = (string) $empresa->{$field};
         }
+        [$this->esperaSegundos] = $empresa->replyDelayRangeSeconds();
         $this->lead = [
             'nome'       => 'Negócio Exemplo',
             'cidade'     => (string) $empresa->cidade,
@@ -132,6 +135,52 @@ class SimulatorPanel extends Component
 
         $this->resposta = '';
         $this->act(fn (Empresa $empresa) => $simulator->reply($empresa->id, $this->conversa, mb_substr($texto, 0, 1000), trim($this->perfilNome)));
+    }
+
+    /**
+     * Sends a client message honoring the configured wait window: when esperaSegundos > 0, the
+     * message is stored without firing the bot immediately so multi-message bursts and typing
+     * pauses can be simulated before triggering responderPendente().
+     */
+    public function enviarComoCliente(ProspectingSimulator $simulator, ?string $texto = null): void
+    {
+        $texto = trim($texto ?? $this->resposta);
+        if ($texto === '' || $this->conversa === null) {
+            return;
+        }
+
+        $delay = max(0, min(600, (int) $this->esperaSegundos));
+        $this->esperaSegundos = $delay;
+        $this->resposta = '';
+        $this->act(fn (Empresa $empresa) => $simulator->reply(
+            $empresa->id,
+            $this->conversa,
+            mb_substr($texto, 0, 1000),
+            trim($this->perfilNome),
+            autoReply: $delay === 0,
+        ));
+
+        if ($delay > 0) {
+            $this->dispatch('simulator-lead-sent', seconds: $delay);
+        }
+    }
+
+    public function responderPendente(ProspectingSimulator $simulator): void
+    {
+        if ($this->conversa === null) {
+            return;
+        }
+
+        $this->act(fn (Empresa $empresa) => $simulator->triggerPendingReply($empresa->id, $this->conversa));
+    }
+
+    public function devolverAoRobo(ProspectingSimulator $simulator): void
+    {
+        if ($this->conversa === null) {
+            return;
+        }
+
+        $this->act(fn (Empresa $empresa) => $simulator->returnToBot($empresa->id, $this->conversa, replyPending: true));
     }
 
     public function semResposta(ProspectingSimulator $simulator): void

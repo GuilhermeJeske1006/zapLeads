@@ -771,7 +771,9 @@
 
                     <div class="pt-2 border-t border-gray-800">
                         <label for="quick-anthropic-key" class="ui-label">Chave API Anthropic da empresa (opcional)</label>
-                        <input id="quick-anthropic-key" type="password" autocomplete="off" wire:model="anthropicApiKey"
+                        <input id="quick-anthropic-key" type="password"
+                               autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" spellcheck="false"
+                               wire:model="anthropicApiKey"
                                placeholder="sk-ant-... (vazio = fallback da plataforma)" class="ui-control">
                         @error('anthropicApiKey') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
@@ -1217,7 +1219,9 @@
 
                         <div>
                             <label for="wiz-anthropic-key" class="ui-label">Chave API Anthropic da empresa (opcional)</label>
-                            <input id="wiz-anthropic-key" type="password" autocomplete="off" wire:model="anthropicApiKey"
+                            <input id="wiz-anthropic-key" type="password"
+                                   autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" spellcheck="false"
+                                   wire:model="anthropicApiKey"
                                    placeholder="sk-ant-... (deixe vazio para usar o fallback da plataforma)" class="ui-control">
                             @error('anthropicApiKey') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
                         </div>

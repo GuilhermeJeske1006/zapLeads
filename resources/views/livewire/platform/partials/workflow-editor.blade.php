@@ -118,7 +118,7 @@
         <div class="mt-2 flex flex-wrap gap-2">
             @foreach (['handoff' => 'Triagem + atendimento humano', 'espera' => 'Espera 24h', 'aprovacao' => 'Aprovação humana', 'tool_externa' => 'Consulta externa'] as $preset => $label)
                 <button type="button" class="ui-btn ui-btn-sm ui-btn-secondary"
-                        @click="if (!dirty || confirm('Substituir as alterações pendentes pelo modelo?')) $wire.applyPreset(@js($preset))">{{ $label }}</button>
+                        @click="!dirty ? $wire.applyPreset(@js($preset)) : window.appConfirm({ message: 'Substituir as alterações pendentes pelo modelo?', confirmLabel: 'Substituir', tone: 'warning' }).then((ok) => { if (ok) $wire.applyPreset(@js($preset)); })">{{ $label }}</button>
             @endforeach
         </div>
     </details>

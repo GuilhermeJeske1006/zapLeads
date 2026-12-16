@@ -21,6 +21,7 @@ use App\Services\Prospecting\ContactRoleReader;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Prospecting\ReferralService;
 use App\Services\Transcription\AudioTranscriber;
+use App\Services\WhatsApp\ContactTypingTracker;
 use App\Services\WhatsApp\WhatsAppCloudProvider;
 use App\Support\Phone;
 use Carbon\CarbonImmutable;
@@ -57,7 +58,7 @@ class InboundMessageService
      *        is nothing to transcribe, or (Cloud API) when media_id is still to be downloaded
      * @param ?string $userId the Cloud API's business-scoped id of the contact
      */
-    public function store(WhatsAppChannel $channel, string $contact, string $text, ?string $providerMessageId, ?string $profileName, ?array $audio = null, ?string $userId = null): Message
+    public function store(WhatsAppChannel $channel, string $contact, string $text, ?string $providerMessageId, ?string $profileName, ?array $audio = null, ?string $userId = null, bool $dispatchAutoReply = true): Message
     {
         $empresa = $channel->empresa;
         $hidden = Phone::isLid($contact);
@@ -78,7 +79,7 @@ class InboundMessageService
 
         if ($saved) {
             if (!$saved->conversation->messages()->where('id', '>', $saved->id)->exists()) {
-                $this->received($saved, ($audio['base64'] ?? null) || ($audio['media_id'] ?? null) ? $audio : null);
+                $this->received($saved, ($audio['base64'] ?? null) || ($audio['media_id'] ?? null) ? $audio : null, $dispatchAutoReply);
             }
 
             return $saved;
@@ -139,6 +140,7 @@ class InboundMessageService
         }
 
         $conversation = $message->conversation;
+        app(ContactTypingTracker::class)->clearForConversation($conversation);
         broadcast(new NewMessageReceived($message, $conversation));
 
         // A hidden number can't be matched to a lead.
@@ -146,15 +148,15 @@ class InboundMessageService
             $this->outreach->markReplied($empresa->id, $conversation->telefone_e164);
         }
 
-        $this->received($message, ($audio['base64'] ?? null) || ($audio['media_id'] ?? null) ? $audio : null);
+        $this->received($message, ($audio['base64'] ?? null) || ($audio['media_id'] ?? null) ? $audio : null, $dispatchAutoReply);
 
         return $message;
     }
 
     /** The webhook saved $message: the rest runs in the background. */
-    public function received(Message $message, ?array $audio = null): void
+    public function received(Message $message, ?array $audio = null, bool $dispatchAutoReply = true): void
     {
-        ProcessInboundMessageJob::dispatch($message->id, $audio);
+        ProcessInboundMessageJob::dispatch($message->id, $audio, $dispatchAutoReply);
     }
 
     /**
@@ -229,7 +231,7 @@ class InboundMessageService
     }
 
     /** ProcessInboundMessageJob. A contact who already opted out gets neither a new confirmation nor the bot. */
-    public function process(Message $message): void
+    public function process(Message $message, bool $dispatchAutoReply = true): void
     {
         $conversation = $message->conversation;
         $empresa = $conversation?->empresa;
@@ -249,9 +251,9 @@ class InboundMessageService
             $this->scheduleMemory($conversation);
         }
 
-        if (!$optedOut && $empresa->bot_ativo && $conversation->botMayReply()) {
-            $min = config('services.bot.reply_delay_min');
-            $delay = random_int($min, max($min, config('services.bot.reply_delay_max')));
+        if ($dispatchAutoReply && !$optedOut && $empresa->bot_ativo && $conversation->botMayReply()) {
+            [$min, $max] = $empresa->replyDelayRangeSeconds();
+            $delay = random_int($min, $max);
 
             if ($this->isBotActiveNow($empresa)) {
                 AutoRespondJob::dispatch($conversation, (string) $message->message, $message->id)->delay(now()->addSeconds($delay));

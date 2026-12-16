@@ -990,4 +990,9 @@ return [
     'anthropic_key_status_none' => 'Nenhuma chave configurada (nem da empresa nem fallback).',
     'anthropic_key_keep_hint' => 'Deixe em branco para manter a chave atual.',
     'anthropic_key_clear' => 'Remover chave própria e usar fallback da plataforma',
+    'anthropic_key_invalid_format' => 'A chave da API Anthropic deve começar com "sk-ant-" e não conter espaços.',
+    'confirm_action_title' => 'Confirmar ação',
+    'confirm_delete_title' => 'Confirmar exclusão',
+    'confirm_button' => 'Confirmar',
+    'confirm_prompt_placeholder' => 'Digite para confirmar',
 ];

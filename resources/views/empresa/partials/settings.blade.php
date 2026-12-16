@@ -54,7 +54,8 @@
                     <p class="text-sm text-gray-400">{{ __('messages.anthropic_key_help') }}</p>
                     <div>
                         <label for="anthropic_api_key" class="ui-label">{{ __('messages.anthropic_key_label') }}</label>
-                        <input id="anthropic_api_key" name="anthropic_api_key" type="password" autocomplete="off"
+                        <input id="anthropic_api_key" name="anthropic_api_key" type="password"
+                               autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" spellcheck="false"
                                placeholder="sk-ant-..." value="" class="ui-control"
                                @error('anthropic_api_key') aria-invalid="true" aria-describedby="anthropic-api-key-error" @enderror>
                         @if ($hasCustomAnthropicKey)

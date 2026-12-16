@@ -20,7 +20,7 @@ class WuzapiProvider implements WhatsAppProvider
 
     /** What each instance posts to our webhook. */
     public const EVENTS = [
-        'Message', 'ReadReceipt', 'PushNameSetting',
+        'Message', 'ReadReceipt', 'ChatPresence', 'PushNameSetting',
         'Connected', 'PairSuccess', 'LoggedOut', 'TemporaryBan', 'QR', 'QRTimeout',
         'Disconnected', 'ConnectFailure', 'ClientOutdated', 'StreamError',
     ];

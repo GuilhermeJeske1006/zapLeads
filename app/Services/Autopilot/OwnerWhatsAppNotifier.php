@@ -3,6 +3,7 @@
 namespace App\Services\Autopilot;
 
 use App\Models\AutomationIncident;
+use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\Meeting;
@@ -12,6 +13,7 @@ use App\Services\WhatsAppService;
 use App\Support\Phone;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Sends operational alerts, meeting updates and digests straight to the owner's WhatsApp so the
@@ -81,20 +83,74 @@ class OwnerWhatsAppNotifier
         }
     }
 
+    public function notifyHumanNeeded(
+        Empresa $empresa,
+        Conversation $conversation,
+        ?Lead $lead = null,
+        ?string $reason = null,
+    ): bool {
+        $locale = $empresa->locale ?: 'pt_BR';
+        $lead ??= $conversation->lead;
+        $contact = trim((string) ($lead?->nome ?: ($conversation->perfil_nome ?: $conversation->display_name)));
+        $phone = $conversation->telefone_e164 ?: $conversation->telefone;
+        $lastLeadMessage = $conversation->messages()
+            ->where('sender', 'lead')
+            ->whereNotNull('message')
+            ->latest('id')
+            ->value('message');
+
+        $lines = [
+            __('operations.wa_human_header', ['empresa' => $empresa->nome, 'contato' => $contact], $locale),
+        ];
+        if ($phone) {
+            $lines[] = __('messages.prospect_mail_phone', ['telefone' => $phone], $locale);
+        }
+        if ($reason !== null && trim($reason) !== '') {
+            $lines[] = __('operations.wa_human_reason', ['motivo' => trim($reason)], $locale);
+        }
+        if (is_string($lastLeadMessage) && trim($lastLeadMessage) !== '') {
+            $lines[] = __('operations.wa_human_last_message', ['texto' => Str::limit(trim($lastLeadMessage), 160)], $locale);
+        }
+        $lines[] = __('operations.wa_human_link', ['url' => route('chat.index', ['conversation' => $conversation->id])], $locale);
+
+        return $this->send(
+            $empresa,
+            implode("\n", $lines),
+            dedupeKey: "handoff:conv:{$conversation->id}",
+            cooldownMinutes: 30,
+            channel: $conversation->whatsappChannel,
+        );
+    }
+
     public function notifyIncident(Empresa $empresa, AutomationIncident $incident): bool
     {
         $locale = $empresa->locale ?: 'pt_BR';
         $kind = explode(':', $incident->key, 2)[0];
         $description = __("operations.incident_{$kind}", [], $locale);
-        $text = __('operations.wa_alert_body', [
-            'empresa' => $empresa->nome,
-            'mensagem' => $description,
-            'id' => $incident->id,
-        ], $locale);
+        $lines = [
+            __('operations.wa_alert_body', [
+                'empresa' => $empresa->nome,
+                'mensagem' => $description,
+                'id' => $incident->id,
+            ], $locale),
+        ];
+
+        $conversationId = (int) ($incident->details['conversation_id'] ?? 0);
+        if ($kind === 'human' && $conversationId > 0) {
+            $conversation = Conversation::with('lead')
+                ->where('empresa_id', $empresa->id)
+                ->find($conversationId);
+            if ($conversation) {
+                $contact = trim((string) ($conversation->lead?->nome ?: ($conversation->perfil_nome ?: $conversation->display_name)));
+                $phone = $conversation->telefone_e164 ?: $conversation->telefone;
+                $lines[] = __('operations.incident_human_contact', ['nome' => $contact, 'telefone' => $phone], $locale);
+            }
+            $lines[] = __('operations.wa_human_link', ['url' => route('chat.index', ['conversation' => $conversationId])], $locale);
+        }
 
         return $this->send(
             $empresa,
-            $text,
+            implode("\n", $lines),
             dedupeKey: "incident:{$incident->key}",
             cooldownMinutes: max(1, (int) config('operations.owner_whatsapp_alert_cooldown_minutes', 60)),
         );

@@ -988,4 +988,9 @@ return [
     'anthropic_key_status_none' => 'Ninguna clave configurada (ni de la empresa ni de respaldo).',
     'anthropic_key_keep_hint' => 'Déjalo en blanco para conservar la clave actual.',
     'anthropic_key_clear' => 'Eliminar clave propia y usar el respaldo de la plataforma',
+    'anthropic_key_invalid_format' => 'La clave de API de Anthropic debe comenzar con "sk-ant-" y no contener espacios.',
+    'confirm_action_title' => 'Confirmar acción',
+    'confirm_delete_title' => 'Confirmar eliminación',
+    'confirm_button' => 'Confirmar',
+    'confirm_prompt_placeholder' => 'Escribe para confirmar',
 ];

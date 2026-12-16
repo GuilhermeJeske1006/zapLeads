@@ -53,7 +53,9 @@
                     <label for="empresa-anthropic-key" class="ui-label">
                         {{ $hasCustomAnthropicKey ? 'Substituir chave da API Anthropic' : 'Definir chave da API Anthropic da empresa' }}
                     </label>
-                    <input id="empresa-anthropic-key" type="password" autocomplete="off" wire:model="anthropicApiKey"
+                    <input id="empresa-anthropic-key" type="password"
+                           autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" spellcheck="false"
+                           wire:model="anthropicApiKey"
                            placeholder="sk-ant-..." class="{{ $input }}"
                            @error('anthropicApiKey') aria-invalid="true" aria-describedby="empresa-anthropic-key-error" @enderror>
                     @error('anthropicApiKey') <p id="empresa-anthropic-key-error" class="ui-error" role="alert">{{ $message }}</p> @enderror

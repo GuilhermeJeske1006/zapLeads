@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\Empresa;
+use App\Services\Anthropic\AnthropicKeyResolver;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -14,6 +15,14 @@ class UpdateEmpresaRequest extends FormRequest
         return !$this->routeIs('admin.tenants.update') || $this->user()?->isMasterAdmin();
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('anthropic_api_key')) {
+            $trimmed = trim((string) $this->input('anthropic_api_key'));
+            $this->merge(['anthropic_api_key' => $trimmed !== '' ? $trimmed : null]);
+        }
+    }
+
     public function rules(): array
     {
         $contactPresence = $this->routeIs('admin.tenants.update') ? 'nullable' : 'required';
@@ -22,8 +31,15 @@ class UpdateEmpresaRequest extends FormRequest
         return [
             ...self::settingsRules($empresaId, $contactPresence),
             'logo' => 'nullable|image|mimes:jpeg,png,webp|max:2048',
-            'anthropic_api_key' => ['nullable', 'string', 'max:255'],
+            'anthropic_api_key' => ['nullable', 'string', 'max:255', 'regex:' . AnthropicKeyResolver::KEY_PATTERN],
             'clear_anthropic_api_key' => ['nullable', 'boolean'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'anthropic_api_key.regex' => __('messages.anthropic_key_invalid_format'),
         ];
     }
 

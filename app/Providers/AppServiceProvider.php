@@ -57,8 +57,14 @@ class AppServiceProvider extends ServiceProvider
         // Livewire updates go to their own endpoint: repeat the page's access checks on them.
         Livewire::addPersistentMiddleware([EnsureDomainAccess::class, EnsureMasterAdmin::class]);
 
-        // Clear tenant context around queued jobs so a worker never leaks state between tenants.
-        $clearTenant = fn () => $this->app->make(TenantContext::class)->clear();
+        // Clear tenant context around async queued jobs so a worker never leaks state between tenants.
+        // Sync jobs run inline during an active HTTP request whose TenantContext is owned by SetTenantContext.
+        $clearTenant = function ($event): void {
+            if (($event->connectionName ?? null) === 'sync') {
+                return;
+            }
+            $this->app->make(TenantContext::class)->clear();
+        };
         Queue::before($clearTenant);
         Queue::after($clearTenant);
         Queue::failing($clearTenant);

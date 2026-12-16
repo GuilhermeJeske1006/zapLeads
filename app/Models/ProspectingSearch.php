@@ -70,6 +70,12 @@ class ProspectingSearch extends Model
         return Lang::has($this->error) ? __($this->error) : $this->error;
     }
 
+    /** True when started by a person on the prospecting page rather than by the autopilot. */
+    public function isManual(): bool
+    {
+        return empty($this->filtros['piloto']);
+    }
+
     /** Still producing something the screen should follow: results, scores or contacts. */
     public function isActive(): bool
     {

@@ -162,6 +162,63 @@ class SimulatorTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_switched_tenant_stays_active_across_simulator_sync_jobs_and_renders(): void
+    {
+        $defaultEmpresa = $this->empresa(['nome' => 'Empresa Padrao']);
+        $switchedEmpresa = $this->empresa(['nome' => 'GJ TECH']);
+        $user = $defaultEmpresa->user;
+        $user->empresas()->attach($switchedEmpresa->id, ['role' => 'admin']);
+
+        $this->actingAs($user);
+        $this->withSession(['active_tenant_id' => $switchedEmpresa->id, 'locale' => 'pt_BR']);
+
+        // Seed a different simulation on the user's default company so any leak back to defaultEmpresa is obvious.
+        $simulator = app(ProspectingSimulator::class);
+        $simulator->start($defaultEmpresa, [], ['nome' => 'Lead da Empresa Padrao', 'estrategia' => 'direto'], false);
+
+        // Hit the real Livewire HTTP update endpoint (which runs SetTenantContext + sync jobs inside SimulatorSandbox).
+        $page = $this->get(route('simulador.index'))->assertOk();
+        preg_match('/data-update-uri="([^"]+)"/', $page->getContent(), $uriMatch);
+        preg_match('/wire:snapshot="([^"]+)"/', $page->getContent(), $snapMatch);
+        $updateUri = $uriMatch[1];
+        $snapshot = html_entity_decode($snapMatch[1], ENT_QUOTES, 'UTF-8');
+
+        $call = function (string $method, array $params = []) use ($updateUri, &$snapshot): array {
+            $response = $this->withHeaders(['X-Livewire' => '1'])
+                ->postJson($updateUri, [
+                    '_token' => csrf_token(),
+                    'components' => [[
+                        'snapshot' => $snapshot,
+                        'updates' => [],
+                        'calls' => [['path' => '', 'method' => $method, 'params' => $params]],
+                    ]],
+                ])->assertOk()->json();
+
+            $snapshot = $response['components'][0]['snapshot'];
+
+            return [
+                'data' => json_decode($snapshot, true)['data'],
+                'html' => (string) ($response['components'][0]['effects']['html'] ?? ''),
+            ];
+        };
+
+        $started = $call('iniciar');
+        $this->assertNull($started['data']['erro']);
+        $this->assertStringNotContainsString('Lead da Empresa Padrao', $started['html']);
+        $draftId = $simulator->snapshot($switchedEmpresa->id)['drafts'][0]['id'];
+
+        $sent = $call('enviar', [$draftId]);
+        $this->assertNull($sent['data']['erro']);
+        $this->assertSame(ProspectingSimulator::LEAD_PHONE, $sent['data']['conversa']);
+        $this->assertStringContainsString(__('simulator.reply_as'), $sent['html']);
+        $this->assertStringNotContainsString('Lead da Empresa Padrao', $sent['html']);
+
+        $replied = $call('responder', ['Quanto custa?']);
+        $this->assertNull($replied['data']['erro']);
+        $this->assertSame(ProspectingSimulator::LEAD_PHONE, $replied['data']['conversa']);
+        $this->assertStringContainsString('Entendi! Como vocês organizam a agenda hoje?', $replied['html']);
+    }
+
     private function fakeClaude(): void
     {
         $handler = function (RequestInterface $request) {

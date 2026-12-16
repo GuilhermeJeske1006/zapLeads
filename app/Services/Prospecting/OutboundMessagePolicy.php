@@ -21,10 +21,11 @@ class OutboundMessagePolicy
         if ((int) $conversation->empresa_id !== $empresaId || $address !== $phone) {
             return 'recipient_mismatch';
         }
-        if ($conversation->empresa?->operacao_pausada_at || $conversation->status === 'blocked') {
+        $draft = $message->outreach_draft_id ? \App\Models\OutreachDraft::find($message->outreach_draft_id) : null;
+        $manualProspecting = $draft !== null && (bool) $draft->manual;
+        if ((!$manualProspecting && $conversation->empresa?->operacao_pausada_at) || $conversation->status === 'blocked') {
             return 'operation_paused';
         }
-        $draft = $message->outreach_draft_id ? \App\Models\OutreachDraft::find($message->outreach_draft_id) : null;
         $purpose = $message->automation_purpose ?? ($draft ? 'prospecting' : null);
         if ($purpose === null) {
             return $message->ai_generated ? 'legacy_automation_review' : null;
@@ -32,14 +33,18 @@ class OutboundMessagePolicy
         $deployment = app(ProjectDeployment::class);
         $reply = in_array($purpose, ['reply', 'handover', 'audio_not_heard'], true);
         if (($reply && !$deployment->permitsReply($conversation, $message->reply_to_message_id))
-            || (!$reply && !$deployment->permitsAutomation($conversation->empresa, KillSwitchService::SCOPE_PROSPECTING))) {
+            || (!$reply && !$manualProspecting && !$deployment->permitsAutomation($conversation->empresa, KillSwitchService::SCOPE_PROSPECTING))) {
             return 'project_operation_blocked';
         }
         if ($reply && $message->reply_to_message_id
             && $conversation->messages()->where('sender', 'lead')->where('id', '>', $message->reply_to_message_id)->exists()) {
             return 'contact_replied';
         }
-        if (!$conversation->botMayReply($purpose === 'handover')) {
+        if ($manualProspecting) {
+            if ($conversation->automation_mode !== 'bot') {
+                return 'human_takeover';
+            }
+        } elseif (!$conversation->botMayReply($purpose === 'handover')) {
             return 'human_takeover';
         }
         $lead = $draft?->lead ?? $conversation->lead;
@@ -54,7 +59,7 @@ class OutboundMessagePolicy
                 return 'channel_paused';
             }
 
-            return app(ContactEligibility::class)->reason($lead, $conversation);
+            return app(ContactEligibility::class)->reason($lead, $conversation, manual: $manualProspecting);
         }
         if ($purpose !== 'meeting_reminder' && !$conversation->empresa?->bot_ativo) {
             return 'bot_disabled';

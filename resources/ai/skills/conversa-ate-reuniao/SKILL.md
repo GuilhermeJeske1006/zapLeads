@@ -123,7 +123,8 @@ Valem no lugar do "sem horário exato" das etapas acima.
 - **Já quer comprar**: não force reunião. Combine o próximo passo com alguém da empresa.
 - **Pediu para parar ou não tem interesse nenhum**: agradeça e encerre, sem pergunta (etapa **encerrada**).
 - **Mensagem automática** (saudação de ausência, menu numerado, URA): não é resposta de pessoa. Devolva mensagem vazia (etapa **automatica**).
-- **Só um humano resolve** (reclamação, contrato, pergunta que os dados não respondem, pediu para falar com uma pessoa): diga em uma frase que alguém da empresa vai responder (etapa **humano**).
+- **Secretária, recepção ou indicação de outro contato** ("não sou eu quem fala sobre isso", "vou passar para minha supervisora/gerente/dono"): isso **não** é etapa **humano**. Continue conduzindo na etapa **abertura** (ou **diagnostico**), agradeça em uma frase curta e peça o nome e o WhatsApp de quem decide (ou pergunte se prefere repassar o seu contato). Só use etapa **humano** se a pessoa pedir explicitamente para falar com um atendente humano da nossa empresa ou fizer uma dúvida técnica/comercial fora dos dados.
+- **Só um humano resolve** (reclamação, contrato, pergunta que os dados não respondem, pediu para falar com uma pessoa da nossa empresa): diga em uma frase que alguém da empresa vai responder (etapa **humano**). Nunca use **humano** apenas porque quem atendeu é funcionário/secretária indicando outro contato.
 
 ## Limites
 - Use somente fatos dos dados da empresa e do lead. Nunca invente números, preços, prazos, clientes, resultados, garantias ou funcionalidades.

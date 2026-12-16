@@ -29,6 +29,7 @@ class ChatPanel extends Component
     public string $newMessage = '';
     public string $search = '';
     public string $channelFilterId = '';
+    public string $modeFilter = 'all';
     public string $aiSuggestion = '';
     public bool $loadingAI = false;
     public ?int $selectedChannelId = null;
@@ -48,6 +49,21 @@ class ChatPanel extends Component
         $this->empresa = app(TenantContext::class)->empresa()
             ?? auth()->user()->resolvedEmpresa()
             ?? auth()->user()->empresa()->firstOrCreate([]);
+    }
+
+    public function mount(): void
+    {
+        if (request()->query('filter') === 'awaiting_human') {
+            $this->modeFilter = 'awaiting_human';
+        }
+
+        $requestedId = request()->integer('conversation');
+        if ($requestedId > 0) {
+            $conversation = $this->empresa->conversations()->with('messages')->find($requestedId);
+            if ($conversation) {
+                $this->selectConversation($conversation->id);
+            }
+        }
     }
 
     public function closeConversation(): void
@@ -263,7 +279,14 @@ class ChatPanel extends Component
             ? (int) $this->channelFilterId
             : null;
 
-        $conversations = $this->conversationRepo->getForEmpresa($this->empresa, $this->search, $channelId);
+        $conversations = $this->conversationRepo->getForEmpresa($this->empresa, $this->search, $channelId, $this->modeFilter);
+
+        $awaitingHumanCount = Conversation::query()
+            ->where('empresa_id', $this->empresa->id)
+            ->where('status', 'active')
+            ->where('automation_mode', 'awaiting_human')
+            ->when($channelId !== null, fn ($q) => $q->where('whatsapp_channel_id', $channelId))
+            ->count();
 
         $messages = $this->activeConversation
             ? $this->activeConversation->messages()->orderBy('created_at')->get()
@@ -281,6 +304,6 @@ class ChatPanel extends Component
             ? app(ChannelDirectory::class)->destinations($this->activeConversation)
             : [];
 
-        return view('livewire.chat.chat-panel', compact('conversations', 'messages', 'channels', 'filterChannels', 'customFieldDefs', 'redirectChannels'));
+        return view('livewire.chat.chat-panel', compact('conversations', 'messages', 'channels', 'filterChannels', 'customFieldDefs', 'redirectChannels', 'awaitingHumanCount'));
     }
 }

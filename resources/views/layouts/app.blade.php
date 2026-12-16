@@ -266,6 +266,9 @@
     <span x-text="message"></span>
 </div>
 
+{{-- Global confirmation modal --}}
+<x-confirm-modal />
+
 @livewireScripts
 @stack('scripts')
 </body>

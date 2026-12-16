@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
  */
 class UsageMeter
 {
-    /** @var array{empresa_id?: int, prospecting_search_id?: int, lead_id?: int, origem?: string, propagate_budget_denial?: bool} */
+    /** @var array{empresa_id?: int, prospecting_search_id?: int, lead_id?: int, origem?: string, propagate_budget_denial?: bool, manual?: bool} */
     private array $context = [];
 
     private ?string $reservation = null;
@@ -75,6 +75,7 @@ class UsageMeter
             $this->context['empresa_id'] ?? null,
             ($this->context['origem'] ?? null) === 'conversa' ? 'service' : 'acquisition',
             $upperBound,
+            allowPaused: (bool) ($this->context['manual'] ?? false),
         );
         try {
             return $callback();

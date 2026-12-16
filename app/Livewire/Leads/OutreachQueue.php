@@ -53,7 +53,7 @@ class OutreachQueue extends Component
     public function enviarPelaApi(int $draftId, string $texto): void
     {
         try {
-            $draft = app(OutreachService::class)->approve($this->draft($draftId), $texto);
+            $draft = app(OutreachService::class)->approve($this->draft($draftId), $texto, manual: true);
         } catch (OutreachException $e) {
             $this->dispatch('toast', type: 'error', message: __($e->messageKey()));
             return;
@@ -71,7 +71,7 @@ class OutreachQueue extends Component
         $drafts = $this->empresa->outreachDrafts()->whereKey($this->selecionados)->where('status', 'draft')->get();
         foreach ($drafts as $draft) {
             try {
-                $outreach->approve($draft);
+                $outreach->approve($draft, manual: true);
                 $scheduled++;
             } catch (OutreachException) {
                 $refused++;
@@ -108,7 +108,7 @@ class OutreachQueue extends Component
 
     public function tentarDeNovo(int $draftId): void
     {
-        app(OutreachService::class)->retry($this->draft($draftId));
+        app(OutreachService::class)->retry($this->draft($draftId), manual: true);
     }
 
     public function alternarEnvioAutomatico(): void
@@ -138,7 +138,7 @@ class OutreachQueue extends Component
             ->get();
 
         $outreach = app(OutreachService::class);
-        $plans = $drafts->where('status', 'draft')->mapWithKeys(fn ($d) => [$d->id => $outreach->deliveryPlan($d)]);
+        $plans = $drafts->where('status', 'draft')->mapWithKeys(fn ($d) => [$d->id => $outreach->deliveryPlan($d, manual: true)]);
 
         $channel = $this->empresa->defaultChannel();
         $usedToday = $channel ? app(OutreachScheduler::class)->usedToday($channel) : null;

@@ -17,6 +17,14 @@ class AnthropicKeyResolver
     public const SOURCE_FALLBACK = 'fallback';
     public const SOURCE_NONE = 'none';
 
+    /** Expected prefix and minimum length for Anthropic API keys (rejects browser-autofilled passwords). */
+    public const KEY_PATTERN = '/\Ask-ant-[^\s]{6,}\z/';
+
+    public static function isValidFormat(?string $key): bool
+    {
+        return is_string($key) && preg_match(self::KEY_PATTERN, trim($key)) === 1;
+    }
+
     /** Platform-level fallback API key from configuration (ANTHROPIC_API_KEY). */
     public function fallbackKey(): ?string
     {

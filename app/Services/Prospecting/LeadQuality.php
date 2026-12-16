@@ -6,9 +6,9 @@ use App\Models\Lead;
 
 class LeadQuality
 {
-    public function summary(Lead $lead): array
+    public function summary(Lead $lead, bool $manual = false): array
     {
-        $reason = app(ContactEligibility::class)->reason($lead);
+        $reason = app(ContactEligibility::class)->reason($lead, manual: $manual);
         $interested = $lead->milestones()->where('stage', 'interesse')->exists();
 
         return [

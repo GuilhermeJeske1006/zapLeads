@@ -186,7 +186,9 @@
                                     Custos
                                 </a>
                                 <form method="POST" action="{{ route('admin.operations.kill-switch') }}"
-                                      onsubmit="return confirm('{{ $emp->quota?->kill_switch_active ? 'Retomar automação desta empresa?' : 'Pausar TODA automação (Kill Switch) para esta empresa?' }}')">
+                                      data-confirm="{{ $emp->quota?->kill_switch_active ? 'Retomar automação desta empresa?' : 'Pausar TODA automação (Kill Switch) para esta empresa?' }}"
+                                      data-confirm-tone="{{ $emp->quota?->kill_switch_active ? 'primary' : 'danger' }}"
+                                      data-confirm-action="{{ $emp->quota?->kill_switch_active ? 'Retomar' : 'Pausar' }}">
                                     @csrf
                                     <input type="hidden" name="empresa_id" value="{{ $emp->id }}">
                                     <input type="hidden" name="action" value="{{ $emp->quota?->kill_switch_active ? 'resume' : 'halt' }}">
@@ -301,7 +303,9 @@
                     @foreach (\App\Services\Operations\KillSwitchService::SCOPES as $scope)
                         @php $active = (bool) ($metrics['kill_switch'][$scope] ?? false); @endphp
                         <form method="POST" action="{{ route('admin.operations.kill-switch') }}"
-                              onsubmit="return confirm('{{ $active ? "Retomar escopo global {$scope}?" : "Acionar Kill Switch global para {$scope}? Isso interrompe todas as empresas imediatamente." }}')"
+                              data-confirm="{{ $active ? "Retomar escopo global {$scope}?" : "Acionar Kill Switch global para {$scope}? Isso interrompe todas as empresas imediatamente." }}"
+                              data-confirm-tone="{{ $active ? 'primary' : 'danger' }}"
+                              data-confirm-action="{{ $active ? 'Retomar' : 'Acionar' }}"
                               class="p-3 rounded-xl border border-gray-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                             @csrf
                             <input type="hidden" name="scope" value="{{ $scope }}">

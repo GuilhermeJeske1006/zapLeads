@@ -35,7 +35,7 @@ class FindInternetLeadsJob implements ShouldQueue
         if (!$search || $search->status === 'done') {
             return;
         }
-        if (!app(ProjectDeployment::class)->permitsAutomation($search->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+        if (!$search->isManual() && !app(ProjectDeployment::class)->permitsAutomation($search->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
             $search->update(['status' => 'failed', 'error' => 'operations.paused']);
             $search->broadcastProgress();
 

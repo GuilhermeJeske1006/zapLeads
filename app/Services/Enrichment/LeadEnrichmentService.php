@@ -62,10 +62,10 @@ class LeadEnrichmentService
      * $companyOnly: only the registry and the contacts again (the user picked the company).
      * $free: no paid step and no Claude call; the score is recomputed from what the lead has.
      */
-    public function enrich(Lead $lead, ?int $searchId = null, bool $companyOnly = false, bool $free = false): void
+    public function enrich(Lead $lead, ?int $searchId = null, bool $companyOnly = false, bool $free = false, bool $manual = false): void
     {
         $this->meter->within(
-            ['empresa_id' => $lead->empresa_id, 'prospecting_search_id' => $searchId, 'lead_id' => $lead->id, 'origem' => 'enriquecimento'],
+            ['empresa_id' => $lead->empresa_id, 'prospecting_search_id' => $searchId, 'lead_id' => $lead->id, 'origem' => 'enriquecimento', 'manual' => $manual],
             fn () => $this->run($lead, $companyOnly, $free),
         );
     }
@@ -95,7 +95,7 @@ class LeadEnrichmentService
 
         if ($cnpj !== null) {
             $lead->update(['enrichment_status' => 'pending']);
-            EnrichLeadJob::dispatch($lead->id, companyOnly: true);
+            EnrichLeadJob::dispatch($lead->id, companyOnly: true, manual: true);
         }
     }
 
@@ -217,8 +217,9 @@ class LeadEnrichmentService
         // Before dispatching: on a sync queue the batch finishes (and marks the search done) inside dispatch().
         $search->advance('enriching', ['enriquecer' => $leads->count()]);
         $searchId = $search->id;
+        $manual = $search->isManual();
 
-        $batch = Bus::batch($leads->map(fn (Lead $lead) => new EnrichLeadJob($lead->id, $searchId))->all())
+        $batch = Bus::batch($leads->map(fn (Lead $lead) => new EnrichLeadJob($lead->id, $searchId, manual: $manual))->all())
             ->name("enrichment:search:{$searchId}")
             ->onQueue('enrichment')
             ->allowFailures()
@@ -237,7 +238,7 @@ class LeadEnrichmentService
     {
         $lead->update(['enrichment_status' => 'pending']);
 
-        EnrichLeadJob::dispatch($lead->id);
+        EnrichLeadJob::dispatch($lead->id, manual: true);
     }
 
     /**

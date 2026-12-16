@@ -691,15 +691,19 @@ class WorkflowEngine
                 );
 
                 if ($lead && ($params['email'] ?? true) !== false) {
-                    $empresa->user?->notify((new ProspectNeedsYou($lead, ProspectNeedsYou::HUMAN))->locale($empresa->locale ?: 'pt_BR'));
+                    $empresa->user?->notify((new ProspectNeedsYou($lead, ProspectNeedsYou::HUMAN, conversationId: $run->conversation_id))->locale($empresa->locale ?: 'pt_BR'));
                 }
 
                 $channel = $run->conversation?->whatsappChannel;
                 if ($empresa->notificar_dono_whatsapp || filled($channel?->handoff_whatsapp)) {
                     $subject = $lead?->nome ?: "Workflow #{$run->workflow_id}";
+                    $text = "[{$empresa->nome}] {$subject}: {$message}";
+                    if ($run->conversation_id) {
+                        $text .= "\n" . __('operations.wa_human_link', ['url' => route('chat.index', ['conversation' => $run->conversation_id])], $empresa->locale ?: 'pt_BR');
+                    }
                     app(OwnerWhatsAppNotifier::class)->send(
                         $empresa,
-                        "[{$empresa->nome}] {$subject}: {$message}",
+                        $text,
                         dedupeKey: "wf_notify:{$run->id}:{$run->steps_executed}",
                         cooldownMinutes: 10,
                         channel: $channel,
@@ -721,15 +725,19 @@ class WorkflowEngine
 
         $lead = $run->lead_id ? Lead::where('empresa_id', $empresa->id)->find($run->lead_id) : null;
         if ($lead) {
-            $empresa->user?->notify((new ProspectNeedsYou($lead, ProspectNeedsYou::HUMAN))->locale($empresa->locale ?: 'pt_BR'));
+            $empresa->user?->notify((new ProspectNeedsYou($lead, ProspectNeedsYou::HUMAN, conversationId: $run->conversation_id))->locale($empresa->locale ?: 'pt_BR'));
         }
 
         $channel = $run->conversation?->whatsappChannel;
         if ($empresa->notificar_dono_whatsapp || filled($channel?->handoff_whatsapp)) {
             $subject = $lead?->nome ?: "Workflow #{$run->workflow_id}";
+            $text = __('messages.workflow_handoff_whatsapp', ['empresa' => $empresa->nome, 'assunto' => $subject, 'motivo' => $motivo ?: 'workflow'], $empresa->locale ?: 'pt_BR');
+            if ($run->conversation_id) {
+                $text .= "\n" . __('operations.wa_human_link', ['url' => route('chat.index', ['conversation' => $run->conversation_id])], $empresa->locale ?: 'pt_BR');
+            }
             app(OwnerWhatsAppNotifier::class)->send(
                 $empresa,
-                __('messages.workflow_handoff_whatsapp', ['empresa' => $empresa->nome, 'assunto' => $subject, 'motivo' => $motivo ?: 'workflow'], $empresa->locale ?: 'pt_BR'),
+                $text,
                 dedupeKey: "wf_handoff:{$run->id}",
                 cooldownMinutes: 30,
                 channel: $channel,

@@ -65,7 +65,7 @@
                 <x-score-breakdown :lead="$lead->toArray()" />
 
                 @php
-                    $quality = app(\App\Services\Prospecting\LeadQuality::class)->summary($lead);
+                    $quality = app(\App\Services\Prospecting\LeadQuality::class)->summary($lead, manual: true);
                     $nextAction = app(\App\Services\Prospecting\OpportunityFollowUp::class)->next($lead);
                     $hasPermission = app(\App\Services\Prospecting\ContactPermissionService::class)->allows($empresa->id, $lead->telefone_e164);
                 @endphp

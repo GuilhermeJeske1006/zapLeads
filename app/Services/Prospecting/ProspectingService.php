@@ -61,7 +61,7 @@ class ProspectingService
     {
         // Keywords, Places pages and ranking are charged to the search (prospecting_searches.custos).
         return $this->meter->within(
-            ['empresa_id' => $search->empresa_id, 'prospecting_search_id' => $search->id, 'origem' => 'busca'],
+            ['empresa_id' => $search->empresa_id, 'prospecting_search_id' => $search->id, 'origem' => 'busca', 'manual' => $search->isManual()],
             fn () => $this->runSearch($search, $maxResults, $customLat, $customLng, $customLocationLabel),
         );
     }

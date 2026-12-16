@@ -32,16 +32,19 @@ class OutreachDraft extends Model
         'dor_hipotese',
         'sequence_enrollment_id',
         'indicacao',
+        'manual',
     ];
 
     protected $attributes = [
         'etapa'     => 0,
         'indicacao' => false,
+        'manual'    => false,
     ];
 
     protected $casts = [
         'etapa'         => 'integer',
         'indicacao'     => 'boolean',
+        'manual'        => 'boolean',
         'variantes'     => 'array',
         'scheduled_for' => 'datetime',
         'sent_at'       => 'datetime',

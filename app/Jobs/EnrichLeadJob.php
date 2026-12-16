@@ -2,10 +2,11 @@
 
 namespace App\Jobs;
 
-use App\Services\Agency\ProjectDeployment;
-use App\Services\Operations\KillSwitchService;
 use App\Models\Lead;
+use App\Models\ProspectingSearch;
+use App\Services\Agency\ProjectDeployment;
 use App\Services\Enrichment\LeadEnrichmentService;
+use App\Services\Operations\KillSwitchService;
 use Illuminate\Bus\Batchable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -26,17 +27,23 @@ class EnrichLeadJob implements ShouldQueue
     /** Not promoted: jobs queued before this property existed still unserialize with the default. */
     public bool $free = false;
 
+    /** Not promoted: manual requests from the prospecting page stay active even when automation is paused. */
+    public bool $manual = false;
+
     /**
      * $companyOnly: the user picked the company; only its registry data and the contacts again.
      * $free: only the steps that cost nothing, without Claude.
+     * $manual: started explicitly by a person on the UI, independent of automation pause controls.
      */
     public function __construct(
         public readonly int $leadId,
         public readonly ?int $searchId = null,
         public readonly bool $companyOnly = false,
         bool $free = false,
+        bool $manual = false,
     ) {
         $this->free = $free;
+        $this->manual = $manual;
         $this->onQueue('enrichment');
     }
 
@@ -47,10 +54,11 @@ class EnrichLeadJob implements ShouldQueue
         }
 
         if ($lead = Lead::find($this->leadId)) {
-            if (!app(ProjectDeployment::class)->permitsAutomation($lead->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+            $manual = $this->manual || ($this->searchId !== null && ProspectingSearch::find($this->searchId)?->isManual() === true);
+            if (!$manual && !app(ProjectDeployment::class)->permitsAutomation($lead->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
                 return;
             }
-            $enrichment->enrich($lead, $this->searchId, $this->companyOnly, $this->free);
+            $enrichment->enrich($lead, $this->searchId, $this->companyOnly, $this->free, $manual);
         }
     }
 

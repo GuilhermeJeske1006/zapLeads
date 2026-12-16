@@ -253,7 +253,7 @@ class LeadsTable extends Component
     private function pedirAbordagem(Lead $lead, ?WhatsAppChannel $channel): void
     {
         try {
-            app(OutreachService::class)->request($lead, $channel);
+            app(OutreachService::class)->request($lead, $channel, manual: true);
         } catch (OutreachException $e) {
             $this->dispatch('toast', type: 'error', message: __($e->messageKey()));
             return;

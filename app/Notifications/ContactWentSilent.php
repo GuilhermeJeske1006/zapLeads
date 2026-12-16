@@ -45,7 +45,7 @@ class ContactWentSilent extends Notification implements ShouldQueue
         // Sellers have no account: only the owner can open the chat.
         if (isset($notifiable->name)) {
             $mail->greeting(__('messages.mail_greeting', ['nome' => $notifiable->name]))
-                ->action(__('messages.prospect_mail_open_chat'), route('chat.index'));
+                ->action(__('messages.prospect_mail_open_chat'), route('chat.index', ['conversation' => $this->conversationId]));
         }
 
         return $mail->salutation(__('messages.mail_salutation', ['app' => config('app.name')]));

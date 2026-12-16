@@ -80,11 +80,13 @@ class IntegrationsManager extends Component
     public function saveAnthropicApiKey(): void
     {
         $this->authorizeAdmin();
+        $this->anthropicApiKey = trim($this->anthropicApiKey);
         $this->validate([
-            'anthropicApiKey' => ['required', 'string', 'min:8', 'max:255'],
+            'anthropicApiKey' => ['required', 'string', 'min:8', 'max:255', 'regex:' . AnthropicKeyResolver::KEY_PATTERN],
         ], [
             'anthropicApiKey.required' => 'Informe a chave da API Anthropic da empresa.',
             'anthropicApiKey.min' => 'A chave da API Anthropic parece muito curta.',
+            'anthropicApiKey.regex' => __('messages.anthropic_key_invalid_format'),
         ]);
 
         $this->empresa->update([

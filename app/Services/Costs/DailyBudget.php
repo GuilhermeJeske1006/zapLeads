@@ -13,13 +13,13 @@ use Illuminate\Support\Str;
 class DailyBudget
 {
     /** A row lock serializes reservations made by workers for the same empresa. */
-    public function reserve(?int $empresaId, string $bucket, float $upperBound): ?string
+    public function reserve(?int $empresaId, string $bucket, float $upperBound, bool $allowPaused = false): ?string
     {
         if (!$empresaId) {
             return null;
         }
 
-        return DB::transaction(function () use ($empresaId, $bucket, $upperBound) {
+        return DB::transaction(function () use ($empresaId, $bucket, $upperBound, $allowPaused) {
             $empresa = Empresa::whereKey($empresaId)->lockForUpdate()->first();
             if (!$empresa) {
                 return null;
@@ -28,7 +28,7 @@ class DailyBudget
             if (!$empresa->piloto_ativo && $monthlyLimit === null) {
                 return null;
             }
-            if ($empresa->operacao_pausada_at || $upperBound <= 0 || !is_finite($upperBound)) {
+            if ((!$allowPaused && $empresa->operacao_pausada_at) || $upperBound <= 0 || !is_finite($upperBound)) {
                 throw new BudgetExceeded('Paid operation paused or unpriced');
             }
 

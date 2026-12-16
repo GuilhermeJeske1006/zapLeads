@@ -133,4 +133,5 @@ return [
     'step_reason_research_not_required' => 'Pesquisa não necessária',
     'step_reason_research_unavailable' => 'Pesquisa indisponível',
     'step_reason_lookup_not_required' => 'Consulta não necessária',
+    'manual_active_while_paused' => 'A operação automática está pausada ou restrita, mas a prospecção manual nesta página continua ativa.',
 ];

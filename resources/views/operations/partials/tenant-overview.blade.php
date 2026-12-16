@@ -79,7 +79,9 @@
         </div>
         @if ($canAdmin)
             <form method="POST" action="{{ route('tenant.operations.kill-switch') }}"
-                  onsubmit="return confirm('{{ $usage['kill_switch_active'] ? __('Retomar a automação de agentes, ferramentas e workflows desta empresa?') : __('Acionar o Kill Switch desta empresa? Isso interrompe agentes, ferramentas e workflows imediatamente.') }}')">
+                  data-confirm="{{ $usage['kill_switch_active'] ? __('Retomar a automação de agentes, ferramentas e workflows desta empresa?') : __('Acionar o Kill Switch desta empresa? Isso interrompe agentes, ferramentas e workflows imediatamente.') }}"
+                  data-confirm-tone="{{ $usage['kill_switch_active'] ? 'primary' : 'danger' }}"
+                  data-confirm-action="{{ $usage['kill_switch_active'] ? __('Retomar Automação') : __('Acionar Kill Switch') }}">
                 @csrf
                 <input type="hidden" name="action" value="{{ $usage['kill_switch_active'] ? 'resume' : 'halt' }}">
                 <button type="submit" class="px-4 py-2 rounded-xl text-sm font-medium {{ $usage['kill_switch_active'] ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-red-600 hover:bg-red-500' }} text-white">

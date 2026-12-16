@@ -4,6 +4,7 @@ namespace App\Services\Simulator;
 
 use App\Notifications\ProspectNeedsYou;
 use App\Services\AIService;
+use App\Services\Tenancy\TenantContext;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
 use App\Services\WhatsApp\WuzapiProvider;
 use Closure;
@@ -59,8 +60,11 @@ class SimulatorSandbox
     {
         $keys = ['database.default', 'queue.default', 'cache.default', 'broadcasting.default', 'mail.default', 'database.connections.simulador.database'];
         $previous = array_combine($keys, array_map(fn (string $key) => config($key), $keys));
+        $tenants = app(TenantContext::class);
+        $previousTenant = $tenants->empresa() ?? $tenants->id();
 
         $this->blockNotifications();
+        $tenants->clear();
         config([
             'database.connections.simulador.database' => $this->path($empresaId),
             'database.default'     => 'simulador',
@@ -87,6 +91,11 @@ class SimulatorSandbox
             app()->offsetUnset(AIService::class);
             DB::purge('simulador');
             config($previous);
+            if ($previousTenant !== null) {
+                $tenants->set($previousTenant);
+            } else {
+                $tenants->clear();
+            }
         }
     }
 
