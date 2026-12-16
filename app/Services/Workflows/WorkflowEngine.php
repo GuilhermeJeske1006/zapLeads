@@ -63,6 +63,7 @@ class WorkflowEngine
         Conversation $conversation,
         string $incomingText,
         ?Lead $lead = null,
+        ?int $sourceMessageId = null,
     ): array {
         if (!$this->enabledFor($empresa) || (int) $conversation->empresa_id !== (int) $empresa->id) {
             return ['executed' => 0, 'handoff' => false, 'handoff_message' => '', 'handoff_motivo' => '', 'run_ids' => []];
@@ -168,6 +169,7 @@ class WorkflowEngine
                     initialState: $baseState,
                     conversation: $conversation,
                     lead: $lead,
+                    sourceMessageId: $sourceMessageId,
                 );
                 $runIds[] = (int) $run->id;
                 $executed++;
@@ -265,6 +267,7 @@ class WorkflowEngine
         array $initialState = [],
         ?Conversation $conversation = null,
         ?Lead $lead = null,
+        ?int $sourceMessageId = null,
     ): WorkflowRun {
         if ((int) $workflow->empresa_id !== (int) $empresa->id || !$workflow->ativo) {
             throw new InvalidArgumentException('Workflow indisponível para esta empresa.');
@@ -279,9 +282,13 @@ class WorkflowEngine
             throw new InvalidArgumentException('Workflow não possui versão publicada.');
         }
 
+        if ($sourceMessageId !== null && !$conversation?->messages()->whereKey($sourceMessageId)->where('sender', 'lead')->exists()) {
+            throw new InvalidArgumentException('Mensagem de origem não pertence à conversa.');
+        }
+
         $def = $version->definition;
 
-        $run = WorkflowRun::create([
+        $attributes = [
             'empresa_id' => $empresa->id,
             'workflow_id' => $workflow->id,
             'workflow_version_id' => $version->id,
@@ -294,17 +301,23 @@ class WorkflowEngine
             'state' => $initialState,
             'checkpoints' => [],
             'expires_at' => now()->addMinutes((int) ($def['max_duration_minutes'] ?? 10080)),
-        ]);
+        ];
+        $run = $sourceMessageId === null ? WorkflowRun::create($attributes) : WorkflowRun::firstOrCreate(
+            ['workflow_id' => $workflow->id, 'source_message_id' => $sourceMessageId],
+            $attributes,
+        );
 
-        return $this->run($run);
+        return $run->wasRecentlyCreated ? $this->run($run) : $run;
     }
 
     /** Resumes a waiting or waiting_approval run from its persisted checkpoint. */
     public function resume(WorkflowRun $run, array $input = []): WorkflowRun
     {
+        $checkpoint = $run->steps_executed;
         $run->refresh();
 
-        if (!in_array($run->status, [WorkflowRun::STATUS_WAITING, WorkflowRun::STATUS_WAITING_APPROVAL], true)) {
+        if ($run->steps_executed !== $checkpoint
+            || !in_array($run->status, [WorkflowRun::STATUS_WAITING, WorkflowRun::STATUS_WAITING_APPROVAL], true)) {
             return $run;
         }
 
@@ -312,20 +325,31 @@ class WorkflowEngine
             return $run;
         }
 
+        $lastCheckpoint = last($run->checkpoints ?? []);
+        if ($run->status === WorkflowRun::STATUS_WAITING_APPROVAL && isset($lastCheckpoint['tool_run_id'])) {
+            $toolRun = ToolRun::where('empresa_id', $run->empresa_id)->find($lastCheckpoint['tool_run_id']);
+            $approval = $toolRun?->approvalRequest;
+            if ($toolRun?->status !== ToolRun::STATUS_SUCCEEDED && $approval?->status !== \App\Models\ApprovalRequest::STATUS_EXECUTED) {
+                return $run;
+            }
+        }
+
+        $claim = WorkflowRun::whereKey($run->id)->where('status', $run->status)
+            ->where('steps_executed', $checkpoint)->where('resume_at', $run->resume_at);
+
         if ($run->expires_at && $run->expires_at->isPast()) {
-            $run->update(['status' => WorkflowRun::STATUS_FAILED, 'erro' => 'max_duration_exceeded', 'resume_at' => null]);
+            $claim->update(['status' => WorkflowRun::STATUS_FAILED, 'erro' => 'max_duration_exceeded', 'resume_at' => null]);
 
             return $run->refresh();
         }
 
-        $state = array_merge($run->state ?? [], $input);
-        $run->update([
+        $run->fill([
             'status' => WorkflowRun::STATUS_RUNNING,
-            'state' => $state,
+            'state' => array_merge($run->state ?? [], $input),
             'resume_at' => null,
         ]);
 
-        return $this->run($run->refresh());
+        return $claim->update($run->getDirty()) ? $this->run($run->refresh()) : $run->refresh();
     }
 
     public function cancel(WorkflowRun $run, ?string $reason = null): WorkflowRun

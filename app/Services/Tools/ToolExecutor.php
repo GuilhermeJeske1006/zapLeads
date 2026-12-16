@@ -28,6 +28,8 @@ class ToolExecutor
 {
     public const APPROVAL_TTL_MINUTES = 30;
 
+    public const CLAIM_TIMEOUT_MINUTES = 5;
+
     public function __construct(
         private readonly SafeHttp $http,
         private readonly InternalToolHandler $internal,
@@ -87,75 +89,127 @@ class ToolExecutor
             return $this->recordBlocked($empresa, $agent, $tool, $toolName, $payloadHash, $redactedInput, $conversation, $agentRun, 'invalid_input: ' . implode('; ', $schemaErrors));
         }
 
-        // 5. Idempotency check for write operations.
-        if ($tool->isWrite()) {
-            $idempotencyKey = $idempotencyKey !== null ? trim($idempotencyKey) : null;
-            if ($idempotencyKey === null || $idempotencyKey === '') {
-                return $this->recordBlocked($empresa, $agent, $tool, $toolName, $payloadHash, $redactedInput, $conversation, $agentRun, 'idempotency_key_required');
-            }
-
-            $existing = ToolRun::where('empresa_id', $empresa->id)
-                ->where('idempotency_key', $idempotencyKey)
-                ->first();
-
-            if ($existing) {
-                if (!hash_equals($existing->payload_hash, $payloadHash)) {
-                    return $this->recordBlocked($empresa, $agent, $tool, $toolName, $payloadHash, $redactedInput, $conversation, $agentRun, 'idempotency_payload_mismatch');
-                }
-                if ($existing->status === ToolRun::STATUS_SUCCEEDED) {
-                    return $existing;
-                }
-                if ($existing->status === ToolRun::STATUS_AMBIGUOUS) {
-                    return $this->recordBlocked($empresa, $agent, $tool, $toolName, $payloadHash, $redactedInput, $conversation, $agentRun, 'ambiguous_requires_reconciliation');
-                }
-            }
-        } else {
-            $idempotencyKey = null;
+        $blocked = fn (string $reason) => $this->recordBlocked($empresa, $agent, $tool, $toolName, $payloadHash, $redactedInput, $conversation, $agentRun, $reason);
+        $key = $tool->isWrite() ? trim($idempotencyKey ?? '') : null;
+        if ($key === '' || ($key !== null && strlen($key) > 120)) {
+            return $blocked($key === '' ? 'idempotency_key_required' : 'invalid_idempotency_key');
         }
 
-        // 6. Approval policy for critical/approval-gated operations.
+        $attributes = [
+            'empresa_id' => $empresa->id,
+            'agent_id' => $agent->id,
+            'agent_run_id' => $agentRun?->id,
+            'tool_id' => $tool->id,
+            'conversation_id' => $conversation?->id,
+            'tool_name' => $tool->name,
+            'payload_hash' => $payloadHash,
+            'input_redacted' => $redactedInput,
+        ];
+        $run = null;
         if ($tool->needsApproval()) {
             if ($approval === null) {
-                return $this->requestApproval($empresa, $agent, $tool, $payloadHash, $input, $redactedInput, $conversation, $agentRun);
+                return $this->requestApproval($attributes, $input, $key, $blocked);
+            }
+            if ((int) $approval->agent_id !== (int) $agent->id || $approval->conversation_id !== $conversation?->id) {
+                return $blocked('approval_context_mismatch');
             }
 
             $approvalError = $this->validateApproval($approval, $empresa, $tool, $payloadHash);
             if ($approvalError !== null) {
-                return $this->recordBlocked($empresa, $agent, $tool, $toolName, $payloadHash, $redactedInput, $conversation, $agentRun, $approvalError);
+                return $blocked($approvalError);
+            }
+            $waiting = $approval->toolRun;
+            if ($waiting?->idempotency_key !== null) {
+                $run = $waiting;
+                $key = $run->idempotency_key;
+                $claimed = ToolRun::whereKey($run->id)->where('status', ToolRun::STATUS_WAITING_APPROVAL)
+                    ->update(['status' => ToolRun::STATUS_RUNNING]);
+                if (!$claimed) {
+                    return $this->replay($run->refresh(), $attributes, $blocked);
+                }
+            } else {
+                $key = "approval:{$approval->id}";
             }
         }
 
-        // 7. Execute tool through controlled egress or internal handler.
-        $started = hrtime(true);
-        $elapsed = fn () => (int) ((hrtime(true) - $started) / 1_000_000);
+        if ($key !== null && $run === null) {
+            $run = ToolRun::firstOrCreate(
+                ['empresa_id' => $empresa->id, 'idempotency_key' => $key],
+                $attributes + ['status' => ToolRun::STATUS_RUNNING],
+            );
+            if (!$run->wasRecentlyCreated) {
+                return $this->replay($run, $attributes, $blocked);
+            }
+        }
 
-        if ($tool->handler_type === Tool::HANDLER_INTERNAL) {
-            $result = $this->internal->handle((string) ($tool->operation['action'] ?? ''), $empresa, $input, $conversation);
+        $start = hrtime(true);
+        try {
+            if ($tool->handler_type === Tool::HANDLER_INTERNAL) {
+                $result = $this->internal->handle((string) ($tool->operation['action'] ?? ''), $empresa, $input, $conversation);
+                $outcome = [
+                    'status' => $result['ok'] ? ToolRun::STATUS_SUCCEEDED : ToolRun::STATUS_FAILED,
+                    'output_redacted' => LogRedactor::redact($result['data']),
+                    'erro' => $result['error'],
+                ];
+            } else {
+                $outcome = $this->executeHttp($empresa, $tool, $input, $key);
+            }
+            $outcome['latencia_ms'] = (int) ((hrtime(true) - $start) / 1_000_000);
 
-            $run = ToolRun::create([
-                'empresa_id' => $empresa->id,
-                'agent_id' => $agent->id,
-                'agent_run_id' => $agentRun?->id,
-                'tool_id' => $tool->id,
-                'conversation_id' => $conversation?->id,
-                'tool_name' => $tool->name,
-                'idempotency_key' => $idempotencyKey,
-                'payload_hash' => $payloadHash,
-                'input_redacted' => $redactedInput,
-                'output_redacted' => LogRedactor::redact($result['data']),
-                'status' => $result['ok'] ? ToolRun::STATUS_SUCCEEDED : ToolRun::STATUS_FAILED,
-                'erro' => $result['error'],
-                'latencia_ms' => $elapsed(),
-            ]);
+            if ($run) {
+                $run->fill($outcome);
+                if ($outcome['status'] === ToolRun::STATUS_BLOCKED && $approval === null) {
+                    $run->idempotency_key = null;
+                }
+                ToolRun::whereKey($run->id)->where('status', ToolRun::STATUS_RUNNING)->update($run->getDirty());
+                $run->refresh();
+            } else {
+                $run = ToolRun::create($attributes + $outcome);
+            }
 
-            if ($approval !== null && $result['ok']) {
+            if ($approval !== null && $run->status === ToolRun::STATUS_SUCCEEDED) {
                 $approval->update(['status' => ApprovalRequest::STATUS_EXECUTED]);
             }
 
             return $run;
+        } catch (\Throwable $error) {
+            if ($run) {
+                ToolRun::whereKey($run->id)->where('status', ToolRun::STATUS_RUNNING)
+                    ->update(['status' => ToolRun::STATUS_AMBIGUOUS, 'erro' => 'execution_interrupted']);
+            }
+
+            throw $error;
+        }
+    }
+
+    private function replay(ToolRun $run, array $attributes, callable $blocked): ToolRun
+    {
+        if ($run->tool_id !== $attributes['tool_id']
+            || $run->agent_id !== $attributes['agent_id']
+            || $run->conversation_id !== $attributes['conversation_id']
+            || !hash_equals($run->payload_hash, $attributes['payload_hash'])) {
+            return $blocked('idempotency_payload_mismatch');
         }
 
-        return $this->executeHttp($empresa, $agent, $tool, $input, $payloadHash, $redactedInput, $conversation, $agentRun, $idempotencyKey, $approval, $elapsed);
+        if ($run->status === ToolRun::STATUS_RUNNING && $run->updated_at->lt(now()->subMinutes(self::CLAIM_TIMEOUT_MINUTES))) {
+            ToolRun::whereKey($run->id)->where('status', ToolRun::STATUS_RUNNING)
+                ->where('updated_at', $run->updated_at)
+                ->update(['status' => ToolRun::STATUS_AMBIGUOUS, 'erro' => 'execution_interrupted']);
+            $run->refresh();
+        }
+
+        return match ($run->status) {
+            ToolRun::STATUS_RUNNING => $blocked('execution_in_progress'),
+            ToolRun::STATUS_AMBIGUOUS => $blocked('ambiguous_requires_reconciliation'),
+            default => $run,
+        };
+    }
+
+    public function recoverInterrupted(): int
+    {
+        return ToolRun::where('status', ToolRun::STATUS_RUNNING)
+            ->where('updated_at', '<', now()->subMinutes(self::CLAIM_TIMEOUT_MINUTES))
+            ->update(['status' => ToolRun::STATUS_AMBIGUOUS, 'erro' => 'execution_interrupted']);
     }
 
     /**
@@ -167,6 +221,14 @@ class ToolExecutor
         $approval->refresh();
         if (!$actor->isMasterAdmin() && !$actor->belongsToEmpresa((int) $approval->empresa_id)) {
             throw new InvalidArgumentException('Usuário sem permissão para executar aprovações desta empresa.');
+        }
+
+        if ($approval->status === ApprovalRequest::STATUS_EXECUTED) {
+            $recorded = ToolRun::where('empresa_id', $approval->empresa_id)
+                ->where('idempotency_key', "approval:{$approval->id}")->first() ?? $approval->toolRun;
+            if ($recorded?->status === ToolRun::STATUS_SUCCEEDED) {
+                return $recorded;
+            }
         }
 
         if ($approval->status !== ApprovalRequest::STATUS_APPROVED) {
@@ -207,7 +269,9 @@ class ToolExecutor
             approval: $approval,
         );
 
-        Cache::forget($encryptedKey);
+        if ($run->status === ToolRun::STATUS_SUCCEEDED) {
+            Cache::forget($encryptedKey);
+        }
 
         app(AuditLogger::class)->record(
             action: 'approval.executed',
@@ -250,13 +314,17 @@ class ToolExecutor
             ? mb_substr((string) LogRedactor::redact(trim($note)), 0, 260)
             : null;
 
-        $run->update([
+        $reconciled = ToolRun::whereKey($run->id)->where('status', ToolRun::STATUS_AMBIGUOUS)->update([
             'status' => $outcome,
             'idempotency_key' => $outcome === ToolRun::STATUS_FAILED ? null : $previousKey,
             'erro' => $outcome === ToolRun::STATUS_SUCCEEDED
                 ? null
                 : ($cleanNote ? "reconciled_failed: {$cleanNote}" : 'reconciled_failed'),
         ]);
+
+        if (!$reconciled) {
+            return $run->refresh();
+        }
 
         $empresa = Empresa::find($run->empresa_id);
         app(AuditLogger::class)->record(
@@ -284,32 +352,21 @@ class ToolExecutor
         return hash('sha256', json_encode($sorted, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
     }
 
-    private function executeHttp(
-        Empresa $empresa,
-        Agent $agent,
-        Tool $tool,
-        array $input,
-        string $payloadHash,
-        mixed $redactedInput,
-        ?Conversation $conversation,
-        ?AgentRun $agentRun,
-        ?string $idempotencyKey,
-        ?ApprovalRequest $approval,
-        callable $elapsed,
-    ): ToolRun {
+    private function executeHttp(Empresa $empresa, Tool $tool, array $input, ?string $idempotencyKey): array
+    {
         $integration = Integration::where('empresa_id', $empresa->id)
             ->where('ativo', true)
             ->find($tool->integration_id);
 
         if (!$integration) {
-            return $this->recordBlocked($empresa, $agent, $tool, $tool->name, $payloadHash, $redactedInput, $conversation, $agentRun, 'integration_not_available');
+            return ['status' => ToolRun::STATUS_BLOCKED, 'erro' => 'integration_not_available'];
         }
 
         $method = strtoupper((string) ($tool->operation['method'] ?? 'GET'));
         [$url, $remainingInput] = $this->buildSafeUrl($integration->base_url, (string) ($tool->operation['path'] ?? '/'), $input);
 
         if ($url === null) {
-            return $this->recordBlocked($empresa, $agent, $tool, $tool->name, $payloadHash, $redactedInput, $conversation, $agentRun, 'invalid_url_construction');
+            return ['status' => ToolRun::STATUS_BLOCKED, 'erro' => 'invalid_url_construction'];
         }
 
         $headers = $integration->authHeaders();
@@ -330,35 +387,20 @@ class ToolExecutor
         $status = match (true) {
             $response['ok'] => ToolRun::STATUS_SUCCEEDED,
             ($response['blocked'] ?? false) === true => ToolRun::STATUS_BLOCKED,
-            ($response['ambiguous'] ?? false) === true && $tool->isWrite() => ToolRun::STATUS_AMBIGUOUS,
+            $tool->isWrite() && (($response['ambiguous'] ?? false) || $response['status'] === 408
+                || $response['status'] >= 500) => ToolRun::STATUS_AMBIGUOUS,
             default => ToolRun::STATUS_FAILED,
         };
 
         $decoded = json_decode($response['body'], true);
         $output = is_array($decoded) ? $decoded : ['raw' => $response['body']];
 
-        $run = ToolRun::create([
-            'empresa_id' => $empresa->id,
-            'agent_id' => $agent->id,
-            'agent_run_id' => $agentRun?->id,
-            'tool_id' => $tool->id,
-            'conversation_id' => $conversation?->id,
-            'tool_name' => $tool->name,
-            'idempotency_key' => $status === ToolRun::STATUS_BLOCKED ? null : $idempotencyKey,
-            'payload_hash' => $payloadHash,
-            'input_redacted' => $redactedInput,
+        return [
             'output_redacted' => LogRedactor::redact($output),
             'status' => $status,
             'erro' => $response['error'] ? mb_substr((string) LogRedactor::redact($response['error']), 0, 300) : null,
             'http_status' => $response['status'],
-            'latencia_ms' => $elapsed(),
-        ]);
-
-        if ($approval !== null && $status === ToolRun::STATUS_SUCCEEDED) {
-            $approval->update(['status' => ApprovalRequest::STATUS_EXECUTED]);
-        }
-
-        return $run;
+        ];
     }
 
     /**
@@ -387,39 +429,25 @@ class ToolExecutor
         return [rtrim($baseUrl, '/') . '/' . ltrim($resolvedPath, '/'), $remaining];
     }
 
-    private function requestApproval(
-        Empresa $empresa,
-        Agent $agent,
-        Tool $tool,
-        string $payloadHash,
-        array $input,
-        mixed $redactedInput,
-        ?Conversation $conversation,
-        ?AgentRun $agentRun,
-    ): ToolRun {
-        return DB::transaction(function () use ($empresa, $agent, $tool, $payloadHash, $input, $redactedInput, $conversation, $agentRun) {
-            $run = ToolRun::create([
-                'empresa_id' => $empresa->id,
-                'agent_id' => $agent->id,
-                'agent_run_id' => $agentRun?->id,
-                'tool_id' => $tool->id,
-                'conversation_id' => $conversation?->id,
-                'tool_name' => $tool->name,
-                'idempotency_key' => null,
-                'payload_hash' => $payloadHash,
-                'input_redacted' => $redactedInput,
-                'output_redacted' => null,
-                'status' => ToolRun::STATUS_WAITING_APPROVAL,
-                'erro' => null,
-            ]);
+    private function requestApproval(array $attributes, array $input, ?string $key, callable $blocked): ToolRun
+    {
+        return DB::transaction(function () use ($attributes, $input, $key, $blocked) {
+            $pending = $attributes + ['status' => ToolRun::STATUS_WAITING_APPROVAL];
+            $run = $key === null ? ToolRun::create($pending) : ToolRun::firstOrCreate(
+                ['empresa_id' => $attributes['empresa_id'], 'idempotency_key' => $key],
+                $pending,
+            );
+            if (!$run->wasRecentlyCreated) {
+                return $this->replay($run, $attributes, $blocked);
+            }
 
             $approval = ApprovalRequest::create([
-                'empresa_id' => $empresa->id,
+                'empresa_id' => $run->empresa_id,
                 'tool_run_id' => $run->id,
-                'tool_id' => $tool->id,
-                'agent_id' => $agent->id,
-                'conversation_id' => $conversation?->id,
-                'payload_hash' => $payloadHash,
+                'tool_id' => $run->tool_id,
+                'agent_id' => $run->agent_id,
+                'conversation_id' => $run->conversation_id,
+                'payload_hash' => $run->payload_hash,
                 'payload_snapshot' => LogRedactor::redact($input),
                 'status' => ApprovalRequest::STATUS_PENDING,
                 'expires_at' => now()->addMinutes(self::APPROVAL_TTL_MINUTES),

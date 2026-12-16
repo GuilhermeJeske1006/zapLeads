@@ -293,7 +293,12 @@ class ToolExecutorTest extends TestCase
         $this->assertSame('idempotency_key_required', $noKey->erro);
 
         // First call succeeds.
-        Http::fake(['https://erp.cliente.example/tickets' => Http::response(['id' => 501], 201)]);
+        Http::fake(function () use ($executor, $empresa, $agent) {
+            $duplicate = $executor->execute($empresa, $agent, 'criar_ticket', ['titulo' => 'Erro'], idempotencyKey: 'idem-1');
+            $this->assertSame('execution_in_progress', $duplicate->erro);
+
+            return Http::response(['id' => 501], 201);
+        });
         $first = $executor->execute($empresa, $agent, 'criar_ticket', ['titulo' => 'Erro'], idempotencyKey: 'idem-1');
         $this->assertSame(ToolRun::STATUS_SUCCEEDED, $first->status);
 

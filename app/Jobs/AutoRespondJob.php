@@ -300,6 +300,7 @@ class AutoRespondJob implements ShouldQueue
                 $this->conversation,
                 $this->incomingText,
                 $this->conversation->lead,
+                $this->messageId,
             );
             if ($workflowResult['handoff']) {
                 $this->escalateNonProspectToHuman($empresa, $outreach, $workflowResult['handoff_motivo'] ?: 'Triagem automática encaminhou para humano.');

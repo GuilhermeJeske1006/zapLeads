@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 /** Redacted execution record for a single tool invocation, with idempotency and payload hash. */
 class ToolRun extends Model
 {
+    public const STATUS_RUNNING = 'running';
     public const STATUS_SUCCEEDED = 'succeeded';
     public const STATUS_BLOCKED = 'blocked';
     public const STATUS_WAITING_APPROVAL = 'waiting_approval';

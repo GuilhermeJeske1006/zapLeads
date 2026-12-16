@@ -46,4 +46,6 @@ Schedule::command('domains:refresh')->hourly()->withoutOverlapping()
 
 // Versioned workflows (waiting resume_at) and knowledge document retention policy.
 Schedule::command('workflows:resume-due')->everyMinute()->withoutOverlapping();
+Schedule::call(fn () => app(\App\Services\Tools\ToolExecutor::class)->recoverInterrupted())
+    ->name('tools:recover-interrupted')->everyMinute()->withoutOverlapping();
 Schedule::command('knowledge:purge-expired')->dailyAt('04:40')->withoutOverlapping();

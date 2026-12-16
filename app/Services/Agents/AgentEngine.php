@@ -581,6 +581,7 @@ RULES;
             $toolCallsUsed++;
             $toolName = (string) ($requestedTool['name'] ?? '');
             $parsedInput = json_decode((string) ($requestedTool['input_json'] ?? '{}'), true);
+            $operation = $run->message_id ? "message:{$run->message_id}:agent:{$agent->id}" : $run->correlation_id;
             $toolRun = app(ToolExecutor::class)->execute(
                 empresa: $conversation->empresa,
                 agent: $agent,
@@ -588,7 +589,7 @@ RULES;
                 input: is_array($parsedInput) ? $parsedInput : [],
                 conversation: $conversation,
                 agentRun: $run,
-                idempotencyKey: "{$run->correlation_id}:{$toolCallsUsed}:{$toolName}",
+                idempotencyKey: "{$operation}:{$toolCallsUsed}:{$toolName}",
             );
 
             if ($toolRun->status === ToolRun::STATUS_WAITING_APPROVAL) {

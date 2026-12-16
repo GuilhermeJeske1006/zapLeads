@@ -16,7 +16,7 @@ class WorkflowRun extends Model
     public const STATUS_CANCELLED = 'cancelled';
 
     protected $fillable = [
-        'empresa_id', 'workflow_id', 'workflow_version_id', 'conversation_id', 'lead_id',
+        'empresa_id', 'workflow_id', 'workflow_version_id', 'conversation_id', 'lead_id', 'source_message_id',
         'correlation_id', 'status', 'current_step_id', 'steps_executed', 'state',
         'checkpoints', 'resume_at', 'expires_at', 'erro',
     ];
