@@ -13,6 +13,7 @@ use App\Services\Operations\AuditLogger;
 use App\Services\Operations\RoleAccessService;
 use App\Services\Tools\ApprovalService;
 use App\Services\Tools\IntegrationHub;
+use App\Services\Tools\ToolPresets;
 use App\Services\Tools\ToolExecutor;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
@@ -158,6 +159,24 @@ class IntegrationsManager extends Component
         $this->feedback = $result['ok']
             ? "Conexão OK (HTTP {$result['status']}) para '{$integration->nome}'."
             : "Falha no teste de '{$integration->nome}': {$result['error']}";
+    }
+
+    public function loadToolPreset(string $name): void
+    {
+        $this->authorizeAdmin();
+        $preset = ToolPresets::definitions()[$name] ?? null;
+        abort_unless($preset, 404);
+
+        $this->toolName = $name;
+        $this->toolDescription = $preset['description'];
+        $this->toolHandlerType = $preset['type'];
+        $this->toolIntegrationId = null;
+        $this->toolHttpMethod = $preset['method'];
+        $this->toolHttpPath = '';
+        $this->toolInternalAction = $preset['operation'];
+        $this->toolRisk = $preset['risk'];
+        $this->toolInputSchemaJson = json_encode($preset['schema'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $this->resetErrorBag();
     }
 
     public function registerTool(): void
@@ -329,6 +348,7 @@ class IntegrationsManager extends Component
             'maskedAnthropicKey' => $this->empresa->maskedAnthropicApiKey(),
             'hasFallbackAnthropicKey' => app(AnthropicKeyResolver::class)->fallbackKey() !== null,
             'integrations' => $this->empresa->integrations()->orderBy('id')->get(),
+            'toolPresets' => ToolPresets::definitions(),
             'tools' => $this->empresa->tools()->orderBy('name')->get(),
             'agents' => $this->empresa->agents()->orderBy('nome')->get(),
             'bindings' => \Illuminate\Support\Facades\DB::table('agent_tools')

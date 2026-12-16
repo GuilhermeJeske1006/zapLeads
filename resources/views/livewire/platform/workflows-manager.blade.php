@@ -140,15 +140,45 @@
         @forelse ($runs as $run)
             <div wire:key="wfr-{{ $run->id }}" class="flex flex-wrap items-center justify-between gap-2 text-xs py-1.5 border-b border-gray-800/60">
                 <span class="text-gray-300">#{{ $run->id }} · <strong>{{ $statusLabels[$run->status] ?? $run->status }}</strong> · passo: {{ $run->current_step_id ?? '—' }}</span>
-                @if ($canAdmin && in_array($run->status, ['waiting', 'waiting_approval'], true))
-                    <div class="flex gap-2">
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" wire:click="inspectRun({{ $run->id }})" aria-expanded="{{ $inspectedRun?->id === $run->id ? 'true' : 'false' }}" class="ui-btn ui-btn-sm ui-btn-soft">
+                        {{ $inspectedRun?->id === $run->id ? 'Fechar detalhes' : 'Ver detalhes' }}
+                    </button>
+                    @if ($canAdmin && in_array($run->status, ['waiting', 'waiting_approval'], true))
                         @if ($run->status === 'waiting_approval')
                             <button type="button" wire:click="approveRun({{ $run->id }})" class="ui-btn ui-btn-sm ui-btn-soft">{{ __('Aprovar e Retomar') }}</button>
                         @endif
                         <button type="button" wire:click="cancelRun({{ $run->id }})" wire:confirm="Cancelar a execução #{{ $run->id }}?" class="ui-btn ui-btn-sm ui-btn-danger-soft">{{ __('Cancelar') }}</button>
-                    </div>
-                @endif
+                    @endif
+                </div>
             </div>
+            @if ($inspectedRun?->id === $run->id)
+                <div class="space-y-3 rounded-lg bg-gray-950/50 p-3 text-sm text-gray-300">
+                    <p>Versão registrada #{{ $inspectedRun->workflow_version_id }} · {{ $inspectedRun->steps_executed }} passos</p>
+                    @if ($inspectedError) <p class="text-amber-300">{{ $inspectedError }}</p> @endif
+                    @if ($inspectedRun->resume_at) <p>Retomada programada para {{ $inspectedRun->resume_at->format('d/m/Y H:i') }}</p> @endif
+                    <ol class="list-inside list-decimal space-y-2" aria-label="Linha do tempo da execução">
+                        @foreach ($inspectedRun->checkpoints ?? [] as $checkpoint)
+                            @php($tool = $inspectedTools->get($checkpoint['tool_run_id'] ?? null))
+                            <li>
+                                <strong>{{ $checkpoint['step'] }}</strong> · {{ $checkpoint['type'] }} · {{ $checkpoint['at'] }}
+                                @if (isset($checkpoint['result'])) · {{ $checkpoint['result'] }} @endif
+                                @if (isset($checkpoint['next'])) · Próximo passo {{ $checkpoint['next'] }} @endif
+                                @if ($tool)
+                                    <details class="ml-4 mt-1 space-y-1">
+                                        <summary class="cursor-pointer">{{ $tool['name'] }}</summary>
+                                        @if ($tool['error']) <p>{{ $tool['error'] }}</p> @endif
+                                        <p>Entrada</p>
+                                        <pre class="max-h-48 overflow-auto">{{ json_encode($tool['input'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
+                                        <p>Saída</p>
+                                        <pre class="max-h-48 overflow-auto">{{ json_encode($tool['output'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
+                                    </details>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ol>
+                </div>
+            @endif
         @empty
             <p class="text-xs text-gray-400">{{ __('Nenhuma execução registrada.') }}</p>
         @endforelse

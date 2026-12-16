@@ -170,6 +170,11 @@
             @if ($canAdmin)
                 <form wire:submit="registerTool" class="pt-4 border-t border-gray-800 space-y-3">
                     <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Registrar Ferramenta') }}</h3>
+                    <div class="flex flex-wrap gap-2" aria-label="Modelos de ferramenta">
+                        @foreach ($toolPresets as $name => $preset)
+                            <button type="button" wire:click="loadToolPreset('{{ $name }}')" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary">{{ $preset['label'] }}</button>
+                        @endforeach
+                    </div>
                     <div>
                         <label for="tool-name" class="ui-label">Nome técnico (snake_case)</label>
                         <input id="tool-name" type="text" wire:model="toolName" placeholder="ex.: consultar_estoque" class="{{ $input }}" @error('toolName') aria-invalid="true" aria-describedby="tool-name-error" @enderror>
@@ -229,6 +234,10 @@
                                 <option value="search_contacts">search_contacts (Buscar contatos)</option>
                                 <option value="create_lead">create_lead (Criar lead)</option>
                                 <option value="handoff">{{ __('handoff (Transferir para humano)') }}</option>
+                                <option value="get_lead_context">get_lead_context (Consultar lead da conversa)</option>
+                                <option value="update_custom_field">update_custom_field (Atualizar campo)</option>
+                                <option value="check_availability">check_availability (Consultar agenda)</option>
+                                <option value="book_meeting">book_meeting (Agendar reunião)</option>
                             </select>
                         </div>
                     @endif

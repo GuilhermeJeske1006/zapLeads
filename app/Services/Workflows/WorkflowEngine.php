@@ -450,6 +450,7 @@ class WorkflowEngine
             if ($type === 'condition') {
                 $matched = $this->evaluateCondition($state, $step['field'], $step['op'], $step['value'] ?? null);
                 $currentId = $matched ? $step['then'] : $step['else'];
+                $checkpoints[array_key_last($checkpoints)]['next'] = $currentId;
 
                 continue;
             }
@@ -464,6 +465,11 @@ class WorkflowEngine
             if ($type === 'tool') {
                 $toolOutcome = $this->runToolStep($run, $currentId, $executed, $step, $state);
                 $state = $toolOutcome['state'];
+                $checkpoints[array_key_last($checkpoints)] += [
+                    'tool_run_id' => $toolOutcome['tool_run_id'] ?? null,
+                    'result' => $toolOutcome['result'],
+                    'next' => $toolOutcome['next'],
+                ];
 
                 if ($toolOutcome['waiting_approval']) {
                     $run->update([
@@ -489,6 +495,9 @@ class WorkflowEngine
                     Arr::set($state, $step['save_to'], $answer);
                 }
                 $currentId = $choice === null ? $step['fallback_step'] : $step['routes'][$choice];
+                $checkpoints[array_key_last($checkpoints)] += [
+                    'next' => $currentId, 'result' => $choice === null ? 'fallback' : 'routed',
+                ];
 
                 continue;
             }
@@ -687,7 +696,7 @@ class WorkflowEngine
      * Executes a registered tenant Tool deterministically via ToolExecutor (enforcing tenant isolation,
      * agent_tools authorization, JSON Schema, idempotency, SSRF-safe HTTP egress and approvals).
      *
-     * @return array{state: array<string, mixed>, next: string, waiting_approval: bool}
+     * @return array{state: array<string, mixed>, next: string, waiting_approval: bool, result: string, tool_run_id?: int}
      */
     private function runToolStep(WorkflowRun $run, string $stepId, int $executed, array $step, array $state): array
     {
@@ -699,14 +708,14 @@ class WorkflowEngine
         if (!$empresa) {
             Arr::set($state, $saveTo, ['ok' => false, 'status' => 'blocked', 'output' => null, 'error' => 'empresa_not_found']);
 
-            return ['state' => $state, 'next' => $fallbackNext, 'waiting_approval' => false];
+            return ['state' => $state, 'next' => $fallbackNext, 'waiting_approval' => false, 'result' => 'empresa_not_found'];
         }
 
         $agent = $this->resolveAgentForTool($empresa, $toolName, isset($step['agent_id']) ? (int) $step['agent_id'] : null);
         if (!$agent) {
             Arr::set($state, $saveTo, ['ok' => false, 'status' => 'blocked', 'output' => null, 'error' => 'no_authorized_agent_for_tool']);
 
-            return ['state' => $state, 'next' => $fallbackNext, 'waiting_approval' => false];
+            return ['state' => $state, 'next' => $fallbackNext, 'waiting_approval' => false, 'result' => 'no_authorized_agent_for_tool'];
         }
 
         $input = is_array($step['static_input'] ?? null) ? $step['static_input'] : [];
@@ -743,14 +752,14 @@ class WorkflowEngine
             'error' => $toolRun->erro,
         ]);
 
-        if ($toolRun->status === ToolRun::STATUS_WAITING_APPROVAL) {
-            return ['state' => $state, 'next' => (string) $step['next'], 'waiting_approval' => true];
-        }
+        $waiting = $toolRun->status === ToolRun::STATUS_WAITING_APPROVAL;
 
         return [
             'state' => $state,
-            'next' => $ok ? (string) $step['next'] : $fallbackNext,
-            'waiting_approval' => false,
+            'next' => $ok || $waiting ? (string) $step['next'] : $fallbackNext,
+            'waiting_approval' => $waiting,
+            'result' => $toolRun->status,
+            'tool_run_id' => $toolRun->id,
         ];
     }
 

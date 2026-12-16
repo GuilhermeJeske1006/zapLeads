@@ -4,10 +4,12 @@ namespace App\Livewire\Platform;
 
 use App\Models\Agent;
 use App\Models\Empresa;
+use App\Models\ToolRun;
 use App\Models\Workflow;
 use App\Models\WorkflowRun;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\RoleAccessService;
+use App\Services\Tools\LogRedactor;
 use App\Services\Workflows\WorkflowEngine;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Validation\Rule;
@@ -25,6 +27,9 @@ class WorkflowsManager extends Component
     public Empresa $empresa;
 
     public ?int $selectedWorkflowId = null;
+
+    #[Locked]
+    public ?int $inspectedRunId = null;
     public string $workflowNome = '';
     public string $workflowDescricao = '';
     public string $workflowTrigger = '';
@@ -361,13 +366,36 @@ class WorkflowsManager extends Component
         abort_unless(app(RoleAccessService::class)->isSuperAdmin(auth()->user()), 403);
     }
 
+    public function inspectRun(int $runId): void
+    {
+        $this->authorizeAdmin();
+        $run = WorkflowRun::where('empresa_id', $this->empresa->id)->find($runId);
+        abort_unless($run, 404);
+        $this->inspectedRunId = $this->inspectedRunId === $run->id ? null : $run->id;
+    }
+
     public function render()
     {
         $this->authorizeAdmin();
         $workflows = Workflow::where('empresa_id', $this->empresa->id)->orderBy('id')->get();
         $selected = $this->selectedWorkflow();
 
+        $run = $this->inspectedRunId
+            ? WorkflowRun::where('empresa_id', $this->empresa->id)->find($this->inspectedRunId)
+            : null;
+        $toolIds = collect($run?->checkpoints ?? [])->pluck('tool_run_id')->filter();
+        $tools = $toolIds->isEmpty() ? collect() : ToolRun::where('empresa_id', $this->empresa->id)
+            ->whereIn('id', $toolIds)->get()->keyBy('id')->map(fn (ToolRun $tool) => [
+                'name' => $tool->tool_name,
+                'error' => LogRedactor::redactPii($tool->erro),
+                'input' => LogRedactor::redactPii($tool->input_redacted),
+                'output' => LogRedactor::redactPii($tool->output_redacted),
+            ]);
+
         return view('livewire.platform.workflows-manager', [
+            'inspectedRun' => $run,
+            'inspectedError' => LogRedactor::redactPii($run?->erro),
+            'inspectedTools' => $tools,
             'canAdmin' => true,
             'workflowsEnabled' => (bool) config('agents.workflows_enabled'),
             'workflows' => $workflows,
