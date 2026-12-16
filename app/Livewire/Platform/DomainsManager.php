@@ -148,6 +148,8 @@ class DomainsManager extends Component
     public function registerDomain(): void
     {
         $this->authorizeSuperAdmin();
+        $this->resetErrorBag();
+        $this->feedback = '';
         if (!$this->domainBrandId) {
             $this->addError('domainHostname', 'Selecione uma marca.');
 
@@ -182,6 +184,8 @@ class DomainsManager extends Component
     public function verifyDns(int $domainId): void
     {
         $this->authorizeSuperAdmin();
+        $this->resetErrorBag();
+        $this->feedback = '';
         $domain = Domain::findOrFail($domainId);
         $updated = app(DomainService::class)->verifyDns($domain);
         $this->feedback = "DNS de '{$updated->hostname}': {$updated->status}" . ($updated->last_error ? " ({$updated->last_error})" : '');
@@ -190,11 +194,13 @@ class DomainsManager extends Component
     public function provisionTls(int $domainId): void
     {
         $this->authorizeSuperAdmin();
+        $this->resetErrorBag();
+        $this->feedback = '';
         $domain = Domain::findOrFail($domainId);
         try {
             $updated = app(DomainService::class)->provisionTls($domain);
         } catch (InvalidArgumentException $e) {
-            $this->addError('domainHostname', $e->getMessage());
+            $this->addError("domain.{$domain->id}", $e->getMessage());
 
             return;
         }
@@ -204,6 +210,8 @@ class DomainsManager extends Component
     public function disableDomain(int $domainId): void
     {
         $this->authorizeSuperAdmin();
+        $this->resetErrorBag();
+        $this->feedback = '';
         $domain = Domain::findOrFail($domainId);
         app(DomainService::class)->disable($domain, 'Desativado pelo superadmin');
 

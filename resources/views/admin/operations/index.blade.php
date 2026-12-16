@@ -136,7 +136,7 @@
                              x-show="!search || @js($searchKey).includes(search.toLowerCase())">
                             <div class="min-w-0 flex-1 space-y-1">
                                 <div class="flex flex-wrap items-center gap-2">
-                                    <span class="text-sm font-semibold text-white">{{ $emp->nome }}</span>
+                                    <a href="{{ route('admin.tenants.studio', $emp) }}" class="text-sm font-semibold text-white hover:underline">{{ $emp->nome }}</a>
                                     @if ($emp->quota?->kill_switch_active)
                                         <span class="ui-badge ui-badge-red">KILL SWITCH ATIVO</span>
                                     @else
@@ -146,6 +146,11 @@
                                     @endif
                                     @if ($activeDom)
                                         <span class="ui-badge ui-badge-blue font-mono">{{ $activeDom->hostname }}</span>
+                                    @endif
+                                    @if ($emp->hasCustomAnthropicApiKey())
+                                        <span class="ui-badge ui-badge-violet">Anthropic própria</span>
+                                    @else
+                                        <span class="ui-badge ui-badge-neutral">Anthropic fallback</span>
                                     @endif
                                 </div>
                                 <p class="text-xs text-gray-400">

@@ -3,18 +3,24 @@
 namespace App\Providers;
 
 use Anthropic\Client as AnthropicClient;
+use App\Http\Middleware\EnsureDomainAccess;
+use App\Http\Middleware\EnsureMasterAdmin;
+use App\Services\Anthropic\AnthropicKeyResolver;
 use App\Services\Costs\UsageMeter;
 use App\Services\Tenancy\TenantContext;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
 use App\Services\WhatsApp\WuzapiProvider;
 use App\Services\WhiteLabel\BrandContext;
 use App\Services\WhiteLabel\CloudflareTlsProvisioner;
+use App\Services\WhiteLabel\Contracts\CertificateProbe;
 use App\Services\WhiteLabel\Contracts\DnsLookup;
 use App\Services\WhiteLabel\Contracts\TlsProvisioner;
 use App\Services\WhiteLabel\ManualTlsProvisioner;
 use App\Services\WhiteLabel\PhpDnsLookup;
+use App\Services\WhiteLabel\StreamCertificateProbe;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
+use Livewire\Livewire;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -23,7 +29,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->bind(AnthropicClient::class, fn () => new AnthropicClient(apiKey: config('services.anthropic.key')));
+        $this->app->bind(AnthropicClient::class, fn ($app, array $params = []) => new AnthropicClient(
+            apiKey: $params['apiKey'] ?? ($app->make(AnthropicKeyResolver::class)->fallbackKey() ?? ''),
+        ));
 
         $this->app->bind(WhatsAppProvider::class, WuzapiProvider::class);
         $this->app->scoped(\App\Services\Simulator\SimulatorLog::class);
@@ -34,9 +42,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(BrandContext::class);
 
         $this->app->bind(DnsLookup::class, PhpDnsLookup::class);
+        $this->app->bind(CertificateProbe::class, StreamCertificateProbe::class);
         $this->app->bind(TlsProvisioner::class, fn () => match (config('domains.tls_provider')) {
             'cloudflare' => new CloudflareTlsProvisioner,
-            default => new ManualTlsProvisioner,
+            default => $this->app->make(ManualTlsProvisioner::class),
         });
     }
 
@@ -45,6 +54,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Livewire updates go to their own endpoint: repeat the page's access checks on them.
+        Livewire::addPersistentMiddleware([EnsureDomainAccess::class, EnsureMasterAdmin::class]);
+
         // Clear tenant context around queued jobs so a worker never leaks state between tenants.
         $clearTenant = fn () => $this->app->make(TenantContext::class)->clear();
         Queue::before($clearTenant);

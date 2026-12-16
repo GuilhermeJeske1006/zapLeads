@@ -10,7 +10,7 @@ class Workflow extends Model
 {
     public const TRIGGERS = ['message.received', 'lead.created', 'schedule.due', 'manual'];
 
-    protected $fillable = ['empresa_id', 'nome', 'slug', 'trigger_type', 'ativo', 'published_version_id'];
+    protected $fillable = ['empresa_id', 'nome', 'descricao', 'slug', 'trigger_type', 'ativo', 'published_version_id'];
 
     protected $casts = ['ativo' => 'boolean'];
 

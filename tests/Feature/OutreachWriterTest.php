@@ -74,6 +74,40 @@ class OutreachWriterTest extends TestCase
         $this->assertNull(app(OutreachWriter::class)->firstMessage($this->lead));
     }
 
+    public function test_auto_select_keeps_single_passing_variant_without_retrying_for_other_angles(): void
+    {
+        $this->mock(AIService::class, function (MockInterface $ai) {
+            $ai->shouldReceive('gerarAbordagem')->once()
+                ->withArgs(fn ($e, $l, $idioma, $correcoes, $autoSelect, $hint) => $correcoes === [] && $autoSelect === true && $hint === ['vencedor' => null, 'angulos' => []])
+                ->andReturn($this->written([
+                    'roteamento' => 'É com você que falo sobre a agenda do Studio Bella, ou tem outra pessoa?',
+                ]));
+        });
+
+        $written = app(OutreachWriter::class)->firstMessage($this->lead, autoSelect: true, angleHint: ['vencedor' => null, 'angulos' => []]);
+
+        $this->assertCount(1, $written['variantes']);
+        $this->assertSame('roteamento', $written['variantes'][0]['angulo']);
+    }
+
+    public function test_auto_select_retries_once_when_chosen_message_fails_validation(): void
+    {
+        $this->mock(AIService::class, function (MockInterface $ai) {
+            $ai->shouldReceive('gerarAbordagem')->once()
+                ->withArgs(fn ($e, $l, $idioma, $correcoes, $autoSelect) => $correcoes === [] && $autoSelect === true)
+                ->andReturn($this->written(['dor_do_segmento' => 'Salões perdem 40% dos clientes. Você quer ver como evitar?']));
+            $ai->shouldReceive('gerarAbordagem')->once()
+                ->withArgs(fn ($e, $l, $idioma, $correcoes, $autoSelect) => $correcoes === ['variante dor_do_segmento: cita o número 40, que não está nos dados'] && $autoSelect === true)
+                ->andReturn($this->written(['dor_do_segmento' => 'Muito salão perde cliente sem confirmação. Como vocês organizam os horários hoje?']));
+        });
+
+        $written = app(OutreachWriter::class)->firstMessage($this->lead, autoSelect: true);
+
+        $this->assertCount(1, $written['variantes']);
+        $this->assertSame('dor_do_segmento', $written['variantes'][0]['angulo']);
+        $this->assertSame('Muito salão perde cliente sem confirmação. Como vocês organizam os horários hoje?', $written['variantes'][0]['mensagem']);
+    }
+
     public function test_lead_data_has_no_contacts_and_names_the_decision_maker_only_from_the_registry(): void
     {
         $data = OutreachWriter::leadData($this->lead);

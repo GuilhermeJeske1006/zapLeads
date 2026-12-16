@@ -3,8 +3,8 @@
 namespace Database\Seeders;
 
 use App\Models\Conversation;
+use App\Models\Empresa;
 use App\Models\Lead;
-use App\Models\Loja;
 use App\Models\Message;
 use App\Models\Produto;
 use App\Models\User;
@@ -24,9 +24,12 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
-        $loja = Loja::firstOrCreate(
-            ['user_id' => $user->id, 'slug' => 'loja-demo'],
+        $user->forceFill(['onboarding_completed_at' => $user->onboarding_completed_at ?? now()])->save();
+
+        $empresa = Empresa::firstOrCreate(
+            ['user_id' => $user->id],
             [
+                'slug' => 'loja-demo',
                 'nome' => 'Loja Demo',
                 'whatsapp' => '5511999999999',
                 'endereco' => 'Rua das Flores, 123',
@@ -46,8 +49,8 @@ class DatabaseSeeder extends Seeder
 
         foreach ($produtos as $i => $prod) {
             Produto::firstOrCreate(
-                ['loja_id' => $loja->id, 'nome' => $prod['nome']],
-                [...$prod, 'loja_id' => $loja->id, 'ordem' => $i, 'ativo' => true]
+                ['empresa_id' => $empresa->id, 'nome' => $prod['nome']],
+                [...$prod, 'empresa_id' => $empresa->id, 'ordem' => $i, 'ativo' => true]
             );
         }
 
@@ -60,7 +63,7 @@ class DatabaseSeeder extends Seeder
 
         foreach ($leadData as $ld) {
             $lead = Lead::firstOrCreate(
-                ['loja_id' => $loja->id, 'telefone' => $ld['telefone']],
+                ['empresa_id' => $empresa->id, 'telefone' => $ld['telefone']],
                 [
                     'nome' => $ld['nome'],
                     'latitude' => $ld['lat'],
@@ -73,7 +76,7 @@ class DatabaseSeeder extends Seeder
             );
 
             $conv = Conversation::firstOrCreate(
-                ['loja_id' => $loja->id, 'telefone' => $ld['telefone']],
+                ['empresa_id' => $empresa->id, 'telefone' => $ld['telefone']],
                 ['lead_id' => $lead->id, 'nome_contato' => $ld['nome'], 'status' => 'active', 'last_message_at' => now()]
             );
 

@@ -126,6 +126,41 @@ class AngleExperiment
             ->choose();
     }
 
+    /**
+     * Mature commercial conversion summary by angle, for profile-based auto-selection.
+     * Null until at least one angle has meaningful outcomes, so early prompts aren't skewed by noise.
+     *
+     * @return array{vencedor: ?string, angulos: array<string, array{envios: int, conversoes: int, taxa_pct: float}>}|null
+     */
+    public function performanceHint(int $empresaId): ?array
+    {
+        $commercial = $this->commercialStats($empresaId);
+        $hasSignal = false;
+        $angulos = [];
+
+        foreach ($commercial as $angle => $row) {
+            if ($row['envios'] >= 5 && $row['respostas'] > 0) {
+                $hasSignal = true;
+            }
+            if ($row['envios'] > 0) {
+                $angulos[$angle] = [
+                    'envios'     => $row['envios'],
+                    'conversoes' => $row['respostas'],
+                    'taxa_pct'   => round(((float) $row['taxa']) * 100, 1),
+                ];
+            }
+        }
+
+        if (!$hasSignal) {
+            return null;
+        }
+
+        return [
+            'vencedor' => $this->winner($commercial),
+            'angulos'  => $angulos,
+        ];
+    }
+
     /** @param list<string> $angles */
     private function leastSent(array $stats, array $angles): string
     {

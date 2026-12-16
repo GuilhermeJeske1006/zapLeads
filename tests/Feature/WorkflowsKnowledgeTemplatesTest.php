@@ -189,6 +189,58 @@ class WorkflowsKnowledgeTemplatesTest extends TestCase
         $this->assertSame(WorkflowRun::STATUS_CANCELLED, $cancelled->status);
     }
 
+    public function test_workflow_passes_one_agents_decision_to_another_and_falls_back_when_agent_is_unavailable(): void
+    {
+        [, $empresa] = $this->userWithEmpresa();
+        $agents = app(AgentService::class);
+        $triagem = $agents->create($empresa, 'Triagem', ['instrucoes' => 'Identifique o interesse inicial.', 'tier' => 'fast']);
+        $vendas = $agents->create($empresa, 'Vendas', ['instrucoes' => 'Qualifique o interesse comercial.', 'tier' => 'fast']);
+        $agents->publish($triagem);
+        $agents->publish($vendas);
+
+        $workflows = app(WorkflowService::class);
+        $workflow = $workflows->create($empresa, 'Triagem e vendas', [
+            'entry_step' => 'triagem',
+            'layout' => ['triagem' => ['x' => 60, 'y' => 120]],
+            'steps' => [
+                'triagem' => [
+                    'type' => 'ai_decision', 'agent_id' => $triagem->id, 'prompt' => 'Qual é a intenção?',
+                    'routes' => ['comprar' => 'vendas'], 'fallback_step' => 'fim', 'save_to' => 'triagem',
+                ],
+                'vendas' => [
+                    'type' => 'ai_decision', 'agent_id' => $vendas->id, 'prompt' => 'O lead está qualificado?',
+                    'routes' => ['sim' => 'fim'], 'fallback_step' => 'fim', 'save_to' => 'vendas',
+                ],
+                'fim' => ['type' => 'end'],
+            ],
+        ]);
+        $version = $workflows->publish($workflow);
+        $this->assertSame(['x' => 60, 'y' => 120], $version->definition['layout']['triagem']);
+
+        $this->fakeClaude([
+            $this->answer(['choice' => 'comprar', 'reason' => 'Pediu orçamento']),
+            $this->answer(['choice' => 'sim', 'reason' => 'Tem intenção de compra']),
+        ]);
+        $engine = app(WorkflowEngine::class);
+        $run = $engine->start($empresa, $workflow, ['message' => 'Quero um orçamento.']);
+
+        $this->assertSame(WorkflowRun::STATUS_SUCCEEDED, $run->status);
+        $this->assertSame('comprar', $run->state['triagem']['choice']);
+        $this->assertSame('sim', $run->state['vendas']['choice']);
+        $this->assertStringContainsString('Qualifique o interesse comercial.', json_encode($this->sentBody(1)['system']));
+        $this->assertStringContainsString('Pediu orçamento', json_encode($this->sentBody(1)['messages'], JSON_UNESCAPED_UNICODE));
+
+        $triagem->update(['ativo' => false]);
+        $fallback = $engine->start($empresa, $workflow);
+        $this->assertSame(['triagem', 'fim'], array_column($fallback->checkpoints, 'step'));
+        $this->assertNull($fallback->state['triagem']);
+        $this->assertCount(2, $this->sent);
+
+        [, $outraEmpresa] = $this->userWithEmpresa();
+        $this->expectExceptionMessage('Selecione agentes cadastrados nesta empresa.');
+        $workflows->create($outraEmpresa, 'Cópia', $version->definition);
+    }
+
     public function test_knowledge_search_never_leaks_cross_tenant_enforces_retention_and_wraps_untrusted_context(): void
     {
         config(['agents.engine_enabled' => true]);

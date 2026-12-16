@@ -508,7 +508,7 @@ SYS;
         );
 
         if (!is_array($result) || empty(trim((string) ($result['instrucoes'] ?? '')))) {
-            throw new InvalidArgumentException('Não foi possível gerar o agente com a IA. Verifique ANTHROPIC_API_KEY ou detalhe melhor o pedido.');
+            throw new InvalidArgumentException('Não foi possível gerar o agente com a IA. Verifique a chave da API Anthropic da empresa (ou o fallback ANTHROPIC_API_KEY) ou detalhe melhor o pedido.');
         }
 
         return [

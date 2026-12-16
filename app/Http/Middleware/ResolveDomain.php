@@ -27,13 +27,20 @@ class ResolveDomain
 
         $host = strtolower(trim($request->getHost()));
         $domain = $host !== '' ? Domain::with('brand')->where('hostname', $host)->first() : null;
+        $platformHost = $this->isAllowedPlatformHost($host);
+
+        // A row can never take the platform's own address down, nor hand it to one empresa or to admins only.
+        if ($domain !== null && $platformHost
+            && (!$domain->isActive() || !$domain->brand?->ativo || $domain->empresa_id !== null || $domain->tipo === Domain::TYPE_ADMIN)) {
+            $domain = null;
+        }
 
         if ($domain !== null) {
             if (!$domain->isActive() || !$domain->brand?->ativo) {
                 abort(404);
             }
             $this->brand->set($domain, $domain->brand);
-        } elseif (!$this->isAllowedPlatformHost($host)) {
+        } elseif (!$platformHost) {
             abort(404);
         } else {
             $this->brand->clear();

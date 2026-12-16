@@ -5,6 +5,7 @@ namespace App\Services\WhiteLabel;
 use App\Models\Domain;
 use App\Services\WhiteLabel\Contracts\TlsProvisioner;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 
 /** Cloudflare for SaaS Custom Hostnames adapter. Only active when zone_id and api_token are configured. */
@@ -29,10 +30,19 @@ class CloudflareTlsProvisioner implements TlsProvisioner
         }
 
         $base = rtrim((string) config('domains.cloudflare.api_base'), '/');
-        $response = Http::withToken($token)->timeout(15)->post("{$base}/zones/{$zoneId}/custom_hostnames", [
-            'hostname' => $domain->hostname,
-            'ssl' => ['method' => 'txt', 'type' => 'dv'],
-        ]);
+        try {
+            $response = Http::withToken($token)->timeout(15)->post("{$base}/zones/{$zoneId}/custom_hostnames", [
+                'hostname' => $domain->hostname,
+                'ssl' => ['method' => 'txt', 'type' => 'dv'],
+            ]);
+        } catch (ConnectionException) {
+            return [
+                'status' => $domain->tls_status === Domain::TLS_ACTIVE ? Domain::TLS_ACTIVE : Domain::TLS_FAILED,
+                'external_id' => $domain->tls_external_id,
+                'expires_at' => $domain->tls_expires_at,
+                'error' => 'Cloudflare não respondeu. Tente novamente.',
+            ];
+        }
 
         if (!$response->successful() || !($response->json('success') ?? false)) {
             return [
@@ -57,23 +67,34 @@ class CloudflareTlsProvisioner implements TlsProvisioner
     {
         $zoneId = (string) config('domains.cloudflare.zone_id');
         $token = (string) config('domains.cloudflare.api_token');
-        if ($zoneId === '' || $token === '' || !$domain->tls_external_id) {
+        if (!$domain->tls_external_id) {
             return [
                 'status' => Domain::TLS_FAILED,
                 'expires_at' => null,
-                'error' => 'Domínio sem identificador TLS externo ou credenciais ausentes.',
+                'error' => 'Domínio sem identificador TLS externo.',
             ];
+        }
+        if ($zoneId === '' || $token === '') {
+            return $this->unknownStatus($domain, 'Credenciais Cloudflare for SaaS ausentes.');
         }
 
         $base = rtrim((string) config('domains.cloudflare.api_base'), '/');
-        $response = Http::withToken($token)->timeout(15)->get("{$base}/zones/{$zoneId}/custom_hostnames/{$domain->tls_external_id}");
+        try {
+            $response = Http::withToken($token)->timeout(15)->get("{$base}/zones/{$zoneId}/custom_hostnames/{$domain->tls_external_id}");
+        } catch (ConnectionException) {
+            return $this->unknownStatus($domain, 'Cloudflare não respondeu.');
+        }
 
-        if (!$response->successful() || !($response->json('success') ?? false)) {
+        if ($response->status() === 404) {
             return [
                 'status' => Domain::TLS_FAILED,
                 'expires_at' => null,
-                'error' => 'Não foi possível consultar status TLS na Cloudflare.',
+                'error' => 'Hostname não existe mais na Cloudflare.',
             ];
+        }
+
+        if (!$response->successful() || !($response->json('success') ?? false)) {
+            return $this->unknownStatus($domain, 'Não foi possível consultar status TLS na Cloudflare.');
         }
 
         $result = (array) $response->json('result', []);
@@ -94,7 +115,17 @@ class CloudflareTlsProvisioner implements TlsProvisioner
         }
 
         $base = rtrim((string) config('domains.cloudflare.api_base'), '/');
-        Http::withToken($token)->timeout(15)->delete("{$base}/zones/{$zoneId}/custom_hostnames/{$domain->tls_external_id}");
+        try {
+            Http::withToken($token)->timeout(15)->delete("{$base}/zones/{$zoneId}/custom_hostnames/{$domain->tls_external_id}");
+        } catch (ConnectionException $e) {
+            report($e); // The domain is disabled here either way.
+        }
+    }
+
+    /** No answer from Cloudflare: keep what was last confirmed. */
+    private function unknownStatus(Domain $domain, string $error): array
+    {
+        return ['status' => $domain->tls_status, 'expires_at' => $domain->tls_expires_at, 'error' => $error];
     }
 
     private function mapSslStatus(string $status): string

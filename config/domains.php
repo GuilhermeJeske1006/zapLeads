@@ -24,7 +24,11 @@ return [
     'cname_target' => strtolower(trim((string) env('WHITE_LABEL_CNAME_TARGET', 'domains.plataforma.example'))),
     'txt_prefix' => strtolower(trim((string) env('WHITE_LABEL_TXT_PREFIX', '_wl-verify'))),
 
-    // TLS adapter: "manual" (never simulates active TLS) or "cloudflare" (Cloudflare for SaaS).
+    // Periodic checks in a row without the DNS records before an active domain is disabled.
+    'dns_failure_threshold' => (int) env('WHITE_LABEL_DNS_FAILURE_THRESHOLD', 3),
+
+    // TLS adapter: "manual" (certificate installed outside the app, confirmed by a TLS handshake
+    // on port 443) or "cloudflare" (Cloudflare for SaaS).
     'tls_provider' => env('WHITE_LABEL_TLS_PROVIDER', 'manual'),
 
     'cloudflare' => [

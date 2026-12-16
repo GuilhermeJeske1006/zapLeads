@@ -6,6 +6,7 @@ use App\Http\Requests\CaptureLeadRequest;
 use App\Models\Empresa;
 use App\Support\Phone;
 use App\Services\LeadService;
+use App\Services\WhiteLabel\BrandContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\View\View;
 
@@ -17,7 +18,7 @@ class PublicCatalogoController extends Controller
 
     public function show(string $slug): View
     {
-        $empresa = Empresa::where('slug', $slug)->where('ativo', true)->firstOrFail();
+        $empresa = $this->empresaDoCatalogo($slug);
         $produtos = $empresa->produtos()->where('ativo', true)->orderBy('ordem')->get();
 
         return view('public.catalogo', ['loja' => $empresa, 'produtos' => $produtos]);
@@ -25,7 +26,7 @@ class PublicCatalogoController extends Controller
 
     public function capturarLead(CaptureLeadRequest $request, string $slug): JsonResponse
     {
-        $empresa = Empresa::where('slug', $slug)->where('ativo', true)->firstOrFail();
+        $empresa = $this->empresaDoCatalogo($slug);
 
         $lead = $this->leadService->capturar($empresa, $request->validated());
 
@@ -34,6 +35,21 @@ class PublicCatalogoController extends Controller
             'whatsapp_url' => $this->buildWhatsAppUrl($empresa, $lead->nome),
             'is_nearby' => $lead->is_nearby,
         ]);
+    }
+
+    /** A custom domain only serves its own catalogs: its empresa's, or its brand's empresas. */
+    private function empresaDoCatalogo(string $slug): Empresa
+    {
+        $empresa = Empresa::where('slug', $slug)->where('ativo', true)->firstOrFail();
+        $domain = app(BrandContext::class)->domain();
+
+        if ($domain !== null) {
+            abort_unless($domain->empresa_id !== null
+                ? (int) $domain->empresa_id === (int) $empresa->id
+                : (int) $domain->brand_id === (int) $empresa->brand_id, 404);
+        }
+
+        return $empresa;
     }
 
     private function buildWhatsAppUrl(Empresa $empresa, string $nome): string

@@ -222,6 +222,9 @@ class TenantProvisioner
             $descricao = isset($options['descricao_empresa']) && trim((string) $options['descricao_empresa']) !== ''
                 ? trim((string) $options['descricao_empresa'])
                 : null;
+            $anthropicApiKey = isset($options['anthropic_api_key']) && trim((string) $options['anthropic_api_key']) !== ''
+                ? trim((string) $options['anthropic_api_key'])
+                : null;
 
             $empresa = Empresa::create([
                 'user_id' => $owner->id,
@@ -233,6 +236,7 @@ class TenantProvisioner
                 'currency' => $countryDefaults['currency'],
                 'locale' => $countryDefaults['locale'],
                 'descricao_empresa' => $descricao,
+                'anthropic_api_key' => $anthropicApiKey,
                 'slug' => $this->uniqueSlug($empresaNome),
                 'brand_id' => $brand?->id,
                 'modulos_habilitados' => $modulos,

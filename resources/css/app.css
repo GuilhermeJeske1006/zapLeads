@@ -299,3 +299,81 @@ input[type="radio"] {
 @media (hover: none) {
     .product-action { opacity: 1; }
 }
+
+.workflow-workspace {
+    @apply grid min-w-0 overflow-hidden rounded-xl border border-gray-700/80 bg-gray-950;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.workflow-toolbar,
+.workflow-footer {
+    @apply flex flex-wrap items-center justify-between gap-2 bg-gray-900 px-3 py-2;
+}
+
+.workflow-toolbar { @apply border-b border-gray-800; }
+.workflow-toolbar .workflow-type-select { @apply w-auto; }
+.workflow-footer { @apply justify-start gap-x-4 border-t border-gray-800 text-xs text-gray-400; }
+
+.workflow-tool {
+    @apply inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-xs font-medium text-gray-300 hover:bg-gray-800 hover:text-white focus-visible:outline-2 focus-visible:outline-violet-400 disabled:opacity-40 sm:min-h-8 sm:min-w-8;
+}
+
+.workflow-tool[aria-pressed="true"] { @apply bg-violet-500/20 text-violet-200; }
+
+.workflow-viewport {
+    @apply relative h-[24rem] overflow-auto outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-violet-400 sm:h-[31rem];
+    background-color: var(--color-gray-950);
+    background-image: radial-gradient(circle, color-mix(in srgb, var(--color-gray-400) 25%, transparent) 1px, transparent 1px);
+    background-size: 20px 20px;
+}
+
+.workflow-plane { @apply absolute top-0 left-0 origin-top-left; }
+.workflow-lines { @apply pointer-events-none absolute inset-0; }
+
+.workflow-edge-label {
+    @apply pointer-events-none absolute z-1 max-w-24 truncate rounded-md border border-violet-500/30 bg-gray-950 px-1.5 text-[10px] leading-4 text-gray-200;
+}
+
+.workflow-node {
+    @apply absolute z-2 flex items-center rounded-xl border border-gray-700 bg-gray-900 shadow-lg shadow-black/40;
+    width: 188px;
+    height: 82px;
+    --workflow-node-accent: #86efac;
+}
+
+.workflow-node[data-color="violet"] { --workflow-node-accent: #c4b5fd; }
+.workflow-node[data-color="sky"] { --workflow-node-accent: #7dd3fc; }
+.workflow-node[data-color="amber"] { --workflow-node-accent: #fcd34d; }
+.workflow-node-selected { @apply border-violet-400 ring-2 ring-violet-500/30; }
+
+.workflow-node-main {
+    @apply flex h-full min-w-0 grow items-center gap-2 rounded-xl pl-2.5 text-left text-xs text-white focus-visible:outline-2 focus-visible:outline-violet-400;
+}
+
+.workflow-node-main small { @apply mt-1 text-[11px] leading-4 text-gray-400; }
+
+.workflow-node-icon {
+    @apply grid size-8 shrink-0 place-items-center rounded-lg text-xs font-semibold;
+    color: var(--workflow-node-accent);
+    background-color: color-mix(in srgb, var(--workflow-node-accent) 13%, transparent);
+}
+
+.workflow-drag {
+    @apply mx-1.5 flex h-11 w-9 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-base text-gray-400 hover:bg-gray-800 hover:text-white focus-visible:outline-2 focus-visible:outline-violet-400 active:cursor-grabbing sm:w-6;
+}
+
+.workflow-entry {
+    @apply pointer-events-none absolute -top-6 left-0 rounded-md border border-emerald-500/25 bg-emerald-950 px-2 py-0.5 text-[10px] font-medium text-emerald-200;
+}
+
+.workflow-connect-hint { @apply bg-violet-950 px-3 py-2 text-xs text-violet-100; }
+.workflow-connecting .workflow-node { @apply border-violet-500/70; }
+.workflow-connecting .workflow-node-main { @apply cursor-crosshair hover:bg-violet-500/15; }
+.workflow-inspector { @apply min-w-0 border-t border-gray-800 bg-gray-900 p-3 sm:p-4; }
+.workflow-map { @apply rounded-lg border border-gray-800 px-2 py-2 text-xs; }
+.workflow-field-group { @apply space-y-1.5 rounded-lg border border-gray-800 bg-gray-950/50 p-2; }
+
+@media (min-width: 1050px) {
+    .workflow-workspace:not(.workflow-workspace-preview) { grid-template-columns: minmax(0, 1fr) minmax(13rem, 16rem); }
+    .workflow-inspector { @apply max-h-[37rem] overflow-auto border-t-0 border-l; }
+}

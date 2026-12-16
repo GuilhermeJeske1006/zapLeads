@@ -8,6 +8,8 @@ use App\Models\Empresa;
 use App\Models\User;
 use App\Services\WhiteLabel\BrandConfig;
 use App\Services\WhiteLabel\CloudflareTlsProvisioner;
+use App\Services\WhiteLabel\Contracts\CertificateProbe;
+use Carbon\CarbonInterface;
 use App\Services\WhiteLabel\Contracts\DnsLookup;
 use App\Services\WhiteLabel\Contracts\TlsProvisioner;
 use App\Services\WhiteLabel\DomainService;
@@ -208,7 +210,10 @@ class WhiteLabelDomainsTest extends TestCase
         };
 
         // 1. Register + DNS fail when TXT missing.
-        $manualService = new DomainService($fakeDns, new ManualTlsProvisioner);
+        $noCertificate = new class implements CertificateProbe {
+            public function validCertificateExpiry(string $hostname): ?CarbonInterface { return null; }
+        };
+        $manualService = new DomainService($fakeDns, new ManualTlsProvisioner($noCertificate));
         $domain = $manualService->register($brand, 'App.Cliente.Example', Domain::TYPE_TENANT_CUSTOM, $empresa);
         $this->assertSame('app.cliente.example', $domain->hostname);
         $this->assertSame(Domain::STATUS_PENDING, $domain->status);
@@ -263,6 +268,8 @@ class WhiteLabelDomainsTest extends TestCase
         // 3. Domain takeover prevention: DNS TXT removed on an active domain -> disabled, TLS revoked, token rotated.
         $oldToken = $domain->verification_token;
         $dnsState['txt'] = [];
+        $domain = $cfService->refreshStatus($cfService->refreshStatus($domain));
+        $this->assertTrue($domain->isActive(), 'Two missing answers are not yet a loss.');
         $domain = $cfService->refreshStatus($domain);
         $this->assertSame(Domain::STATUS_DISABLED, $domain->status);
         $this->assertFalse($domain->isActive());
@@ -369,8 +376,11 @@ class WhiteLabelDomainsTest extends TestCase
         ]);
         $this->activateDomain('cores.cliente.example', $brand, Domain::TYPE_TENANT_CUSTOM, $empresa);
 
-        foreach (['/onboarding/conta', '/loja/loja-cores'] as $path) {
-            $this->get('http://cores.cliente.example'.$path)
+        // Sign-up is not offered on a tenant's own domain, only on a brand's.
+        $this->activateDomain('cadastro.cliente.example', $brand, Domain::TYPE_PARTNER, null);
+
+        foreach (['http://cadastro.cliente.example/onboarding/conta', 'http://cores.cliente.example/loja/loja-cores'] as $url) {
+            $this->get($url)
                 ->assertOk()
                 ->assertSee('data-theme="light"', false)
                 ->assertSee('--brand-primary: #dc2626', false)

@@ -484,12 +484,12 @@ class PlatformRuntimeCompletionTest extends TestCase
             ->call('remover', $cloudChannel->id);
         $this->assertDatabaseMissing('whatsapp_channels', ['id' => $cloudChannel->id]);
 
-        // 3. Consolidated /plataforma?tab=operacoes works and billing nav is hidden by default.
+        // 3. Consolidated /plataforma?tab=operacoes works without billing links.
         $resp = $this->get('/plataforma?tab=operacoes');
         $resp->assertOk()
             ->assertSee('Status de Automação')
-            ->assertDontSee(route('admin.subscriptions.index'))
-            ->assertDontSee(route('billing.index'));
+            ->assertDontSee('/admin/assinaturas')
+            ->assertDontSee('/assinatura');
 
         // 4. Tenant /empresa page no longer exposes AI persona or AgentEngine configuration links.
         $this->get('/empresa')

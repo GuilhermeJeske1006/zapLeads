@@ -26,7 +26,7 @@
         <strong class="{{ $workflowsEnabled ? 'text-emerald-300' : 'text-gray-200' }}">{{ $workflowsEnabled ? 'ATIVO (atendimento)' : 'DESLIGADO (manual/agendado)' }}</strong>
     </section>
 
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="grid grid-cols-1 xl:grid-cols-[14rem_minmax(0,1fr)] gap-4 items-start">
         <section class="ui-card space-y-4">
             <h2 class="text-sm font-semibold text-white">Workflows ({{ $workflows->count() }})</h2>
             <div class="space-y-2">
@@ -61,14 +61,12 @@
                         <label for="wf-new-trigger" class="ui-label">{{ __('Gatilho') }}</label>
                         <select id="wf-new-trigger" wire:model="novoTrigger" class="{{ $input }}">
                             @foreach (\App\Models\Workflow::TRIGGERS as $t)
-                                <option value="{{ $t }}">{{ $t }}</option>
+                                <option value="{{ $t }}">{{ [
+                                    'message.received' => 'Mensagem recebida', 'lead.created' => 'Lead criado',
+                                    'schedule.due' => 'Agendamento', 'manual' => 'Manual',
+                                ][$t] }}</option>
                             @endforeach
                         </select>
-                    </div>
-                    <div>
-                        <label for="wf-new-json" class="ui-label">{{ __('Definição JSON inicial') }}</label>
-                        <textarea id="wf-new-json" rows="3" wire:model="novaDefinicaoJson" class="{{ $input }} font-mono text-xs" @error('novaDefinicaoJson') aria-invalid="true" aria-describedby="wf-new-json-error" @enderror></textarea>
-                        @error('novaDefinicaoJson') <p id="wf-new-json-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                     <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-primary w-full">
                         {{ __('Criar Workflow') }}
@@ -77,34 +75,39 @@
             @endif
         </section>
 
-        <section class="ui-card lg:col-span-2 space-y-4">
+        <section class="ui-card space-y-4">
             @if ($selected)
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h3 class="text-sm font-semibold text-white">{{ $selected->nome }} (JSON versionado)</h3>
-                    @if ($canAdmin)
-                        <div class="flex gap-2">
-                            <button type="button" wire:click="saveDraft" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Salvar Rascunho') }}</button>
-                            <button type="button" wire:click="publish" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-primary">{{ __('Publicar') }}</button>
+                <details class="border-b border-gray-800 pb-4" wire:key="workflow-details-{{ $selected->id }}">
+                    <summary class="cursor-pointer text-sm font-medium text-gray-300">{{ __('Dados do fluxo') }}</summary>
+                    <form wire:submit="saveWorkflowDetails" class="mt-3 space-y-3">
+                        <div>
+                            <label for="wf-name" class="ui-label">{{ __('Nome') }}</label>
+                            <input id="wf-name" wire:model="workflowNome" class="{{ $input }}" required maxlength="100">
+                            @error('workflowNome') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
                         </div>
-                    @endif
-                </div>
-                @if ($canAdmin)
-                    <div class="flex flex-wrap items-center gap-2 text-xs">
-                        <span class="text-gray-400">{{ __('Modelos rápidos:') }}</span>
-                        <button type="button" wire:click="applyPreset('handoff')" class="ui-btn ui-btn-sm ui-btn-secondary">Triagem + Handoff</button>
-                        <button type="button" wire:click="applyPreset('espera')" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Espera 24h') }}</button>
-                        <button type="button" wire:click="applyPreset('aprovacao')" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Aprovação Humana') }}</button>
-                        <button type="button" wire:click="applyPreset('tool_externa')" class="ui-btn ui-btn-sm ui-btn-secondary">Consulta Externa (Tool HTTP)</button>
-                    </div>
-                @endif
-                <div>
-                    <label for="wf-edit-json" class="ui-label">{{ __('Definição do workflow (JSON)') }}</label>
-                    <textarea id="wf-edit-json" rows="10" wire:model="definicaoJson" class="{{ $input }} font-mono text-xs" @error('definicaoJson') aria-invalid="true" aria-describedby="wf-edit-json-error" @enderror></textarea>
-                    @error('definicaoJson') <p id="wf-edit-json-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                </div>
+                        <div>
+                            <label for="wf-description" class="ui-label">{{ __('Descrição') }}</label>
+                            <textarea id="wf-description" wire:model="workflowDescricao" class="{{ $input }}" rows="3" maxlength="1000"></textarea>
+                            @error('workflowDescricao') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label for="wf-trigger" class="ui-label">{{ __('Gatilho') }}</label>
+                            <select id="wf-trigger" wire:model="workflowTrigger" class="{{ $input }}">
+                                @foreach (\App\Models\Workflow::TRIGGERS as $trigger)
+                                    <option value="{{ $trigger }}">{{ $trigger }}</option>
+                                @endforeach
+                            </select>
+                            @error('workflowTrigger') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                        <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-secondary">
+                            {{ __('Salvar dados do fluxo') }}
+                        </button>
+                    </form>
+                </details>
+                @include('livewire.platform.partials.workflow-editor')
 
-                <div class="pt-3 border-t border-gray-800 space-y-2">
-                    <h4 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Versões') }}</h4>
+                <details class="pt-3 border-t border-gray-800 space-y-2">
+                    <summary class="cursor-pointer text-sm font-medium text-gray-300">{{ __('Versões') }}</summary>
                     @foreach ($versions as $v)
                         <div wire:key="wfv-{{ $v->id }}" class="flex items-center justify-between text-xs py-1">
                             <span class="text-gray-300">v{{ $v->versao }} · {{ $statusLabels[$v->status] ?? $v->status }}</span>
@@ -113,7 +116,7 @@
                             @endif
                         </div>
                     @endforeach
-                </div>
+                </details>
 
                 @if ($canAdmin && $selected->published_version_id)
                     <form wire:submit="startManualRun" class="pt-3 border-t border-gray-800 space-y-2">

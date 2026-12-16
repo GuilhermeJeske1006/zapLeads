@@ -6,6 +6,7 @@ use App\Models\Brand;
 use App\Models\Domain;
 use App\Models\Empresa;
 use App\Services\WhiteLabel\Contracts\DnsLookup;
+use App\Services\WhiteLabel\Contracts\DnsLookupException;
 use App\Services\WhiteLabel\Contracts\TlsProvisioner;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -40,6 +41,11 @@ class DomainService
             throw new InvalidArgumentException("Tipo de domínio inválido: {$tipo}");
         }
         $hostname = Domain::normalizeHostname($rawHostname);
+        // A row for the platform's own address would replace (and, while pending, 404) the platform.
+        $reserved = [...(array) config('domains.allowed_hosts', []), (string) config('domains.cname_target')];
+        if (in_array($hostname, array_map('strtolower', $reserved), true)) {
+            throw new InvalidArgumentException("Hostname reservado da plataforma: {$hostname}");
+        }
         if (Domain::where('hostname', $hostname)->exists()) {
             throw new InvalidArgumentException("Hostname já cadastrado: {$hostname}");
         }
@@ -64,33 +70,48 @@ class DomainService
     /**
      * Checks TXT ownership record (and CNAME target for external/partner domains).
      * Never activates on DNS alone: TLS must still be confirmed separately.
+     * A resolver that does not answer changes nothing; only periodic checks count against an active domain.
      */
-    public function verifyDns(Domain $domain): Domain
+    public function verifyDns(Domain $domain, bool $periodic = false): Domain
     {
-        $txtValues = $this->dns->txtRecords($domain->txtRecordHost());
-        $hasTxt = in_array($domain->txtRecordValue(), $txtValues, true);
+        try {
+            $problem = $this->dnsProblem($domain);
+        } catch (DnsLookupException $e) {
+            $domain->update(['last_checked_at' => now(), 'last_error' => mb_substr($e->getMessage(), 0, 300)]);
 
-        if (!$hasTxt) {
-            return $this->failDns($domain, 'Registro TXT de propriedade não encontrado.');
+            return $domain->refresh();
         }
 
-        if ($domain->requiresCname()) {
-            $expectedTarget = rtrim(strtolower((string) config('domains.cname_target')), '.');
-            $cnameTargets = $this->dns->cnameTargets($domain->hostname);
-            if (!in_array($expectedTarget, $cnameTargets, true)) {
-                return $this->failDns($domain, "Registro CNAME não aponta para {$expectedTarget}.");
-            }
+        if ($problem !== null) {
+            return $this->failDns($domain, $problem, $periodic);
         }
 
         $nextStatus = $domain->isActive() ? Domain::STATUS_ACTIVE : Domain::STATUS_VERIFIED;
         $domain->update([
             'dns_verified_at' => $domain->dns_verified_at ?? now(),
+            'dns_failures' => 0,
             'status' => $nextStatus,
             'last_checked_at' => now(),
             'last_error' => null,
         ]);
 
         return $domain->refresh();
+    }
+
+    private function dnsProblem(Domain $domain): ?string
+    {
+        if (!in_array($domain->txtRecordValue(), $this->dns->txtRecords($domain->txtRecordHost()), true)) {
+            return 'Registro TXT de propriedade não encontrado.';
+        }
+
+        if ($domain->requiresCname()) {
+            $expectedTarget = rtrim(strtolower((string) config('domains.cname_target')), '.');
+            if (!in_array($expectedTarget, $this->dns->cnameTargets($domain->hostname), true)) {
+                return "Registro CNAME não aponta para {$expectedTarget}.";
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -110,7 +131,7 @@ class DomainService
 
     /**
      * Periodic check for DNS drift / takeover prevention and TLS renewal status.
-     * If DNS ownership is lost on an active domain, disables it immediately and revokes TLS.
+     * An active domain is disabled (TLS revoked) after `domains.dns_failure_threshold` checks in a row without its records.
      */
     public function refreshStatus(Domain $domain): Domain
     {
@@ -118,8 +139,8 @@ class DomainService
             return $domain;
         }
 
-        $domain = $this->verifyDns($domain);
-        if ($domain->dns_verified_at === null) {
+        $domain = $this->verifyDns($domain, periodic: true);
+        if ($domain->dns_verified_at === null || $domain->dns_failures > 0) {
             return $domain;
         }
 
@@ -146,6 +167,7 @@ class DomainService
                 'tls_external_id' => null,
                 'tls_expires_at' => null,
                 'dns_verified_at' => null,
+                'dns_failures' => 0,
                 'activated_at' => null,
                 'verification_token' => bin2hex(random_bytes(32)),
                 'last_checked_at' => now(),
@@ -156,11 +178,24 @@ class DomainService
         });
     }
 
-    private function failDns(Domain $domain, string $error): Domain
+    private function failDns(Domain $domain, string $error, bool $periodic): Domain
     {
-        // Losing DNS on a previously active domain prevents takeover: disable and revoke TLS.
+        // Losing DNS on an active domain prevents takeover (disable and revoke TLS), but one missing
+        // answer is not proof of loss: it has to repeat.
         if ($domain->status === Domain::STATUS_ACTIVE) {
-            return $this->disable($domain, "Propriedade DNS perdida: {$error}");
+            $failures = $domain->dns_failures + ($periodic ? 1 : 0);
+            $threshold = max(1, (int) config('domains.dns_failure_threshold', 3));
+            if ($failures >= $threshold) {
+                return $this->disable($domain, "Propriedade DNS perdida: {$error}");
+            }
+
+            $domain->update([
+                'dns_failures' => $failures,
+                'last_checked_at' => now(),
+                'last_error' => mb_substr("Falha DNS ({$failures}/{$threshold} verificações periódicas até desativar): {$error}", 0, 300),
+            ]);
+
+            return $domain->refresh();
         }
 
         $domain->update([

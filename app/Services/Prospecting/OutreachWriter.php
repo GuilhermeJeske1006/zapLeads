@@ -20,16 +20,38 @@ class OutreachWriter
     ) {}
 
     /**
-     * The first message in the three angles that passed review. Null when none did.
+     * The first message that passed review: three angles for manual review, or a single angle
+     * chosen by the AI for the lead's profile when $autoSelect is true. Null when none passed.
      *
+     * @param  array<string, mixed>|null  $angleHint  optional mature conversion summary by angle
      * @return array{dor_hipotese: ?string, variantes: list<array{angulo: string, mensagem: string, gancho_usado: ?string}>}|null
      */
-    public function firstMessage(Lead $lead, ?WhatsAppChannel $channel = null): ?array
+    public function firstMessage(Lead $lead, ?WhatsAppChannel $channel = null, bool $autoSelect = false, ?array $angleHint = null): ?array
     {
         [$empresa, $leadData, $sources, $idioma] = $this->inputs($lead, channel: $channel);
 
-        $first = $this->ai->gerarAbordagem($empresa, $leadData, $idioma);
+        $first = $autoSelect
+            ? $this->ai->gerarAbordagem($empresa, $leadData, $idioma, [], true, $angleHint)
+            : $this->ai->gerarAbordagem($empresa, $leadData, $idioma);
         $valid = $this->passing($first['variantes'] ?? [], $sources);
+
+        if ($autoSelect) {
+            $retry = null;
+            if ($first !== null && $valid === []) {
+                $retry = $this->ai->gerarAbordagem($empresa, $leadData, $idioma, $this->reasons($first['variantes'] ?? [], $sources), true, $angleHint);
+                $valid = $this->passing($retry['variantes'] ?? [], $sources);
+            }
+
+            if ($valid === []) {
+                return null;
+            }
+
+            return [
+                'dor_hipotese' => ($first['dor_hipotese'] ?? '') ?: (($retry['dor_hipotese'] ?? '') ?: null),
+                'variantes'    => [$valid[0]],
+            ];
+        }
+
         $missing = array_diff(AIService::ANGULOS, array_column($valid, 'angulo'));
 
         if ($first !== null && $missing) {

@@ -73,6 +73,16 @@ class UsageMeter
         }
     }
 
+    public function currentEmpresaId(): ?int
+    {
+        return isset($this->context['empresa_id']) ? (int) $this->context['empresa_id'] : null;
+    }
+
+    public function hasContext(): bool
+    {
+        return $this->context !== [];
+    }
+
     public function isBudgeted(): bool
     {
         return isset($this->context['empresa_id'])

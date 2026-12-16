@@ -1,19 +1,36 @@
+@props(['panelPrimary' => null, 'panelBackground' => null, 'panelFont' => null])
+
 @php
     $brand = app(\App\Services\WhiteLabel\BrandContext::class);
 @endphp
 <style>
     :root {
-        --brand-primary: {{ $brand->primaryColor() }};
-        --brand-solid: {{ $brand->solidPrimaryColor() }};
+        --brand-primary: {{ $panelPrimary ?? $brand->primaryColor() }};
+        --brand-solid: {{ $brand->solidPrimaryColor($panelPrimary) }};
         --brand-bg: {{ $brand->backgroundColor() }};
     }
 
-    @if ($brand->brand())
+    @if ($panelBackground || $panelFont)
+        :root:root {
+            @if ($panelBackground)
+                --panel-background: color-mix(in srgb, {{ $panelBackground }} 16%, {{ $brand->theme() === 'light' ? '#f8fafc' : '#030712' }});
+                --color-gray-950: var(--panel-background);
+            @endif
+            @if ($panelFont)
+                --font-inter: {{ $panelFont }};
+                --font-sans: {{ $panelFont }};
+            @endif
+        }
+    @endif
+
+    @if ($brand->brand() || $panelPrimary)
         /* Legacy green utilities inherit the active brand, including hover, opacity and gradients. */
         :root:root {
             --brand-text: color-mix(in srgb, var(--brand-primary) 65%, white);
             --focus: var(--brand-text);
-            --color-gray-950: var(--brand-bg);
+            @if ($brand->brand() && !$panelBackground)
+                --color-gray-950: var(--brand-bg);
+            @endif
             @foreach (['green', 'emerald'] as $palette)
                 --color-{{ $palette }}-50: color-mix(in srgb, var(--brand-primary) 5%, white);
                 --color-{{ $palette }}-100: color-mix(in srgb, var(--brand-primary) 15%, white);

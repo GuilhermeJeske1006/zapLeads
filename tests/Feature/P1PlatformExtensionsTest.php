@@ -127,6 +127,14 @@ class P1PlatformExtensionsTest extends TestCase
         $txtRecords = [];
         $oldToken = $domain->fresh()->verification_token;
 
+        // The threshold (3) protects against a one-off empty answer.
+        foreach (range(1, 2) as $check) {
+            $this->artisan('domains:refresh')
+                ->expectsOutputToContain('Desativados por drift: 0')
+                ->assertSuccessful();
+        }
+        $this->assertTrue($domain->fresh()->isActive());
+
         $this->artisan('domains:refresh')
             ->expectsOutputToContain('Desativados por drift: 1')
             ->assertSuccessful();

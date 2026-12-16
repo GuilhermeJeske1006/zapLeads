@@ -39,7 +39,7 @@
         <div class="ui-card">
             <p class="text-xs text-gray-400">{{ __('Consumo IA & Limites') }}</p>
             <p class="text-sm font-semibold text-white mt-1">
-                Assinatura: US$ {{ number_format((float) $usage['subscription']['total_cost_usd'], 4, ',', '.') }}
+                {{ __('Consumo mensal') }}: US$ {{ number_format((float) $usage['subscription']['total_cost_usd'], 4, ',', '.') }}
                 @if ($usage['limits']['monthly_cost_usd_limit'] !== null)
                     <span class="text-xs text-gray-400 font-normal">/ US$ {{ number_format((float) $usage['limits']['monthly_cost_usd_limit'], 2, ',', '.') }}</span>
                 @endif

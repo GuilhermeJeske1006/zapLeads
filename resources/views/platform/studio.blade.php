@@ -10,11 +10,13 @@
     $counts = $studioCounts ?? [];
     $tabs = $isSuperadminMode
         ? [
+            'dados' => ['label' => 'Dados da Empresa', 'count' => null],
             'agentes' => ['label' => 'Agentes IA', 'count' => $counts['agentes'] ?? null],
             'workflows' => ['label' => 'Fluxos', 'count' => $counts['workflows'] ?? null],
             'integracoes' => ['label' => 'Integrações', 'count' => $counts['integracoes'] ?? null],
             'templates' => ['label' => 'Templates', 'count' => null],
             'conhecimento' => ['label' => 'Conhecimento', 'count' => $counts['conhecimento'] ?? null],
+            'membros' => ['label' => 'Equipe', 'count' => null],
             'operacoes' => ['label' => 'Operações', 'count' => null],
         ]
         : [
@@ -28,7 +30,7 @@
 
 <x-app-layout>
     <x-slot name="title">
-        {{ $isSuperadminMode ? "Superadmin — Agentes & Fluxos: {$empresa->nome}" : __('Conhecimento & Equipe') . " — {$empresa->nome}" }}
+        {{ $isSuperadminMode ? "Superadmin — {$empresa->nome}" : __('Conhecimento & Equipe') . " — {$empresa->nome}" }}
     </x-slot>
 
     <div class="space-y-6">
@@ -75,7 +77,7 @@
                     <a href="{{ route('admin.tenants.create') }}" class="ui-btn ui-btn-sm ui-btn-accent shrink-0">
                         + Nova Empresa
                     </a>
-                    <a href="{{ route('admin.operations.index') }}" class="ui-btn ui-btn-sm ui-btn-secondary shrink-0">
+                    <a href="{{ route('admin.tenants.index') }}" class="ui-btn ui-btn-sm ui-btn-secondary shrink-0">
                         ← Empresas
                     </a>
                 </div>
@@ -121,7 +123,11 @@
         </nav>
 
         @if ($isSuperadminMode)
-            @if ($tab === 'integracoes')
+            @if ($tab === 'dados')
+                @include('empresa.partials.settings', ['updateUrl' => route('admin.tenants.update', $empresa), 'requireContactDetails' => false])
+            @elseif ($tab === 'membros')
+                <livewire:platform.members-manager :empresa="$empresa" />
+            @elseif ($tab === 'integracoes')
                 <livewire:platform.integrations-manager :empresa="$empresa" />
             @elseif ($tab === 'workflows')
                 <livewire:platform.workflows-manager :empresa="$empresa" />

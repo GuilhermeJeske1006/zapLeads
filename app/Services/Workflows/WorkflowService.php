@@ -2,6 +2,7 @@
 
 namespace App\Services\Workflows;
 
+use App\Models\Agent;
 use App\Models\Empresa;
 use App\Models\Workflow;
 use App\Models\WorkflowVersion;
@@ -27,6 +28,7 @@ class WorkflowService
         }
 
         $normalized = WorkflowConfig::normalize($definition);
+        $this->validateDecisionAgents($empresa->id, $normalized);
 
         return DB::transaction(function () use ($empresa, $nome, $cleanSlug, $triggerType, $normalized) {
             $workflow = Workflow::create([
@@ -50,6 +52,7 @@ class WorkflowService
     public function saveDraft(Workflow $workflow, array $definition): WorkflowVersion
     {
         $normalized = WorkflowConfig::normalize($definition);
+        $this->validateDecisionAgents($workflow->empresa_id, $normalized);
 
         return DB::transaction(function () use ($workflow, $normalized) {
             $draft = $workflow->versions()->where('status', WorkflowVersion::DRAFT)->lockForUpdate()->latest('versao')->first();
@@ -107,5 +110,13 @@ class WorkflowService
 
             return $target->refresh();
         });
+    }
+
+    private function validateDecisionAgents(int $empresaId, array $definition): void
+    {
+        $ids = collect($definition['steps'])->where('type', 'ai_decision')->pluck('agent_id')->filter()->unique();
+        if ($ids->isNotEmpty() && Agent::where('empresa_id', $empresaId)->whereIn('id', $ids)->count() !== $ids->count()) {
+            throw new InvalidArgumentException('Selecione agentes cadastrados nesta empresa.');
+        }
     }
 }

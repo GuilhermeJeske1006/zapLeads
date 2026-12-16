@@ -6,6 +6,7 @@ use App\Jobs\ScoreLeadsJob;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Services\AIService;
+use App\Services\Costs\UsageMeter;
 use App\Services\Prospecting\CommercialContext;
 use App\Services\Enrichment\ContactScorer;
 use App\Services\Enrichment\EnrichmentContext;
@@ -57,7 +58,10 @@ class LeadScoringService
         $leads->loadMissing('prospectingSearch:id,radius_km');
 
         $facts = $leads->mapWithKeys(fn (Lead $lead) => [$lead->id => self::facts($lead)]);
-        $evaluations = collect($this->ai->avaliarLeads(self::profile($empresa), $facts->values()->all()))->keyBy('id');
+        $evaluations = collect(app(UsageMeter::class)->within(
+            ['empresa_id' => $empresa->id],
+            fn () => $this->ai->avaliarLeads(self::profile($empresa), $facts->values()->all()),
+        ))->keyBy('id');
 
         foreach ($leads as $lead) {
             if ($row = $evaluations->get($lead->id)) {

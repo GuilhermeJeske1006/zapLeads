@@ -19,7 +19,6 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
-        <env name="BILLING_UI_ENABLED" value="false"/>
         <!-- Legacy contact flows use explicit permissive mode; ProspectingQualityTest tests permission enforcement. -->
         <env name="PROSPECTING_REQUIRE_PERMISSION" value="false"/>
         <env name="OPERATIONS_REQUIRE_RUNTIME_HEALTH" value="false"/>

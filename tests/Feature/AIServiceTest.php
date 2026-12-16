@@ -94,6 +94,35 @@ class AIServiceTest extends TestCase
         $this->assertSame(AIService::ANGULOS, $body['output_config']['format']['schema']['properties']['variantes']['items']['properties']['angulo']['enum']);
     }
 
+    public function test_auto_select_first_message_requests_single_profile_matched_variant_with_angle_history(): void
+    {
+        $this->fakeClaude([$this->answer([
+            'dor_hipotese' => 'Recepção centraliza pedidos manualmente',
+            'variantes'    => [
+                ['angulo' => 'roteamento', 'mensagem' => 'Oi, sou a Mariana, da Agenda Fácil. Com quem falo sobre os agendamentos?', 'gancho_usado' => null],
+                ['angulo' => 'dor_do_segmento', 'mensagem' => 'Extra ignorada?', 'gancho_usado' => null],
+            ],
+        ])]);
+
+        $history = ['vencedor' => 'observacao', 'angulos' => ['observacao' => ['envios' => 30, 'conversoes' => 6, 'taxa_pct' => 20.0]]];
+        $result = app(AIService::class)->gerarAbordagem(
+            ['nome' => 'Agenda Fácil', 'nome_vendedor' => 'Mariana'],
+            ['nome' => 'Studio Bella', 'estrategia' => 'pedir_indicacao'],
+            'pt_BR',
+            autoSelect: true,
+            historicoAngulos: $history,
+        );
+
+        $this->assertCount(1, $result['variantes']);
+        $this->assertSame('roteamento', $result['variantes'][0]['angulo']);
+
+        $body = $this->sentBody();
+        $this->assertSame(1500, $body['max_tokens']);
+        $this->assertStringContainsString('APENAS 1 variante', $body['messages'][0]['content']);
+        $this->assertStringContainsString('<historico_de_conversao_por_angulo>', $body['messages'][0]['content']);
+        $this->assertStringContainsString('"vencedor":"observacao"', $body['messages'][0]['content']);
+    }
+
     public function test_reply_to_a_prospect_follows_the_outreach_playbook(): void
     {
         $this->fakeClaude([$this->prospectReply('Que bom! Como vocês marcam hoje?'), $this->answer('Oi! Em que posso ajudar?')]);

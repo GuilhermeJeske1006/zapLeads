@@ -162,7 +162,7 @@
                 wire:loading.attr="disabled"
                 class="ui-btn ui-btn-primary w-full"
             >
-                <span wire:loading.remove>{{ __('messages.continue_arrow') }}</span>
+                <span wire:loading.remove>{{ __('messages.finish_setup') }}</span>
                 <span wire:loading>{{ __('messages.saving') }}</span>
             </button>
         </form>

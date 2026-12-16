@@ -8,6 +8,7 @@ use App\Models\Empresa;
 use App\Models\Integration;
 use App\Models\Tool;
 use App\Models\ToolRun;
+use App\Services\Anthropic\AnthropicKeyResolver;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\RoleAccessService;
 use App\Services\Tools\ApprovalService;
@@ -25,6 +26,9 @@ class IntegrationsManager extends Component
 {
     #[Locked]
     public Empresa $empresa;
+
+    // Company-specific Anthropic API key (fallback: platform ANTHROPIC_API_KEY)
+    public string $anthropicApiKey = '';
 
     // Integration form
     public string $intNome = '';
@@ -55,6 +59,54 @@ class IntegrationsManager extends Component
     {
         $this->authorizeAdmin();
         $this->empresa = $empresa;
+    }
+
+    public function saveAnthropicApiKey(): void
+    {
+        $this->authorizeAdmin();
+        $this->validate([
+            'anthropicApiKey' => ['required', 'string', 'min:8', 'max:255'],
+        ], [
+            'anthropicApiKey.required' => 'Informe a chave da API Anthropic da empresa.',
+            'anthropicApiKey.min' => 'A chave da API Anthropic parece muito curta.',
+        ]);
+
+        $this->empresa->update([
+            'anthropic_api_key' => trim($this->anthropicApiKey),
+        ]);
+        $this->empresa->refresh();
+        $this->anthropicApiKey = '';
+
+        app(AuditLogger::class)->record(
+            action: 'superadmin.tenant_anthropic_key_updated',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'empresa',
+            targetId: $this->empresa->id,
+            context: ['has_custom_key' => true],
+        );
+
+        $this->feedback = "Chave da API Anthropic atualizada e criptografada para '{$this->empresa->nome}'.";
+    }
+
+    public function clearAnthropicApiKey(): void
+    {
+        $this->authorizeAdmin();
+
+        $this->empresa->update(['anthropic_api_key' => null]);
+        $this->empresa->refresh();
+        $this->anthropicApiKey = '';
+
+        app(AuditLogger::class)->record(
+            action: 'superadmin.tenant_anthropic_key_updated',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'empresa',
+            targetId: $this->empresa->id,
+            context: ['has_custom_key' => false],
+        );
+
+        $this->feedback = "Chave própria removida. '{$this->empresa->nome}' agora usa a chave fallback da plataforma.";
     }
 
     public function createIntegration(): void
@@ -273,6 +325,9 @@ class IntegrationsManager extends Component
 
         return view('livewire.platform.integrations-manager', [
             'canAdmin' => true,
+            'hasCustomAnthropicKey' => $this->empresa->hasCustomAnthropicApiKey(),
+            'maskedAnthropicKey' => $this->empresa->maskedAnthropicApiKey(),
+            'hasFallbackAnthropicKey' => app(AnthropicKeyResolver::class)->fallbackKey() !== null,
             'integrations' => $this->empresa->integrations()->orderBy('id')->get(),
             'tools' => $this->empresa->tools()->orderBy('name')->get(),
             'agents' => $this->empresa->agents()->orderBy('nome')->get(),

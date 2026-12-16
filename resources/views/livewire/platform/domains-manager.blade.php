@@ -199,6 +199,7 @@
                         @if ($d->last_error)
                             <p class="text-red-400">Último erro: {{ $d->last_error }}</p>
                         @endif
+                        @error("domain.{$d->id}") <p class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                     <div class="flex flex-wrap gap-2">
                         <button type="button" wire:click="verifyDns({{ $d->id }})" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Verificar DNS') }}</button>

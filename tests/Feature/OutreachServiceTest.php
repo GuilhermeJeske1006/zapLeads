@@ -413,6 +413,37 @@ class OutreachServiceTest extends TestCase
         Queue::assertPushed(SendOutreachDraftJob::class);
     }
 
+    public function test_auto_send_uses_ai_profile_chosen_angle_instead_of_ab_round_robin(): void
+    {
+        $ai = Mockery::mock(AIService::class);
+        $ai->shouldReceive('gerarAbordagem')->once()
+            ->withArgs(fn ($e, $l, $idioma, $correcoes, $autoSelect) => $autoSelect === true && $correcoes === [])
+            ->andReturn([
+                'dor_hipotese' => 'Número de recepção sem decisor confirmado',
+                'variantes'    => [[
+                    'angulo'       => 'roteamento',
+                    'mensagem'     => 'Oi! Com quem falo sobre a agenda do Studio Bella?',
+                    'gancho_usado' => null,
+                ]],
+            ]);
+        $this->app->instance(AIService::class, $ai);
+
+        $this->empresa->update(['prospeccao_envio_automatico' => true]);
+        $this->channel($this->empresa);
+        $lead = $this->lead('+55 47 99280-1007');
+        $lead->update(['estrategia' => 'pedir_indicacao', 'ai_insights' => ['gancho' => 'Nota 4,9']]);
+        $draft = $this->outreach()->request($lead);
+
+        (new GenerateOutreachDraftJob($draft->id))->handle($this->outreach());
+
+        $draft->refresh();
+        $this->assertSame('approved', $draft->status);
+        $this->assertCount(1, $draft->variantes);
+        $this->assertSame('roteamento', $draft->variante_escolhida);
+        $this->assertSame('Oi! Com quem falo sobre a agenda do Studio Bella?', $draft->texto_final);
+        Queue::assertPushed(SendOutreachDraftJob::class);
+    }
+
     private function deliver(Message $message, callable $expectedRequest): void
     {
         $this->fakeWuzapi();

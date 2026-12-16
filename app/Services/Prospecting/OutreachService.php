@@ -671,12 +671,16 @@ class OutreachService
     /** @return array<string, mixed>|null the draft fields, or null when no message passed review */
     private function writeFirst(OutreachDraft $draft): ?array
     {
-        $written = $this->writer->firstMessage($draft->lead, $this->writingChannel($draft));
+        $autoSelect = (bool) $draft->empresa->prospeccao_envio_automatico;
+        $angleHint = $autoSelect ? $this->experiment->performanceHint($draft->empresa_id) : null;
+        $written = $this->writer->firstMessage($draft->lead, $this->writingChannel($draft), autoSelect: $autoSelect, angleHint: $angleHint);
         if ($written === null) {
             return null;
         }
 
-        $angulo = $this->experiment->suggest($draft->empresa_id, array_column($written['variantes'], 'angulo'), !empty($draft->lead->ai_insights['gancho']));
+        $angulo = count($written['variantes']) === 1
+            ? $written['variantes'][0]['angulo']
+            : $this->experiment->suggest($draft->empresa_id, array_column($written['variantes'], 'angulo'), !empty($draft->lead->ai_insights['gancho']));
 
         return [
             'variantes'          => $written['variantes'],

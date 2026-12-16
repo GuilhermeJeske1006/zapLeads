@@ -226,7 +226,7 @@ class SuperadminCreateTenantWizardTest extends TestCase
             'empresa_id' => $empresa->id,
         ]);
 
-        // Existing user can now log directly into dashboard without being sent to /onboarding/plano.
+        // The linked user can go directly to the dashboard.
         $this->actingAs($existingUser->fresh())
             ->get(route('dashboard'))
             ->assertOk()

@@ -14,6 +14,8 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('whatsapp_channels', function (Blueprint $table) {
+            // MySQL needs an index for the empresa_id foreign key before the unique one can go.
+            $table->index('empresa_id', 'wc_empresa_idx');
             $table->dropUnique(['empresa_id', 'numero']);
         });
     }
@@ -24,5 +26,9 @@ return new class extends Migration
         Schema::table('whatsapp_channels', function (Blueprint $table) {
             $table->unique(['empresa_id', 'numero']);
         });
+
+        if (Schema::hasIndex('whatsapp_channels', 'wc_empresa_idx')) {
+            Schema::table('whatsapp_channels', fn (Blueprint $table) => $table->dropIndex('wc_empresa_idx'));
+        }
     }
 };

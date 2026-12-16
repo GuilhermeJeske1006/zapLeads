@@ -62,9 +62,9 @@ class BrandContext
      * The primary color darkened until white text on it reaches 4.5:1 (WCAG 1.4.3),
      * for solid buttons. The brand color itself stays as set for accents.
      */
-    public function solidPrimaryColor(): string
+    public function solidPrimaryColor(?string $primaryColor = null): string
     {
-        $hex = ltrim($this->primaryColor(), '#');
+        $hex = ltrim($primaryColor ?? $this->primaryColor(), '#');
         if (strlen($hex) !== 6 || ! ctype_xdigit($hex)) {
             return '#15803d';
         }

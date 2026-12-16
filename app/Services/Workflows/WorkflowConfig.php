@@ -41,12 +41,24 @@ final class WorkflowConfig
             $normalizedSteps[$id] = self::validateStep($id, $type, $step, $stepIds);
         }
 
-        return [
+        $normalized = [
             'entry_step' => $entryStep,
             'max_steps' => max(1, min(30, (int) ($definition['max_steps'] ?? 15))),
             'max_duration_minutes' => max(1, min(43200, (int) ($definition['max_duration_minutes'] ?? 10080))),
             'steps' => $normalizedSteps,
         ];
+
+        foreach ($normalizedSteps as $id => $step) {
+            $position = $definition['layout'][$id] ?? null;
+            if (is_array($position) && is_numeric($position['x'] ?? null) && is_numeric($position['y'] ?? null)) {
+                $normalized['layout'][$id] = [
+                    'x' => (int) max(0, min(50000, $position['x'])),
+                    'y' => (int) max(0, min(50000, $position['y'])),
+                ];
+            }
+        }
+
+        return $normalized;
     }
 
     /** @param list<string> $stepIds */
@@ -152,12 +164,25 @@ final class WorkflowConfig
             $cleanRoutes[$choice] = $assertTarget(is_string($target) ? $target : null, "routes.{$choice}");
         }
 
-        return [
+        $normalized = [
             'type' => 'ai_decision',
             'prompt' => mb_substr($prompt, 0, 1000),
             'routes' => $cleanRoutes,
             'fallback_step' => $assertTarget($step['fallback_step'] ?? null, 'fallback_step'),
         ];
+
+        if (isset($step['agent_id'])) {
+            $agentId = filter_var($step['agent_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($agentId === false) {
+                throw new InvalidArgumentException("Agente inválido no passo {$id}.");
+            }
+            $normalized['agent_id'] = $agentId;
+        }
+        if (is_string($step['save_to'] ?? null) && trim($step['save_to']) !== '') {
+            $normalized['save_to'] = mb_substr(trim($step['save_to']), 0, 64);
+        }
+
+        return $normalized;
     }
 
     private static function requireString(mixed $value, string $field): string

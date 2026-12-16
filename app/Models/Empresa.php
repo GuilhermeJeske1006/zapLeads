@@ -13,6 +13,12 @@ class Empresa extends Model
 {
     use HasFactory;
 
+    public const PANEL_FONTS = [
+        'Inter' => 'Inter, ui-sans-serif, system-ui, sans-serif',
+        'Arial' => 'Arial, Helvetica, sans-serif',
+        'Georgia' => 'Georgia, ui-serif, serif',
+    ];
+
     protected $fillable = [
         'user_id',
         'nome',
@@ -28,6 +34,9 @@ class Empresa extends Model
         'raio_atendimento',
         'slug',
         'logo',
+        'painel_cor_primaria',
+        'painel_cor_fundo',
+        'painel_fonte',
         'ativo',
         'descricao_empresa',
         'tipo_cliente_alvo',
@@ -35,6 +44,7 @@ class Empresa extends Model
         'bot_horario_inicio',
         'bot_horario_fim',
         'ai_persona',
+        'anthropic_api_key',
         'nome_vendedor',
         'prospeccao_envio_automatico',
         'indicacao_envio_automatico',
@@ -77,7 +87,12 @@ class Empresa extends Model
         'modulos_habilitados',
     ];
 
+    protected $hidden = [
+        'anthropic_api_key',
+    ];
+
     protected $casts = [
+        'anthropic_api_key' => 'encrypted',
         'prospeccao_envio_automatico' => 'boolean',
         'indicacao_envio_automatico' => 'boolean',
         'provas_sociais' => 'array',
@@ -289,5 +304,57 @@ class Empresa extends Model
     public function getLogoUrlAttribute(): ?string
     {
         return $this->logo ? asset('storage/' . $this->logo) : null;
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $empresa): void {
+            if (!$empresa->isDirty('anthropic_api_key')) {
+                return;
+            }
+
+            $raw = $empresa->anthropic_api_key;
+            if (!is_string($raw) || trim($raw) === '') {
+                $empresa->attributes['anthropic_api_key'] = null;
+
+                return;
+            }
+
+            $trimmed = trim($raw);
+            if ($trimmed !== $raw) {
+                $empresa->anthropic_api_key = $trimmed;
+            }
+        });
+    }
+
+    public function hasCustomAnthropicApiKey(): bool
+    {
+        $key = $this->anthropic_api_key;
+
+        return is_string($key) && trim($key) !== '';
+    }
+
+    public function resolvedAnthropicApiKey(): ?string
+    {
+        return app(\App\Services\Anthropic\AnthropicKeyResolver::class)->forEmpresa($this);
+    }
+
+    /** Safe masked preview of the company's own key for UI display; never exposes the full secret. */
+    public function maskedAnthropicApiKey(): ?string
+    {
+        if (!$this->hasCustomAnthropicApiKey()) {
+            return null;
+        }
+
+        $key = trim((string) $this->anthropic_api_key);
+        $len = strlen($key);
+        if ($len <= 8) {
+            return str_repeat('•', max(4, $len));
+        }
+
+        $prefixLen = str_starts_with($key, 'sk-ant-') ? 10 : 4;
+        $prefixLen = min($prefixLen, max(2, $len - 6));
+
+        return substr($key, 0, $prefixLen) . '••••' . substr($key, -4);
     }
 }

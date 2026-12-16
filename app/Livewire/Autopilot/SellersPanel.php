@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Autopilot;
 
+use App\Services\Tenancy\TenantContext;
 use App\Models\Empresa;
 use App\Models\Seller;
 use App\Services\Agenda\SellerCalendar;
@@ -105,6 +106,6 @@ class SellersPanel extends Component
 
     private function empresa(): Empresa
     {
-        return auth()->user()->empresa;
+        return app(TenantContext::class)->empresa() ?? auth()->user()->resolvedEmpresa() ?? abort(403);
     }
 }

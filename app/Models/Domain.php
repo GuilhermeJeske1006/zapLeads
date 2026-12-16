@@ -57,6 +57,7 @@ class Domain extends Model
         'status',
         'verification_token',
         'dns_verified_at',
+        'dns_failures',
         'tls_provider',
         'tls_external_id',
         'tls_status',
@@ -69,6 +70,7 @@ class Domain extends Model
     protected $casts = [
         'modulos' => 'array',
         'dns_verified_at' => 'datetime',
+        'dns_failures' => 'integer',
         'tls_expires_at' => 'datetime',
         'activated_at' => 'datetime',
         'last_checked_at' => 'datetime',
@@ -78,6 +80,7 @@ class Domain extends Model
         'tipo' => self::TYPE_TENANT_CUSTOM,
         'status' => self::STATUS_PENDING,
         'tls_status' => self::TLS_NONE,
+        'dns_failures' => 0,
     ];
 
     public function brand(): BelongsTo

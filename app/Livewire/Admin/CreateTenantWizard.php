@@ -87,6 +87,7 @@ class CreateTenantWizard extends Component
     public string $implantationFeeBrl = '';
     public string $implantationStatus = 'none';
     public string $implantationNotes = '';
+    public string $anthropicApiKey = '';
 
     // Post-creation summary state
     /** @var array<string, mixed>|null */
@@ -456,6 +457,7 @@ class CreateTenantWizard extends Component
                 'country' => $this->country,
                 'cidade' => trim($this->cidade) !== '' ? trim($this->cidade) : null,
                 'descricao_empresa' => trim($this->descricaoEmpresa) !== '' ? trim($this->descricaoEmpresa) : null,
+                'anthropic_api_key' => trim($this->anthropicApiKey) !== '' ? trim($this->anthropicApiKey) : null,
                 'brand_id' => $this->brandId !== '' ? (int) $this->brandId : null,
                 'modulos' => $modulos,
                 'bot_ativo' => $this->botAtivo,
@@ -520,8 +522,9 @@ class CreateTenantWizard extends Component
             'has_quota' => $result['quota'] !== null,
         ];
 
-        // Clear password from form property immediately.
+        // Clear secrets from form properties immediately.
         $this->ownerPassword = '';
+        $this->anthropicApiKey = '';
     }
 
     public function startAnother(): void
@@ -649,6 +652,7 @@ class CreateTenantWizard extends Component
                 'monthlyCostUsdLimit' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
                 'implantationStatus' => ['required', 'in:' . implode(',', TenantQuota::IMPLANTATION_STATUSES)],
                 'implantationNotes' => ['nullable', 'string', 'max:255'],
+                'anthropicApiKey' => ['nullable', 'string', 'max:255'],
             ]);
         }
     }

@@ -16,20 +16,10 @@ class EnsureOnboardingComplete
             return $next($request);
         }
 
-        if (method_exists($user, 'isMasterAdmin') && $user->isMasterAdmin()) {
+        if ($user->isMasterAdmin() || $user->onboarding_completed_at || filled($user->resolvedEmpresa()?->nome)) {
             return $next($request);
         }
 
-        if ($user->onboarding_completed_at || $user->subscribed('default')) {
-            return $next($request);
-        }
-
-        $empresa = $user->empresa;
-
-        if (! $empresa || ! $empresa->nome) {
-            return redirect()->route('onboarding.empresa');
-        }
-
-        return redirect()->route('onboarding.plano');
+        return redirect()->route('onboarding.empresa');
     }
 }

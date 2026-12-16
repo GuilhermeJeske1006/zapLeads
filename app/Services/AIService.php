@@ -6,6 +6,7 @@ use Anthropic\Beta\Messages\BetaWebSearchTool20260209;
 use Anthropic\Client as AnthropicClient;
 use App\Models\Conversation;
 use App\Services\Agenda\AvailabilityService;
+use App\Services\Anthropic\AnthropicKeyResolver;
 use App\Services\Costs\UsageMeter;
 use App\Services\Prospecting\ApproachProfile;
 use App\Services\Prospecting\ContactRoleReader;
@@ -123,6 +124,19 @@ gancho_usado: o fato do lead que a variante cita, em linguagem natural (ex.: "no
 Com "estrategia": "pedir_indicacao", as 3 variantes terminam pedindo, curto e educado, com quem falar sobre o tema da oferta e o contato dessa pessoa (ex.: "com quem falo sobre agendamentos? Consegue me passar o contato?"); o ângulo muda só a abertura.
 TASK;
 
+    private const OUTREACH_FIRST_AUTO_TASK = <<<'TASK'
+TAREFA: escolha automaticamente o melhor ângulo para o perfil deste lead e escreva APENAS 1 variante em "variantes":
+- observacao: prefira quando houver "gancho" concreto ou fato marcante nos dados (plataforma no site, avaliação recente, tempo de mercado) que torne a abertura genuína; sem gancho concreto, prefira outro ângulo.
+- roteamento: prefira quando "estrategia" for "pedir_indicacao" (número da empresa/recepção sem dono confirmado) ou quando o porte/perfil indicar operação maior onde quem atende provavelmente não decide.
+- dor_do_segmento: prefira quando não houver gancho concreto, mas o ramo/porte ("perfil_de_abordagem") apontar uma hipótese de dor clara ligada à oferta.
+Se houver "historico_de_conversao_por_angulo", use apenas como referência secundária quando mais de um ângulo fizer sentido — o perfil específico do lead sempre vem primeiro.
+A mensagem deve ter UMA pergunta fácil de responder. Ofereça algo útil antes de pedir (a oferta de entrada, uma ideia concreta) quando couber.
+dor_hipotese: em uma frase, uma hipótese a validar, nunca um diagnóstico confirmado. Sem evidência de dor, indique que a necessidade ainda precisa ser entendida.
+gancho_usado: o fato do lead que a mensagem cita, em linguagem natural (ex.: "nota 4,9 com 41 avaliações no Google"), ou null.
+Com "estrategia": "pedir_indicacao", termine pedindo, curto e educado, com quem falar sobre o tema da oferta e o contato dessa pessoa (ex.: "com quem falo sobre agendamentos? Consegue me passar o contato?").
+Retorne exatamente 1 item no array "variantes".
+TASK;
+
     /** First message to the contact the lead's team passed on in a reply. */
     private const OUTREACH_REFERRAL_TASK = <<<'TASK'
 TAREFA: a equipe do lead respondeu à nossa mensagem passando este contato como o de quem cuida do tema da oferta. Escreva a primeira mensagem para essa pessoa:
@@ -194,8 +208,6 @@ TASK;
         'required' => ['leitura', 'etapa', 'mensagem', 'reuniao_quando', 'reuniao_inicio', 'reuniao_cancelada', 'material_id', 'papel_declarado', 'retorno'],
         'additionalProperties' => false,
     ];
-
-    private ?AnthropicClient $client = null;
 
     public function gerarMensagem(Conversation $conversation, string $contexto = ''): string
     {
@@ -340,7 +352,7 @@ TASK;
         }
         $prompt .= "\n\nSugira a mensagem da campanha, o melhor horário de envio e a segmentação.";
 
-        $result = $this->structured('fast', 'Você é especialista em marketing digital e WhatsApp marketing.', $prompt, [
+        $run = fn () => $this->structured('fast', 'Você é especialista em marketing digital e WhatsApp marketing.', $prompt, [
             'type' => 'object',
             'properties' => [
                 'mensagem'    => ['type' => 'string'],
@@ -350,6 +362,10 @@ TASK;
             'required' => ['mensagem', 'horario', 'segmentacao'],
             'additionalProperties' => false,
         ], 1024);
+
+        $result = is_numeric($tenantId) && (int) $tenantId > 0
+            ? app(UsageMeter::class)->within(['empresa_id' => (int) $tenantId], $run)
+            : $run();
 
         // Failures are not cached, so the next click tries again.
         if ($result !== null) {
@@ -472,13 +488,22 @@ PROMPT;
      * @param  array<string, mixed>  $empresa  DADOS_DA_EMPRESA (stable per empresa: goes in the cached system prompt)
      * @param  array<string, mixed>  $lead  DADOS_DO_LEAD
      * @param  list<string>  $correcoes  what was wrong with the previous attempt, to rewrite it
+     * @param  list<string>  $correcoes  what was wrong with the previous attempt
+     * @param  array<string, mixed>|null  $historicoAngulos  optional mature conversion summary by angle
      * @return array{dor_hipotese: string, variantes: list<array{angulo: string, mensagem: string, gancho_usado: ?string}>}|null
      */
-    public function gerarAbordagem(array $empresa, array $lead, string $idioma, array $correcoes = []): ?array
+    public function gerarAbordagem(array $empresa, array $lead, string $idioma, array $correcoes = [], bool $autoSelect = false, ?array $historicoAngulos = null): ?array
     {
-        $prompt = self::OUTREACH_FIRST_TASK . "\n\n" . self::leadBlock($lead) . self::corrections($correcoes);
+        $task = $autoSelect ? self::OUTREACH_FIRST_AUTO_TASK : self::OUTREACH_FIRST_TASK;
+        $hint = $autoSelect && $historicoAngulos
+            ? "\n\nHistórico de conversão por ângulo desta empresa (referência secundária):\n<historico_de_conversao_por_angulo>"
+                . json_encode($historicoAngulos, JSON_UNESCAPED_UNICODE)
+                . '</historico_de_conversao_por_angulo>'
+            : '';
+        $prompt = $task . $hint . "\n\n" . self::leadBlock($lead) . self::corrections($correcoes);
+        $maxTokens = $autoSelect ? 1500 : 3000;
 
-        $result = $this->structured('quality', self::outreachSystem($empresa, $idioma), $prompt, self::OUTREACH_SCHEMA, 3000, 'low');
+        $result = $this->structured('quality', self::outreachSystem($empresa, $idioma), $prompt, self::OUTREACH_SCHEMA, $maxTokens, 'low');
         if ($result === null) {
             return null;
         }
@@ -493,6 +518,10 @@ PROMPT;
             ])
             ->values()
             ->all();
+
+        if ($autoSelect && count($variantes) > 1) {
+            $variantes = [$variantes[0]];
+        }
 
         return $variantes ? ['dor_hipotese' => trim((string) ($result['dor_hipotese'] ?? '')), 'variantes' => $variantes] : null;
     }
@@ -745,18 +774,55 @@ PROMPT;
             'format' => $schema ? ['type' => 'json_schema', 'schema' => $schema] : null,
         ]);
 
+        $resolved = app(AnthropicKeyResolver::class)->resolveCurrent();
+        $apiKey = $resolved['key'];
+
+        if ($apiKey === null && !app()->isShared(AnthropicClient::class)) {
+            Log::error('AIService request skipped: no Anthropic API key configured', [
+                'model' => $model,
+                'empresa_id' => $resolved['empresa_id'],
+            ]);
+
+            return null;
+        }
+
+        $client = $this->client($apiKey);
+        if ($apiKey === null && trim($client->apiKey) === '') {
+            Log::error('AIService request skipped: no Anthropic API key configured', [
+                'model' => $model,
+                'empresa_id' => $resolved['empresa_id'],
+            ]);
+
+            return null;
+        }
+
+        $isBudgeted = app(UsageMeter::class)->isBudgeted();
+        $requestOptions = [];
+        if ($apiKey !== null) {
+            $requestOptions['extraHeaders'] = ['X-Api-Key' => $apiKey];
+        }
+        if ($isBudgeted) {
+            $requestOptions['maxRetries'] = 0;
+        }
+
         try {
-            $message = $this->client()->beta->messages->create(...[
+            $message = $client->beta->messages->create(...[
                 'model'        => $model,
                 'maxTokens'    => $maxTokens,
                 'system'       => $system,
                 'messages'     => [['role' => 'user', 'content' => $prompt]],
                 'outputConfig' => $outputConfig ?: null,
                 'tools'        => $tools ?: null,
-                ...(app(UsageMeter::class)->isBudgeted() ? ['requestOptions' => ['maxRetries' => 0]] : $this->fallbacks($model)),
+                ...($requestOptions !== [] ? ['requestOptions' => $requestOptions] : []),
+                ...($isBudgeted ? [] : $this->fallbacks($model)),
             ]);
         } catch (\Throwable $e) {
-            Log::error('AIService request failed', ['model' => $model, 'error' => $e->getMessage()]);
+            Log::error('AIService request failed', [
+                'model' => $model,
+                'empresa_id' => $resolved['empresa_id'],
+                'key_source' => $resolved['source'],
+                'error' => $e->getMessage(),
+            ]);
             return null;
         }
 
@@ -816,9 +882,13 @@ PROMPT;
             : [];
     }
 
-    private function client(): AnthropicClient
+    private function client(?string $apiKey = null): AnthropicClient
     {
-        return $this->client ??= app(AnthropicClient::class);
+        if (app()->isShared(AnthropicClient::class)) {
+            return app(AnthropicClient::class);
+        }
+
+        return app()->make(AnthropicClient::class, $apiKey !== null ? ['apiKey' => $apiKey] : []);
     }
 
     private static function clampScore(mixed $score): int

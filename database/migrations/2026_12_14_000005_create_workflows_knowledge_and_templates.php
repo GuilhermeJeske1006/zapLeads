@@ -142,7 +142,8 @@ return new class extends Migration
             $table->json('value_json')->nullable();
             $table->timestamps();
 
-            $table->unique(['empresa_id', 'entity_type', 'entity_id', 'field_key']);
+            // Named: the generated name passes MySQL's 64 characters.
+            $table->unique(['empresa_id', 'entity_type', 'entity_id', 'field_key'], 'cfv_unique');
             $table->index(['empresa_id', 'entity_type', 'entity_id']);
         });
     }

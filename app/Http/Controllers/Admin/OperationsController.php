@@ -29,6 +29,8 @@ use InvalidArgumentException;
  */
 class OperationsController extends Controller
 {
+    private const STUDIO_TABS = ['dados', 'agentes', 'workflows', 'integracoes', 'templates', 'conhecimento', 'membros', 'operacoes'];
+
     public function __construct(
         private readonly ObservabilityService $observability,
         private readonly KillSwitchService $killSwitch,
@@ -76,6 +78,23 @@ class OperationsController extends Controller
         ]);
     }
 
+    public function tenants(Request $request): View
+    {
+        $search = $request->string('busca')->trim()->toString();
+        $empresas = Empresa::query()
+            ->with(['user:id,name,email', 'brand:id,nome'])
+            ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
+                ->whereLike('nome', "%{$search}%")
+                ->orWhereLike('slug', "%{$search}%")
+                ->orWhereHas('user', fn ($owner) => $owner->whereLike('email', "%{$search}%"))))
+            ->orderBy('nome')
+            ->orderBy('id')
+            ->paginate(25)
+            ->withQueryString();
+
+        return view('admin.tenants.index', compact('empresas', 'search'));
+    }
+
     /**
      * Dedicated guided wizard for creating and provisioning a new Empresa (Superadmin only).
      */
@@ -101,22 +120,22 @@ class OperationsController extends Controller
             return view('admin.agents.empty');
         }
 
-        $tab = in_array($request->query('tab'), ['agentes', 'workflows', 'integracoes', 'templates', 'conhecimento', 'operacoes'], true)
-            ? (string) $request->query('tab')
-            : 'agentes';
+        $tab = $request->query('tab');
 
-        return redirect()->route('admin.tenants.studio', ['empresa' => $empresa->id, 'tab' => $tab]);
+        return redirect()->route('admin.tenants.studio', [
+            'empresa' => $empresa->id,
+            'tab' => in_array($tab, self::STUDIO_TABS, true) ? $tab : 'agentes',
+        ]);
     }
 
     /**
-     * Opens the AI Platform Studio (agents, workflows, integrations, templates, knowledge, operations)
-     * for any Empresa in exclusive Superadmin mode without switching the Superadmin's own tenant session.
+     * Opens the selected company's settings without switching the Superadmin's tenant session.
      */
     public function tenantStudio(Request $request, Empresa $empresa, TenantContext $tenants, TenantOperationsController $operations): View
     {
-        $tab = in_array($request->query('tab'), ['agentes', 'workflows', 'integracoes', 'templates', 'conhecimento', 'operacoes'], true)
+        $tab = in_array($request->query('tab'), self::STUDIO_TABS, true)
             ? (string) $request->query('tab')
-            : 'agentes';
+            : 'dados';
 
         $this->audit->record(
             action: 'superadmin.tenant_studio_opened',

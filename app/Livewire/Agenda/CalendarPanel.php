@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Agenda;
 
+use App\Services\Tenancy\TenantContext;
 use App\Models\Empresa;
 use App\Models\Meeting;
 use App\Services\Agenda\MeetingService;
@@ -20,7 +21,7 @@ class CalendarPanel extends Component
 
     private function empresa(): Empresa
     {
-        return auth()->user()->empresa ?? abort(403);
+        return app(TenantContext::class)->empresa() ?? auth()->user()->resolvedEmpresa() ?? abort(403);
     }
 
     private function monthStart(): CarbonImmutable

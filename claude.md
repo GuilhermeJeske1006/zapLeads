@@ -9,7 +9,7 @@ Multi-tenant (one `Empresa` per user). Onboarding wizard before app access.
 
 - Laravel 12, Livewire 4, Alpine.js, Tailwind v4
 - SQLite (dev), Pusher (WebSockets)
-- Twilio (WhatsApp), Anthropic Claude API (AI/leads), Stripe Cashier (billing)
+- Twilio (WhatsApp), Anthropic Claude API (AI/leads)
 - Mapbox (geolocation + prospecting map)
 
 ## Dev Setup
@@ -54,13 +54,6 @@ TWILIO_LOOKUP_ENABLED=false      # line type lookup, paid per query
 TWILIO_SID=
 TWILIO_AUTH_TOKEN=
 TWILIO_WEBHOOK_VALIDATE=true   # "false" only outside production
-STRIPE_KEY=pk_test_...
-STRIPE_SECRET=sk_test_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-STRIPE_PRICE_ID=price_...
-CASHIER_CURRENCY=brl
-PLAN_TRIAL_DAYS=14
-PLAN_PRICE_BRL=9700
 RECEITA_DB_*=                    # Postgres of the Receita copy (docker-compose.yml: port 5433, receita/receita)
 RECEITA_UFS=SC                   # states imported by receita:import
 RECEITA_BASE_URL=                # default: the official Nextcloud share; {mes} = AAAA-MM
@@ -93,7 +86,6 @@ Pusher: set `BROADCAST_CONNECTION=pusher` + `PUSHER_*` vars for real-time chat.
 | GET | `/loja/{slug}` | Public catalog — captures lead + geo |
 | POST | `/loja/{slug}/lead` | Lead capture endpoint |
 | POST | `/webhook/twilio` | Twilio inbound (no CSRF, no auth; Twilio signature required) |
-| POST | `/webhook/stripe` | Cashier webhook (no CSRF) |
 | GET | `/lang/{locale}` | Language switcher (pt_BR / es) |
 | * | `/onboarding/*` | Wizard steps (guest + auth variants) |
 | * | `/admin/*` | Master admin only (`EnsureMasterAdmin`); `/admin/custos` = API costs, cost per qualified lead, prompt cache |
@@ -106,10 +98,8 @@ app/
     Controllers/
       Admin/                   # master admin panel
       Auth/                    # Breeze auth
-      BillingController.php    # Stripe Cashier
       PublicCatalogoController.php
-      WebhookController.php    # Twilio + Stripe
-      OnboardingController.php
+      WebhookController.php    # WhatsApp webhooks
   Livewire/
     Chat/ChatPanel.php         # WhatsApp Web-style real-time chat
     Dashboard/DashboardPanel.php  # metrics + Leaflet map + AI insights
@@ -122,7 +112,6 @@ app/
       PipelineBoard.php        # step 4: kanban by lead status (wire:sort)
     Onboarding/
       EmpresaStep.php
-      PlanoStep.php            # Stripe trial/subscription
     Store/ProdutoManager.php
     Simulator/SimulatorPanel.php  # /simulador
     WhatsAppChannels.php
@@ -201,10 +190,9 @@ app/
 
 Supported: `pt_BR`, `es`. Files in `lang/`. Switched via `/lang/{locale}` + session.
 
-## Billing
+## Account setup
 
-Stripe Cashier. Trial: 14 days. Price: R$97/mo (configurable via `PLAN_TRIAL_DAYS` / `PLAN_PRICE_BRL`).
-`PlanoStep` handles subscription creation during onboarding.
+Users go to the dashboard after saving their company details. Billing is handled outside the app.
 
 ## Twilio
 

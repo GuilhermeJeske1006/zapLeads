@@ -1,6 +1,14 @@
 @php
     $brand = app(\App\Services\WhiteLabel\BrandContext::class);
-    $brandName = $brand->name();
+    $empresa = app(\App\Services\Tenancy\TenantContext::class)->empresa();
+    $domain = $brand->domain();
+    if (request()->routeIs('admin.*', 'brand.panel.*')
+        || ($domain?->empresa_id !== null && (int) $domain->empresa_id !== $empresa?->id)) {
+        $empresa = null;
+    }
+    $companyLogo = $empresa?->logo_url;
+    $brandName = ($companyLogo ? $empresa->nome : null) ?: $brand->name();
+    $panelFont = \App\Models\Empresa::PANEL_FONTS[$empresa?->painel_fonte] ?? null;
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="{{ $brand->theme() }}">
@@ -29,12 +37,12 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
     @stack('styles')
-    <x-brand-theme />
+    <x-brand-theme :panel-primary="$empresa?->painel_cor_primaria" :panel-background="$empresa?->painel_cor_fundo" :panel-font="$panelFont" />
     <style>
         [x-cloak] { display: none !important; }
     </style>
 </head>
-<body class="app-layout bg-gray-950 text-gray-100 font-inter antialiased" style="background-color: var(--brand-bg, #030712);" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false" @resize.window="if (window.innerWidth >= 768) sidebarOpen = false">
+<body class="app-layout bg-gray-950 text-gray-100 font-inter antialiased" style="background-color: var(--panel-background, var(--brand-bg, #030712));" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false" @resize.window="if (window.innerWidth >= 768) sidebarOpen = false">
 
 <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-green-500 focus:text-black focus:rounded-lg focus:font-medium focus:text-sm">{{ __('messages.skip_to_content') }}</a>
 
@@ -48,7 +56,7 @@
            :class="sidebarOpen &&'max-md:flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-2xl'">
         {{-- Logo --}}
         <div class="flex items-center gap-3 px-6 py-5 border-b border-gray-800 min-w-0">
-            <img src="{{ $brand->logoUrl() }}" alt="" class="h-8 max-w-12 object-contain shrink-0">
+            <img src="{{ $companyLogo ?? $brand->logoUrl() }}" alt="" class="h-8 max-w-12 object-contain shrink-0">
             <span class="text-lg font-bold text-white truncate" title="{{ $brandName }}">{{ $brandName }}</span>
             <button type="button" @click="sidebarOpen = false" aria-label="{{ __('messages.close_menu') }}"
                     class="md:hidden ml-auto shrink-0 w-11 h-11 flex items-center justify-center text-gray-400 hover:text-white rounded-lg">
@@ -98,16 +106,6 @@
                     {{ __('Profile') }}
                 </a>
 
-                @if (config('services.billing.ui_enabled'))
-                    <a href="{{ route('billing.index') }}"
-                       class="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-300 hover:bg-gray-700 hover:text-white transition-colors">
-                        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 1.343-3 3v1H8a2 2 0 00-2 2v4a2 2 0 002 2h8a2 2 0 002-2v-4a2 2 0 00-2-2h-1v-1c0-1.657-1.343-3-3-3z m-1 4v-1a1 1 0 112 0v1h-2z"/>
-                        </svg>
-                        {{ __('messages.billing') }}
-                    </a>
-                @endif
-
                 <div class="border-t border-gray-700">
                     <form action="{{ route('logout') }}" method="POST">
                         @csrf
@@ -131,6 +129,9 @@
                     class="md:hidden shrink-0 w-11 h-11 -ml-1 flex items-center justify-center text-gray-300 hover:text-white hover:bg-gray-800 rounded-lg">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
+            @if ($companyLogo)
+                <img src="{{ $companyLogo }}" alt="{{ $brandName }}" class="md:hidden h-7 max-w-12 object-contain shrink-0">
+            @endif
             <h1 class="min-w-0 text-base sm:text-lg font-semibold text-white truncate" title="{{ $title ?? '' }}">{{ $title ?? '' }}</h1>
             @if (auth()->user()?->isMasterAdmin() && request()->routeIs('admin.*'))
                 <span class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-violet-500/30 bg-violet-500/15 text-violet-200 shrink-0">

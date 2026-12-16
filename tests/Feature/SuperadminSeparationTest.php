@@ -100,7 +100,6 @@ class SuperadminSeparationTest extends TestCase
         $this->actingAs($owner)->get('/admin/agentes')->assertForbidden();
         $this->actingAs($owner)->get('/admin/custos')->assertForbidden();
         $this->actingAs($owner)->get('/admin/dominios')->assertForbidden();
-        $this->actingAs($owner)->get('/admin/assinaturas')->assertForbidden();
         $this->actingAs($owner)->get("/admin/empresas/{$empresa->id}/plataforma")->assertForbidden();
         $this->actingAs($owner)->post('/admin/operacoes/empresas/provisionar', [
             'template_slug' => 'atendimento',

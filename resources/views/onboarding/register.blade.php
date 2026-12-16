@@ -5,7 +5,7 @@
         <div class="ui-card lg:border-r-0 lg:rounded-r-none p-10">
             <div class="mb-8">
                 <h1 class="text-2xl font-bold text-white mb-2">{{ __('messages.register_title') }}</h1>
-                <p class="text-gray-400 text-sm">{{ __('messages.register_subtitle') }}</p>
+                <p class="text-gray-400 text-sm">{{ __('messages.register_subtitle', ['app' => app(\App\Services\WhiteLabel\BrandContext::class)->name()]) }}</p>
             </div>
 
             <form method="POST" action="{{ route('register') }}" class="space-y-5">
@@ -53,7 +53,6 @@
         {{-- Right: benefits panel --}}
         <div class="hidden lg:flex flex-col justify-center bg-gray-800/40 border border-gray-800 rounded-r-2xl p-10">
             <div class="mb-8">
-                <span class="inline-block bg-green-500/15 text-green-400 text-xs font-semibold px-3 py-1.5 rounded-full uppercase tracking-wider mb-4">{{ __('14 dias grátis') }}</span>
                 <h3 class="text-xl font-bold text-white mb-2">{{ __('Tudo que você precisa para vender mais') }}</h3>
                 <p class="text-gray-400 text-sm">Catálogo digital + WhatsApp + IA — tudo integrado.</p>
             </div>
@@ -89,9 +88,6 @@
                 </li>
             </ul>
 
-            <div class="mt-10 pt-6 border-t border-gray-700/60">
-                <p class="text-xs text-gray-500">{{ __('Sem compromisso. Cancele quando quiser.') }}</p>
-            </div>
         </div>
 
     </div>

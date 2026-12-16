@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Simulator;
 
+use App\Services\Tenancy\TenantContext;
 use App\Models\Empresa;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Simulator\ProspectingSimulator;
@@ -174,7 +175,7 @@ class SimulatorPanel extends Component
 
     private function empresa(): Empresa
     {
-        return auth()->user()->empresa()->firstOrFail();
+        return app(TenantContext::class)->empresa() ?? auth()->user()->resolvedEmpresa() ?? abort(403);
     }
 
     /** Runs a simulator action: AI calls take a while, and what it logged goes to the event list. */

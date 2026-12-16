@@ -714,6 +714,13 @@
                             <input id="quick-impl-fee" type="text" wire:model="implantationFeeBrl" placeholder="Ex.: 1500,00" class="ui-control">
                         </div>
                     </div>
+
+                    <div class="pt-2 border-t border-gray-800">
+                        <label for="quick-anthropic-key" class="ui-label">Chave API Anthropic da empresa (opcional)</label>
+                        <input id="quick-anthropic-key" type="password" autocomplete="off" wire:model="anthropicApiKey"
+                               placeholder="sk-ant-... (vazio = fallback da plataforma)" class="ui-control">
+                        @error('anthropicApiKey') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                    </div>
                 </div>
             </details>
 
@@ -965,7 +972,7 @@
                 <div>
                     <h2 class="text-base font-semibold text-white">3. Conta do Proprietário da Empresa</h2>
                     <p class="text-xs text-gray-400 mt-1">
-                        Crie um novo usuário agora (pronto para logar direto no painel, sem passar por cobrança/onboarding) ou vincule um usuário já cadastrado que ainda não possua empresa.
+                        Crie um usuário com acesso direto ao painel ou vincule um usuário cadastrado que ainda não tenha empresa.
                     </p>
                 </div>
 
@@ -1147,6 +1154,13 @@
                                 <label for="wiz-impl-notes" class="ui-label">Observações comerciais</label>
                                 <input id="wiz-impl-notes" type="text" maxlength="255" wire:model="implantationNotes" placeholder="Ex.: Setup + 1 agente" class="ui-control">
                             </div>
+                        </div>
+
+                        <div>
+                            <label for="wiz-anthropic-key" class="ui-label">Chave API Anthropic da empresa (opcional)</label>
+                            <input id="wiz-anthropic-key" type="password" autocomplete="off" wire:model="anthropicApiKey"
+                                   placeholder="sk-ant-... (deixe vazio para usar o fallback da plataforma)" class="ui-control">
+                            @error('anthropicApiKey') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
                         </div>
                     </div>
 

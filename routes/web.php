@@ -6,22 +6,18 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\LangController;
 use App\Http\Controllers\LeadController;
-use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProspectingController;
 use App\Http\Controllers\PublicCatalogoController;
 use App\Http\Controllers\WebhookController;
-use App\Http\Controllers\BillingController;
 use App\Http\Controllers\ProdutosController;
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Admin\CostsController as AdminCostsController;
 use App\Http\Controllers\Admin\OperationsController as AdminOperationsController;
-use App\Http\Controllers\Admin\SubscriptionsController as AdminSubscriptionsController;
 use App\Http\Controllers\BrandPanelController;
 use App\Http\Controllers\TenantOperationsController;
 use App\Http\Controllers\TenantSwitchController;
 use App\Livewire\Onboarding\EmpresaStep;
-use App\Livewire\Onboarding\PlanoStep;
 use Illuminate\Support\Facades\Route;
 
 // Language switcher
@@ -63,10 +59,6 @@ Route::post('/webhook/whatsapp-cloud', [WebhookController::class, 'whatsappCloud
     ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
     ->name('webhook.whatsapp_cloud');
 
-Route::post('/webhook/stripe', '\Laravel\Cashier\Http\Controllers\WebhookController@handleWebhook')
-    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
-    ->name('webhook.stripe');
-
 // Breeze auth routes
 require __DIR__ . '/auth.php';
 
@@ -79,9 +71,6 @@ Route::middleware('guest')->prefix('onboarding')->name('onboarding.')->group(fun
 // Onboarding (auth, sem middleware onboarding para evitar loop)
 Route::middleware(['auth', 'set.locale'])->prefix('onboarding')->name('onboarding.')->group(function () {
     Route::get('/empresa', EmpresaStep::class)->name('empresa');
-    Route::get('/plano', PlanoStep::class)->name('plano');
-    Route::get('/pagamento', [OnboardingController::class, 'pagamento'])->name('pagamento');
-    Route::post('/pagamento', [OnboardingController::class, 'processarPagamento'])->name('pagamento.processar');
 });
 
 // Profile (Breeze)
@@ -99,9 +88,6 @@ Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(
     Route::put('/empresa', [EmpresaController::class, 'update'])->name('empresa.update');
 
     Route::get('/produtos', [ProdutosController::class, 'index'])->name('produtos.index');
-
-    Route::get('/assinatura', [BillingController::class, 'index'])->name('billing.index');
-    Route::post('/assinatura/cancelar', [BillingController::class, 'cancel'])->name('billing.cancel');
 
     Route::get('/chat', function (\Illuminate\Http\Request $request, \App\Services\Tenancy\TenantContext $tenants) {
         $user = $request->user();
@@ -170,7 +156,6 @@ Route::middleware(['auth', 'set.locale', 'domain.access'])->prefix('marca')->nam
 // Admin (superadmin / master admin only)
 Route::middleware(['auth', 'set.locale', 'master.admin', 'domain.access'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/', fn () => redirect()->route('admin.operations.index'))->name('index');
-    Route::get('/assinaturas', [AdminSubscriptionsController::class, 'index'])->name('subscriptions.index');
     Route::get('/custos', [AdminCostsController::class, 'index'])->name('costs.index');
     Route::get('/custos/exportar', [AdminCostsController::class, 'exportCsv'])->name('costs.export');
     Route::get('/operacoes', [AdminOperationsController::class, 'index'])->name('operations.index');
@@ -179,7 +164,9 @@ Route::middleware(['auth', 'set.locale', 'master.admin', 'domain.access'])->pref
     Route::post('/operacoes/fila/recuperar', [AdminOperationsController::class, 'recoverQueue'])->name('operations.queue-recover');
     Route::post('/operacoes/quotas', [AdminOperationsController::class, 'updateQuota'])->name('operations.quotas.update');
     Route::post('/operacoes/empresas/provisionar', [AdminOperationsController::class, 'provisionTenant'])->name('operations.tenants.provision');
+    Route::get('/empresas', [AdminOperationsController::class, 'tenants'])->name('tenants.index');
     Route::get('/empresas/nova', [AdminOperationsController::class, 'createTenant'])->name('tenants.create');
+    Route::put('/empresas/{empresa}', [EmpresaController::class, 'updateFromAdmin'])->name('tenants.update');
     Route::get('/empresas/{empresa}/plataforma', [AdminOperationsController::class, 'tenantStudio'])->name('tenants.studio');
     Route::get('/dominios', fn () => view('admin.domains.index'))->name('domains.index');
 });

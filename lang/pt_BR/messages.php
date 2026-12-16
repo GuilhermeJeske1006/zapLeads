@@ -6,7 +6,7 @@ return [
     'login_title' => 'Entrar na conta',
     'login_subtitle' => 'Digite suas credenciais para acessar o painel',
     'register_title' => 'Criar conta',
-    'register_subtitle' => 'Preencha os dados para começar a usar o ZapLeads',
+    'register_subtitle' => 'Preencha os dados para começar a usar o :app',
     'no_account' => 'Não tem conta?',
     'create_account' => 'Criar conta',
     'already_registered' => 'Já tem uma conta?',
@@ -50,6 +50,12 @@ return [
     'back_to_stores' => 'Voltar para lojas',
     'empresa' => 'Empresa',
     'edit_empresa' => 'Editar Empresa',
+    'panel_appearance' => 'Aparência do painel',
+    'panel_appearance_help' => 'O painel usa o logo cadastrado acima. Informe as cores em hexadecimal ou deixe os campos vazios para usar os padrões.',
+    'panel_primary' => 'Cor principal',
+    'panel_background' => 'Tom de fundo',
+    'panel_font' => 'Fonte',
+    'panel_default_font' => 'Padrão (Inter)',
     'view_catalog' => 'Ver Catálogo',
 
     // Products
@@ -296,34 +302,18 @@ return [
     'whatsapp_greeting' => 'Olá! Sou :nome e vi o catálogo da :loja. Gostaria de mais informações!',
     'follow_up_message' => 'Olá :nome! Tudo bem? Vi que você acessou o catálogo da :loja. Posso te ajudar com alguma coisa? 😊',
 
-    // Billing / Subscription
-    'billing' => 'Cobrança',
-    'subscription' => 'Assinatura',
-    'per_month' => '/mês',
-    'cancel_subscription' => 'Cancelar assinatura',
-    'cancel_subscription_confirm' => 'Cancelar a assinatura? Você manterá acesso até o fim do período atual.',
-    'no_payments_found' => 'Nenhum pagamento encontrado (ou Stripe não configurado).',
+    // Account deletion
     'delete_account' => 'Excluir conta',
     'permanent_action_warning' => 'Essa ação é permanente e remove seus dados.',
     'delete_my_account' => 'Excluir minha conta',
     'delete_account_confirm' => 'Tem certeza que deseja excluir sua conta? Esta ação não pode ser desfeita.',
-    'no_active_subscription' => 'Nenhuma assinatura ativa encontrada. Para iniciar, finalize o onboarding em Plano → Pagamento.',
 
     // Onboarding / Layout
     'setup' => 'Configuração',
     'account_setup' => 'Configuração da conta',
-    'start_free_trial' => 'Iniciar período gratuito →',
-    'free_for_x_days' => 'Grátis nos primeiros :days dias',
-    'cancel_anytime' => 'Cancele quando quiser. Sem fidelidade.',
-    'secure_payment' => 'Pagamento seguro',
 
-    // Payment page
-    'payment_data' => 'Dados de pagamento',
-    'trial_starts_now' => 'Seu trial de :days dias começa agora. Você só será cobrado após o período gratuito.',
-    'card_data' => 'Dados do cartão',
-    'start_free_period' => 'Começar período gratuito →',
-    'after_trial_text' => 'após o trial',
-    'billing_after_trial' => 'Cobraremos R$ :price após :days dias. Cancele antes sem custo.',
+    'setup_step' => 'Passo :step de 2',
+    'finish_setup' => 'Concluir cadastro',
 
     // Guest layout / Landing
     'whatsapp_automation_slogan' => 'Automação WhatsApp + IA',
@@ -895,7 +885,6 @@ return [
     'autopilot_stale' => 'Sem rodadas há mais de 30 minutos. Verifique se o agendador (schedule:work) e a fila (queue:work) estão rodando.',
     'autopilot_fix_first' => 'Resolva as pendências antes de ligar.',
     'autopilot_blockers' => 'Falta para o piloto funcionar:',
-    'autopilot_blocker_plano' => 'assinatura ou período de teste ativo',
     'autopilot_blocker_perfil' => 'descrição da empresa e cliente ideal em Minha Empresa → Vendas',
     'autopilot_blocker_endereco' => 'endereço ou cidade da empresa',
     'autopilot_blocker_canal' => 'um número de WhatsApp conectado',
@@ -975,4 +964,12 @@ return [
     'prospect_cancelled_mail_line' => 'A reunião com :nome (:quando) foi cancelada.',
     'required' => 'obrigatório',
     'no_results' => 'Nenhum resultado.',
+    'anthropic_key_title' => 'Chave da API Anthropic (Claude)',
+    'anthropic_key_help' => 'Opcional. Quando preenchida, todas as chamadas de IA desta empresa usam esta chave (armazenada criptografada). Se vazia, a plataforma usa a chave padrão como fallback.',
+    'anthropic_key_label' => 'Nova chave da API Anthropic',
+    'anthropic_key_status_custom' => 'Chave própria ativa: :masked',
+    'anthropic_key_status_fallback' => 'Usando chave fallback da plataforma.',
+    'anthropic_key_status_none' => 'Nenhuma chave configurada (nem da empresa nem fallback).',
+    'anthropic_key_keep_hint' => 'Deixe em branco para manter a chave atual.',
+    'anthropic_key_clear' => 'Remover chave própria e usar fallback da plataforma',
 ];

@@ -1,4 +1,7 @@
-@php $empresa = $empresa ?? null; @endphp
+@php
+    $empresa = $empresa ?? null;
+    $requireContactDetails = $requireContactDetails ?? true;
+@endphp
 
 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
     <div class="md:col-span-2">
@@ -48,7 +51,7 @@
         @click.outside="open = false"
         class="relative"
     >
-        <label for="empresa-whatsapp" class="ui-label">{{ __('messages.whatsapp') }}<span class="ui-required" aria-hidden="true">*</span></label>
+        <label for="empresa-whatsapp" class="ui-label">{{ __('messages.whatsapp') }}@if ($requireContactDetails)<span class="ui-required" aria-hidden="true">*</span>@endif</label>
 
         <div class="flex">
             {{-- Country button --}}
@@ -96,7 +99,7 @@
                 name="whatsapp"
                 x-on:input="$event.target.value = format($event.target.value)"
                 type="tel"
-                required
+                @required($requireContactDetails)
                 autocomplete="tel"
                 :placeholder="'+' + cfg.code + ' (11) ' + (cfg.numLen === 9 ? '99999-9999' : '9999-9999')"
                 class="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded-r-xl px-4 py-2.5 text-sm text-gray-200 placeholder-gray-500 transition-colors" @error('whatsapp') aria-invalid="true" aria-describedby="empresa-whatsapp-error" @enderror>
@@ -106,15 +109,15 @@
     </div>
 
     <div>
-        <label for="empresa-cidade" class="ui-label">{{ __('messages.city') }}<span class="ui-required" aria-hidden="true">*</span></label>
-        <input id="empresa-cidade" name="cidade" type="text" required value="{{ old('cidade', $empresa?->cidade) }}" autocomplete="address-level2"
+        <label for="empresa-cidade" class="ui-label">{{ __('messages.city') }}@if ($requireContactDetails)<span class="ui-required" aria-hidden="true">*</span>@endif</label>
+        <input id="empresa-cidade" name="cidade" type="text" @required($requireContactDetails) value="{{ old('cidade', $empresa?->cidade) }}" autocomplete="address-level2"
                class="ui-control" @error('cidade') aria-invalid="true" aria-describedby="empresa-cidade-error" @enderror>
         @error('cidade') <p id="empresa-cidade-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
     </div>
 
     <div class="md:col-span-2">
-        <label for="empresa-endereco" class="ui-label">{{ __('messages.address') }}<span class="ui-required" aria-hidden="true">*</span></label>
-        <input id="empresa-endereco" name="endereco" type="text" required value="{{ old('endereco', $empresa?->endereco) }}" autocomplete="street-address"
+        <label for="empresa-endereco" class="ui-label">{{ __('messages.address') }}@if ($requireContactDetails)<span class="ui-required" aria-hidden="true">*</span>@endif</label>
+        <input id="empresa-endereco" name="endereco" type="text" @required($requireContactDetails) value="{{ old('endereco', $empresa?->endereco) }}" autocomplete="street-address"
                class="ui-control" @error('endereco') aria-invalid="true" aria-describedby="empresa-endereco-error" @enderror>
         @error('endereco') <p id="empresa-endereco-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
     </div>

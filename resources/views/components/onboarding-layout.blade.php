@@ -49,17 +49,15 @@
         <div class="max-w-6xl mx-auto px-6 py-4">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <span class="text-xs text-gray-400 font-medium uppercase tracking-wider">{{ __('messages.account_setup') }}</span>
-                <span class="text-xs text-gray-500">Passo {{ min($step, 3) }} de 3</span>
+                <span class="text-xs text-gray-500">{{ __('messages.setup_step', ['step' => $step]) }}</span>
             </div>
             <div class="flex gap-2">
                 <div class="h-1 flex-1 rounded-full {{ $step >= 1 ? 'bg-green-500' : 'bg-gray-800' }}"></div>
                 <div class="h-1 flex-1 rounded-full {{ $step >= 2 ? 'bg-green-500' : 'bg-gray-800' }}"></div>
-                <div class="h-1 flex-1 rounded-full {{ $step >= 3 ? 'bg-green-500' : 'bg-gray-800' }}"></div>
             </div>
             <div class="flex justify-between mt-2">
                 <span class="text-xs {{ $step >= 1 ? 'text-green-400' : 'text-gray-500' }}">{{ __('Conta') }}</span>
                 <span class="text-xs {{ $step >= 2 ? 'text-green-400' : 'text-gray-500' }}">{{ __('Empresa') }}</span>
-                <span class="text-xs {{ $step >= 3 ? 'text-green-400' : 'text-gray-500' }}">{{ __('Pagamento') }}</span>
             </div>
         </div>
     </div>

@@ -3,15 +3,13 @@
 namespace App\Services\WhiteLabel;
 
 use App\Services\WhiteLabel\Contracts\DnsLookup;
+use App\Services\WhiteLabel\Contracts\DnsLookupException;
 
 class PhpDnsLookup implements DnsLookup
 {
     public function txtRecords(string $host): array
     {
-        $records = @dns_get_record($host, DNS_TXT);
-        if (!is_array($records)) {
-            return [];
-        }
+        $records = $this->records($host, DNS_TXT);
 
         $values = [];
         foreach ($records as $record) {
@@ -25,10 +23,7 @@ class PhpDnsLookup implements DnsLookup
 
     public function cnameTargets(string $host): array
     {
-        $records = @dns_get_record($host, DNS_CNAME);
-        if (!is_array($records)) {
-            return [];
-        }
+        $records = $this->records($host, DNS_CNAME);
 
         $targets = [];
         foreach ($records as $record) {
@@ -38,5 +33,16 @@ class PhpDnsLookup implements DnsLookup
         }
 
         return $targets;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function records(string $host, int $type): array
+    {
+        $records = @dns_get_record($host, $type);
+        if (!is_array($records)) {
+            throw new DnsLookupException("Consulta DNS de {$host} não respondeu; nada foi alterado.");
+        }
+
+        return $records;
     }
 }

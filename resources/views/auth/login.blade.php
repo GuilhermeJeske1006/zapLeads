@@ -38,7 +38,7 @@
             {{ __('Log in') }}
         </x-primary-button>
 
-        @if (Route::has('register'))
+        @if (Route::has('register') && app(\App\Services\WhiteLabel\BrandContext::class)->domain()?->empresa_id === null)
             <p class="text-center text-sm text-gray-400">
                 {{ __('messages.no_account') }}
                 <a href="{{ route('register') }}" class="text-green-400 hover:text-green-300 font-medium transition-colors">

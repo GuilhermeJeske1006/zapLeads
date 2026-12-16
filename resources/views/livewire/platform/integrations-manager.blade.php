@@ -26,6 +26,51 @@
         </div>
     @enderror
 
+    {{-- Company-specific Anthropic API Key (platform key used strictly as fallback) --}}
+    <section class="ui-card border-violet-500/30 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h2 class="text-sm font-semibold text-white">Chave da API Anthropic (Claude) — {{ $empresa->nome }}</h2>
+                <p class="text-xs text-gray-400 mt-0.5">
+                    Cada empresa usa sua própria chave criptografada. A chave da plataforma entra apenas como fallback quando este campo está vazio.
+                </p>
+            </div>
+            @if ($hasCustomAnthropicKey)
+                <span class="ui-badge ui-badge-green font-mono">Chave própria: {{ $maskedAnthropicKey }}</span>
+            @elseif ($hasFallbackAnthropicKey)
+                <span class="ui-badge ui-badge-neutral">Usando fallback da plataforma</span>
+            @else
+                <span class="ui-badge ui-badge-amber">Sem chave (nem empresa nem fallback)</span>
+            @endif
+        </div>
+
+        @if ($canAdmin)
+            <form wire:submit="saveAnthropicApiKey" class="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+                <div class="flex-1 min-w-0">
+                    <label for="empresa-anthropic-key" class="ui-label">
+                        {{ $hasCustomAnthropicKey ? 'Substituir chave da API Anthropic' : 'Definir chave da API Anthropic da empresa' }}
+                    </label>
+                    <input id="empresa-anthropic-key" type="password" autocomplete="off" wire:model="anthropicApiKey"
+                           placeholder="sk-ant-..." class="{{ $input }}"
+                           @error('anthropicApiKey') aria-invalid="true" aria-describedby="empresa-anthropic-key-error" @enderror>
+                    @error('anthropicApiKey') <p id="empresa-anthropic-key-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                </div>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-primary">
+                        Salvar Chave
+                    </button>
+                    @if ($hasCustomAnthropicKey)
+                        <button type="button" wire:click="clearAnthropicApiKey"
+                                wire:confirm="Remover a chave própria de '{{ $empresa->nome }}' e voltar para o fallback da plataforma?"
+                                class="ui-btn ui-btn-danger-soft">
+                            Usar Fallback
+                        </button>
+                    @endif
+                </div>
+            </form>
+        @endif
+    </section>
+
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section class="ui-card space-y-4">
             <h2 class="text-sm font-semibold text-white">Integrações HTTP ({{ $integrations->count() }})</h2>

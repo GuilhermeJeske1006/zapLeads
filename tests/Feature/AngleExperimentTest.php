@@ -98,6 +98,24 @@ class AngleExperimentTest extends TestCase
         $this->assertSame('observacao', app(AngleExperiment::class)->suggest($this->empresa->id, AIService::ANGULOS, hasHook: true));
     }
 
+    public function test_performance_hint_stays_null_without_signal_and_summarizes_mature_conversions(): void
+    {
+        $experiment = app(AngleExperiment::class);
+        $this->assertNull($experiment->performanceHint($this->empresa->id));
+
+        $this->attempts('observacao', 4, replies: 2);
+        $this->assertNull($experiment->performanceHint($this->empresa->id));
+
+        $this->attempts('observacao', 1, replies: 0);
+        $this->attempts('dor_do_segmento', 5, replies: 1);
+
+        $hint = $experiment->performanceHint($this->empresa->id);
+        $this->assertNotNull($hint);
+        $this->assertNull($hint['vencedor']);
+        $this->assertSame(['envios' => 5, 'conversoes' => 2, 'taxa_pct' => 40.0], $hint['angulos']['observacao']);
+        $this->assertSame(['envios' => 5, 'conversoes' => 1, 'taxa_pct' => 20.0], $hint['angulos']['dor_do_segmento']);
+    }
+
     private function attempts(string $angle, int $count, int $replies = 0, int $etapa = 0): void
     {
         foreach (range(1, $count) as $i) {

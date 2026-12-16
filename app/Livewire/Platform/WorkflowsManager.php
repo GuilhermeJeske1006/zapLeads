@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Platform;
 
+use App\Models\Agent;
 use App\Models\Empresa;
 use App\Models\Workflow;
 use App\Models\WorkflowRun;
@@ -9,12 +10,13 @@ use App\Services\Operations\AuditLogger;
 use App\Services\Operations\RoleAccessService;
 use App\Services\Workflows\WorkflowEngine;
 use App\Services\Workflows\WorkflowService;
+use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
- * Superadmin Livewire CRUD for versioned workflows per tenant: create, edit JSON draft, publish immutable version,
+ * Superadmin Livewire CRUD for versioned workflows per tenant: create, edit draft, publish immutable version,
  * rollback, and cancel pending/waiting workflow runs.
  */
 class WorkflowsManager extends Component
@@ -23,6 +25,9 @@ class WorkflowsManager extends Component
     public Empresa $empresa;
 
     public ?int $selectedWorkflowId = null;
+    public string $workflowNome = '';
+    public string $workflowDescricao = '';
+    public string $workflowTrigger = '';
 
     // Create form
     public string $novoNome = '';
@@ -31,6 +36,12 @@ class WorkflowsManager extends Component
 
     // Draft editor
     public string $definicaoJson = '';
+    #[Locked]
+    public int $editorRevision = 0;
+
+    #[Locked]
+    public bool $editorFromPreset = false;
+
     public string $manualStateJson = '{}';
     public string $feedback = '';
 
@@ -46,10 +57,41 @@ class WorkflowsManager extends Component
 
     public function selectWorkflow(int $workflowId): void
     {
+        $this->authorizeAdmin();
         $workflow = Workflow::where('empresa_id', $this->empresa->id)->findOrFail($workflowId);
         $this->selectedWorkflowId = $workflow->id;
-        $latest = $workflow->versions()->orderByDesc('versao')->first();
+        $this->workflowNome = $workflow->nome;
+        $this->workflowDescricao = (string) $workflow->descricao;
+        $this->workflowTrigger = $workflow->trigger_type;
+        $latest = $workflow->versions()->where('status', 'draft')->latest('versao')->first()
+            ?? $workflow->publishedVersion()
+            ?? $workflow->versions()->latest('versao')->first();
         $this->definicaoJson = (string) json_encode($latest?->definition ?? [], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        $this->editorFromPreset = false;
+        $this->resetErrorBag(['definicaoJson', 'workflowNome', 'workflowDescricao', 'workflowTrigger']);
+        $this->editorRevision++;
+    }
+
+    public function saveWorkflowDetails(): void
+    {
+        $this->authorizeAdmin();
+        $workflow = $this->selectedWorkflow();
+        abort_unless($workflow, 404);
+
+        $this->workflowNome = trim($this->workflowNome);
+        $data = $this->validate([
+            'workflowNome' => ['required', 'string', 'max:100'],
+            'workflowDescricao' => ['nullable', 'string', 'max:1000'],
+            'workflowTrigger' => ['required', Rule::in(Workflow::TRIGGERS)],
+        ]);
+
+        $descricao = trim($data['workflowDescricao']);
+        $workflow->update([
+            'nome' => $data['workflowNome'],
+            'descricao' => $descricao === '' ? null : $descricao,
+            'trigger_type' => $data['workflowTrigger'],
+        ]);
+        $this->feedback = 'Dados do fluxo atualizados.';
     }
 
     public function createWorkflow(): void
@@ -75,19 +117,20 @@ class WorkflowsManager extends Component
         $this->feedback = "Workflow '{$workflow->nome}' criado em rascunho.";
     }
 
-    public function saveDraft(): void
+    public function saveDraft(): bool
     {
         $this->authorizeAdmin();
         $workflow = $this->selectedWorkflow();
         if (!$workflow) {
-            return;
+            return false;
         }
 
+        $this->resetErrorBag('definicaoJson');
         $definition = json_decode($this->definicaoJson, true);
         if (!is_array($definition)) {
             $this->addError('definicaoJson', 'Definição JSON inválida.');
 
-            return;
+            return false;
         }
 
         try {
@@ -95,10 +138,13 @@ class WorkflowsManager extends Component
         } catch (InvalidArgumentException $e) {
             $this->addError('definicaoJson', $e->getMessage());
 
-            return;
+            return false;
         }
 
         $this->feedback = "Rascunho v{$version->versao} salvo.";
+        $this->editorFromPreset = false;
+
+        return true;
     }
 
     public function publish(): void
@@ -224,6 +270,9 @@ class WorkflowsManager extends Component
         $json = (string) json_encode($templates[$preset], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
         if ($this->selectedWorkflowId) {
             $this->definicaoJson = $json;
+            $this->editorFromPreset = true;
+            $this->resetErrorBag('definicaoJson');
+            $this->editorRevision++;
         } else {
             $this->novaDefinicaoJson = $json;
         }
@@ -323,6 +372,8 @@ class WorkflowsManager extends Component
             'workflowsEnabled' => (bool) config('agents.workflows_enabled'),
             'workflows' => $workflows,
             'selected' => $selected,
+            'agents' => $selected ? Agent::where('empresa_id', $this->empresa->id)->orderBy('nome')
+                ->get(['id', 'nome', 'ativo', 'published_version_id']) : collect(),
             'versions' => $selected ? $selected->versions()->orderByDesc('versao')->get() : collect(),
             'runs' => WorkflowRun::where('empresa_id', $this->empresa->id)->latest('id')->limit(15)->get(),
         ]);

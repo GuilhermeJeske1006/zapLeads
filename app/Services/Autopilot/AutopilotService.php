@@ -12,6 +12,7 @@ use App\Models\OutreachDraft;
 use App\Models\ProspectingSearch;
 use App\Services\Places\PlacesDatabase;
 use App\Services\Agenda\AvailabilityService;
+use App\Services\Anthropic\AnthropicKeyResolver;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Prospecting\OutreachScheduler;
@@ -52,18 +53,15 @@ class AutopilotService
      */
     public function blockers(Empresa $empresa): array
     {
-        $user = $empresa->user;
         $channels = $empresa->whatsappChannels()->sendable()->get()
             ->reject(fn ($channel) => $channel->isUnlinked());
 
         return array_keys(array_filter([
-            // The same rule that lets the user into the app (EnsureOnboardingComplete).
-            'plano'       => !$user || (!$user->onboarding_completed_at && !$user->subscribed('default') && !$user->isMasterAdmin()),
             'perfil'      => trim((string) $empresa->descricao_empresa) === '' || self::targets($empresa) === [],
             'endereco'    => !$empresa->latitude && trim($empresa->endereco . $empresa->cidade) === '',
             'canal'       => $channels->isEmpty(),
             'canal_pausado' => $channels->isNotEmpty() && $channels->every->isProspectingPaused(),
-            'ia'          => !config('services.anthropic.key'),
+            'ia'          => !app(AnthropicKeyResolver::class)->hasKeyFor($empresa),
             'autoteste' => $this->selfTestFailed(),
             'infraestrutura' => config('operations.require_runtime_health') && !app(OperationReadiness::class)->report()['healthy'],
             'locais'      => config('places.provider', 'overture') === 'overture' && !$this->places->exists(),

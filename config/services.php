@@ -45,6 +45,7 @@ return [
     ],
 
     'anthropic' => [
+        // Platform-wide fallback key used only when an Empresa has no custom anthropic_api_key configured.
         'key' => env('ANTHROPIC_API_KEY'),
         'models' => [
             'fast'    => env('ANTHROPIC_MODEL_FAST', 'claude-haiku-4-5-20251001'),   // keywords, ranking, classificação
@@ -115,11 +116,6 @@ return [
         'app_secret'   => env('WHATSAPP_CLOUD_APP_SECRET'),
         'verify_token' => env('WHATSAPP_CLOUD_VERIFY_TOKEN'),
         'timeout'      => (int) env('WHATSAPP_CLOUD_TIMEOUT', 20),
-    ],
-
-    // Hide Stripe/Cashier billing navigation screens by default when automatic billing is not used.
-    'billing' => [
-        'ui_enabled' => (bool) env('BILLING_UI_ENABLED', false),
     ],
 
 ];
