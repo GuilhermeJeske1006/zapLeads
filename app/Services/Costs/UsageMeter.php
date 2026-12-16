@@ -3,6 +3,9 @@
 namespace App\Services\Costs;
 
 use App\Models\ApiUsage;
+use App\Models\Empresa;
+use App\Models\TenantQuota;
+use App\Services\Agents\ReplyExecutionPolicy;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\DB;
 
@@ -60,6 +63,13 @@ class UsageMeter
     /** Uncertain failures keep their reservation for 24h instead of risking overspend on a retry. */
     public function paid(float $upperBound, callable $callback): mixed
     {
+        if ($this->propagatesBudgetDenial()) {
+            $empresa = Empresa::find($this->currentEmpresaId());
+            if ($reason = app(ReplyExecutionPolicy::class)->haltReason($empresa)) {
+                throw new BudgetExceeded('Agent execution halted', $reason);
+            }
+        }
+
         $previous = $this->reservation;
         $this->reservation = app(DailyBudget::class)->reserve(
             $this->context['empresa_id'] ?? null,
@@ -85,8 +95,11 @@ class UsageMeter
 
     public function isBudgeted(): bool
     {
-        return isset($this->context['empresa_id'])
-            && \App\Models\Empresa::whereKey($this->context['empresa_id'])->where('piloto_ativo', true)->exists();
+        $empresaId = $this->currentEmpresaId();
+
+        return $empresaId !== null
+            && (Empresa::whereKey($empresaId)->where('piloto_ativo', true)->exists()
+                || TenantQuota::where('empresa_id', $empresaId)->whereNotNull('monthly_cost_usd_limit')->exists());
     }
 
     public static function claudeUpperBound(string $model, int $inputBytes, int $maxOutput, int $webSearches = 0): float
@@ -215,11 +228,14 @@ class UsageMeter
 
         try {
             DB::transaction(function () use ($row) {
+                if ($this->reservation) {
+                    Empresa::whereKey($this->currentEmpresaId())->lockForUpdate()->firstOrFail();
+                }
                 ApiUsage::create($this->context + $row);
                 if ($this->reservation) {
                     DB::table('api_budget_reservations')->where('id', $this->reservation)->delete();
                 }
-            });
+            }, 5);
         } catch (\Throwable $e) {
             Log::warning('UsageMeter: could not record usage', ['servico' => $row['servico'], 'error' => $e->getMessage()]);
         }

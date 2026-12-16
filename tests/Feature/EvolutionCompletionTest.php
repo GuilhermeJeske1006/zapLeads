@@ -12,6 +12,7 @@ use App\Models\Document;
 use App\Models\Empresa;
 use App\Models\EmpresaUser;
 use App\Models\Message;
+use App\Models\TenantQuota;
 use App\Models\UsageRecord;
 use App\Models\User;
 use App\Models\WhatsAppChannel;
@@ -300,17 +301,24 @@ class EvolutionCompletionTest extends TestCase
         $this->assertSame(1, AgentRun::where('empresa_id', $empresa->id)->where('status', AgentRun::SUCCEEDED)->count());
         $this->assertSame(1, UsageRecord::where('empresa_id', $empresa->id)->where('metric', UsageRecord::METRIC_AGENT_RUN)->count());
 
-        // 3. Kill switch active => falls back safely to legacy with empty context
+        // Runtime controls apply before any model call, regardless of the adapter flags.
         app(KillSwitchService::class)->haltTenant($empresa, 'incidente teste');
-        $aiFallback = $this->createMock(AIService::class);
-        $aiFallback->expects($this->once())
-            ->method('conduzirProspeccao')
-            ->with($this->anything(), $playbook, '')
-            ->willReturn(['mensagem' => 'Fallback seguro', 'etapa' => 'conversa', 'leitura' => '', 'reuniao_quando' => null, 'reuniao_inicio' => null, 'reuniao_cancelada' => false]);
-        $this->app->instance(AIService::class, $aiFallback);
+        $aiBlocked = $this->createMock(AIService::class);
+        $aiBlocked->expects($this->never())->method('conduzirProspeccao');
+        $this->app->instance(AIService::class, $aiBlocked);
+        $adapter = app(ProspectingAgentAdapter::class);
+        $this->assertNull($adapter->conduct($conversation, $playbook, $leadMsg->id));
+        config()->set('agents.prospecting_enabled', false);
+        $this->assertNull($adapter->conduct($conversation, $playbook, $leadMsg->id));
 
-        $fallbackOut = app(ProspectingAgentAdapter::class)->conduct($conversation, $playbook, $leadMsg->id);
-        $this->assertSame('Fallback seguro', $fallbackOut['mensagem']);
+        app(KillSwitchService::class)->resumeTenant($empresa);
+        TenantQuota::where('empresa_id', $empresa->id)->update(['monthly_agent_runs_limit' => 1]);
+        $this->assertNull($adapter->conduct($conversation, $playbook, $leadMsg->id));
+
+        TenantQuota::where('empresa_id', $empresa->id)->update(['monthly_agent_runs_limit' => null]);
+        $empresa->update(['operacao_pausada_at' => now()]);
+        $this->assertNull($adapter->conduct($conversation->fresh(), $playbook, $leadMsg->id));
+        $this->assertSame(1, AgentRun::count());
     }
 
     public function test_scheduled_commands_resume_due_workflows_and_purge_expired_knowledge(): void

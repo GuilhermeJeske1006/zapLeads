@@ -100,6 +100,21 @@ class AgentEngineTest extends TestCase
         $this->assertTrue($answer['handoff']);
     }
 
+    public function test_monthly_budget_reserves_the_request_before_sending_it(): void
+    {
+        config(['agents.engine_enabled' => false]);
+        $this->fakeClaude([$this->answer('A chamada não deve ocorrer.')]);
+        [$empresa, $conversation] = $this->customerConversation();
+        TenantQuota::create(['empresa_id' => $empresa->id, 'monthly_cost_usd_limit' => 0.0005]);
+
+        $answer = app(AgentEngine::class)->reply($conversation, 'Oi');
+
+        $this->assertSame('blocked', $answer['engine']);
+        $this->assertCount(0, $this->sent);
+        $this->assertDatabaseCount('api_usages', 0);
+        $this->assertDatabaseCount('api_budget_reservations', 0);
+    }
+
     public function test_daily_budget_denial_does_not_try_a_second_model(): void
     {
         config(['agents.engine_enabled' => true]);

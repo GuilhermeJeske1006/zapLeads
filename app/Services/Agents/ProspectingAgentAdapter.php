@@ -4,13 +4,14 @@ namespace App\Services\Agents;
 
 use App\Models\Agent;
 use App\Models\AgentRun;
+use App\Models\AgencyProject;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\UsageRecord;
 use App\Services\AIService;
+use App\Services\Costs\BudgetExceeded;
 use App\Services\Costs\UsageMeter;
 use App\Services\Knowledge\KnowledgeService;
-use App\Services\Operations\KillSwitchService;
 use App\Services\Operations\UsageLedgerService;
 use App\Services\Tools\LogRedactor;
 use Illuminate\Support\Facades\Log;
@@ -22,15 +23,14 @@ use Illuminate\Support\Str;
  *   1. config('agents.prospecting_enabled') === true (AGENT_PROSPECTING_ENABLED)
  *   2. $empresa->agent_prospecting_ativo === true
  *
- * When either flag is off (the default), or no published prospecting agent exists, or the kill
- * switch / quota blocks execution, or any runtime failure occurs, it falls back seamlessly to
- * legacy AIService::conduzirProspeccao() with zero duplicate sends.
+ * Tenants that have not enabled the adapter can use the legacy playbook while policy allows.
  */
 class ProspectingAgentAdapter
 {
     public function __construct(
         private readonly AIService $ai,
         private readonly KnowledgeService $knowledge,
+        private readonly ReplyExecutionPolicy $policy,
     ) {}
 
     public function enabledFor(?Empresa $empresa): bool
@@ -39,7 +39,7 @@ class ProspectingAgentAdapter
             return false;
         }
 
-        return !app(KillSwitchService::class)->isHalted($empresa, KillSwitchService::SCOPE_AGENT_ENGINE);
+        return $this->policy->haltReason($empresa) === null;
     }
 
     /**
@@ -48,24 +48,73 @@ class ProspectingAgentAdapter
      */
     public function conduct(Conversation $conversation, array $playbook, ?int $messageId = null): ?array
     {
+        try {
+            return app(UsageMeter::class)->within(
+                ['propagate_budget_denial' => true],
+                fn () => $this->conductWithBudget($conversation, $playbook, $messageId),
+            );
+        } catch (BudgetExceeded $e) {
+            $this->policy->auditBlock($conversation, $e->reason);
+            throw $e;
+        }
+    }
+
+    private function conductWithBudget(Conversation $conversation, array $playbook, ?int $messageId): ?array
+    {
         $empresa = $conversation->empresa;
+        if ($reason = $this->policy->blockedReason($empresa, UsageRecord::METRIC_AGENT_RUN)) {
+            $this->policy->auditBlock($conversation, $reason);
+
+            return null;
+        }
+
+        if ($conversation->whatsappChannel?->agent_id) {
+            $this->policy->auditBlock($conversation, 'channel_agent_required');
+
+            return null;
+        }
+
         if (!$this->enabledFor($empresa)) {
-            return $this->ai->conduzirProspeccao($conversation, $playbook);
+            if ($reason = $this->policy->haltReason($empresa)) {
+                $this->policy->auditBlock($conversation, $reason);
+
+                return null;
+            }
+
+            if (AgencyProject::where('empresa_id', $empresa->id)->where('status', AgencyProject::PILOT)->exists()) {
+                $this->policy->auditBlock($conversation, 'pilot_legacy_disabled');
+
+                return null;
+            }
+
+            $tracked = app(UsageMeter::class)->trackCost(fn () => $this->ai->conduzirProspeccao($conversation, $playbook));
+            if ($tracked['anthropic_usd'] > 0) {
+                app(UsageLedgerService::class)->record($empresa, 'legacy_reply:'.Str::uuid(),
+                    UsageRecord::METRIC_LEGACY_REPLY, unitCostUsd: $tracked['anthropic_usd'], metadata: ['tipo' => Agent::TIPO_PROSPECCAO]);
+            }
+
+            return $tracked['result'];
         }
 
         $agent = app(AgentRouter::class)->agentFor($conversation, Agent::TIPO_PROSPECCAO);
 
         $version = $agent?->publishedVersion();
         if (!$version) {
-            return $this->ai->conduzirProspeccao($conversation, $playbook);
-        }
+            $this->policy->auditBlock($conversation, 'prospecting_agent_unavailable');
 
-        $quotaCheck = app(UsageLedgerService::class)->checkQuota($empresa, UsageRecord::METRIC_AGENT_RUN);
-        if (!$quotaCheck['allowed']) {
-            return $this->ai->conduzirProspeccao($conversation, $playbook);
+            return null;
         }
 
         $correlationId = (string) Str::uuid();
+        $ledger = app(UsageLedgerService::class);
+        $reservation = $ledger->reserveAgentRun($empresa, "agent-prospect-run:{$correlationId}", $agent->id, $correlationId);
+        if (!$reservation) {
+            $this->policy->auditBlock($conversation,
+                $this->policy->blockedReason($empresa, UsageRecord::METRIC_AGENT_RUN) ?? 'monthly_quota_denied');
+
+            return null;
+        }
+
         $run = AgentRun::create([
             'empresa_id' => $empresa->id,
             'agent_id' => $agent->id,
@@ -83,11 +132,18 @@ class ProspectingAgentAdapter
 
         try {
             $contexto = $this->buildAdditionalContext($empresa, $conversation, (array) $version->config);
-            $tracked = app(UsageMeter::class)->trackCost(
-                fn () => $this->ai->conduzirProspeccao($conversation, $playbook, $contexto)
-            );
+            $tracked = app(UsageMeter::class)->trackCost(function () use ($conversation, $playbook, $contexto) {
+                try {
+                    return $this->ai->conduzirProspeccao($conversation, $playbook, $contexto);
+                } catch (\Throwable $e) {
+                    return $e;
+                }
+            });
             $reply = $tracked['result'];
             $runCostUsd = $tracked['anthropic_usd'];
+            if ($reply instanceof \Throwable) {
+                throw $reply;
+            }
             $latencyMs = (int) round((hrtime(true) - $started) / 1_000_000);
 
             if ($reply === null) {
@@ -97,6 +153,7 @@ class ProspectingAgentAdapter
                     'latencia_ms' => $latencyMs,
                     'custo_usd' => $runCostUsd,
                 ]);
+                $ledger->settleAgentRun($reservation, $runCostUsd, null, ['status' => AgentRun::FAILED]);
 
                 return null;
             }
@@ -109,36 +166,33 @@ class ProspectingAgentAdapter
                 'modelo' => (string) config('services.anthropic.models.quality', 'quality'),
             ]);
 
-            app(UsageLedgerService::class)->record(
-                empresa: $empresa,
-                metric: UsageRecord::METRIC_AGENT_RUN,
-                idempotencyKey: "agent-prospect-run:{$run->correlation_id}",
-                quantity: 1,
-                unitCostUsd: $runCostUsd,
-                agentId: $agent->id,
-                model: $run->modelo,
-                correlationId: $run->correlation_id,
-                metadata: ['tipo' => Agent::TIPO_PROSPECCAO, 'versao' => $version->versao],
-            );
+            $ledger->settleAgentRun($reservation, $runCostUsd, $run->modelo, [
+                'status' => AgentRun::SUCCEEDED, 'tipo' => Agent::TIPO_PROSPECCAO, 'versao' => $version->versao,
+            ]);
 
             return $reply;
         } catch (\Throwable $e) {
             $latencyMs = (int) round((hrtime(true) - $started) / 1_000_000);
             $run->update([
                 'status' => AgentRun::FAILED,
-                'erro' => mb_substr(LogRedactor::redactString($e->getMessage()), 0, 500),
+                'erro' => $e instanceof BudgetExceeded ? $e->reason : mb_substr(LogRedactor::redactString($e->getMessage()), 0, 500),
                 'latencia_ms' => $latencyMs,
                 'custo_usd' => $runCostUsd,
             ]);
 
-            Log::warning('ProspectingAgentAdapter failed; falling back to legacy prospecting flow', [
+            $ledger->settleAgentRun($reservation, $runCostUsd, null, ['status' => AgentRun::FAILED], $e instanceof BudgetExceeded);
+            if ($e instanceof BudgetExceeded) {
+                throw $e;
+            }
+
+            Log::warning('Prospecting agent run failed', [
                 'empresa_id' => $empresa->id,
                 'agent_id' => $agent->id,
                 'correlation_id' => $correlationId,
                 'error' => LogRedactor::redactString($e->getMessage()),
             ]);
 
-            return $this->ai->conduzirProspeccao($conversation, $playbook);
+            return null;
         }
     }
 

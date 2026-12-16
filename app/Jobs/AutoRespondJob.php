@@ -8,6 +8,8 @@ use App\Models\Message;
 use App\Services\Agency\ProjectDeployment;
 use App\Services\Agents\AgentEngine;
 use App\Services\Agents\ProspectingAgentAdapter;
+use App\Services\Agents\ReplyExecutionPolicy;
+use App\Services\Costs\BudgetExceeded;
 use App\Services\Autopilot\OwnerWhatsAppNotifier;
 use App\Services\Tenancy\TenantContext;
 use App\Services\Workflows\WorkflowEngine;
@@ -204,12 +206,21 @@ class AutoRespondJob implements ShouldQueue
 
         // A prospect: the conversation skill leads, and may tell us a meeting was agreed.
         } elseif ($playbook) {
-            $reply = app(ProspectingAgentAdapter::class)->conduct($this->conversation, $playbook, $this->messageId);
+            try {
+                $reply = app(ProspectingAgentAdapter::class)->conduct($this->conversation, $playbook, $this->messageId);
+            } catch (BudgetExceeded) {
+                $reply = null;
+            }
             $this->conversation->refresh()->unsetRelation('empresa');
             if (!$this->conversation->botMayReply() || !$this->conversation->empresa?->bot_ativo) {
                 return;
             }
             if ($this->messageId !== null && $this->conversation->messages()->where('sender', 'lead')->where('id', '>', $this->messageId)->exists()) {
+                return;
+            }
+            if ($reply === null || app(ReplyExecutionPolicy::class)->haltReason($this->conversation->empresa)) {
+                $outreach->askForHuman($this->conversation, $playbook['lead']);
+
                 return;
             }
             $aiResponse = $reply['mensagem'] ?? '';
@@ -269,7 +280,7 @@ class AutoRespondJob implements ShouldQueue
             }
         } else {
             // Opt-in workflow dispatch for non-prospect conversations (prospection stays untouched).
-            $workflowResult = app(WorkflowEngine::class)->dispatchForMessage(
+            $workflowResult = app(ReplyExecutionPolicy::class)->blockedReason($empresa) ? ['handoff' => false] : app(WorkflowEngine::class)->dispatchForMessage(
                 $empresa,
                 $this->conversation,
                 $this->incomingText,
@@ -291,11 +302,15 @@ class AutoRespondJob implements ShouldQueue
                     $this->escalateNonProspectToHuman($empresa, $outreach, 'Agente de atendimento solicitou intervenção humana.');
                     $handingOver = true;
                 }
+                if ($answer['engine'] === 'blocked') {
+                    return;
+                }
             }
         }
 
         $this->conversation->refresh()->unsetRelation('empresa');
         if (empty($aiResponse) || !$this->conversation->botMayReply($handingOver) || !$this->conversation->empresa?->bot_ativo
+            || app(ReplyExecutionPolicy::class)->haltReason($this->conversation->empresa)
             || !app(ProjectDeployment::class)->permitsReply($this->conversation, $this->messageId)) {
             return;
         }

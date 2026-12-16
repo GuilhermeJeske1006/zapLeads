@@ -2,12 +2,15 @@
 
 namespace App\Services\Operations;
 
+use App\Models\ApiUsage;
 use App\Models\Empresa;
 use App\Models\TenantQuota;
 use App\Models\UsageRecord;
 use App\Models\User;
 use App\Services\Tools\LogRedactor;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -18,6 +21,49 @@ use InvalidArgumentException;
 class UsageLedgerService
 {
     public function __construct(private readonly AuditLogger $audit) {}
+
+    /** Claim monthly capacity before model execution, using the same counter as settled runs. */
+    public function reserveAgentRun(Empresa $empresa, string $key, int $agentId, string $correlationId): ?UsageRecord
+    {
+        return DB::transaction(function () use ($empresa, $key, $agentId, $correlationId) {
+            Empresa::whereKey($empresa->id)->lockForUpdate()->firstOrFail();
+            $period = now()->format('Y-m');
+            $metric = UsageRecord::METRIC_AGENT_RUN;
+            if (!$this->checkQuota($empresa, $metric, $period)['allowed']) {
+                return null;
+            }
+
+            return $this->record($empresa, $key, $metric, agentId: $agentId, correlationId: $correlationId,
+                metadata: ['status' => 'reserved'], periodKey: $period);
+        }, 5);
+    }
+
+    public function settleAgentRun(UsageRecord $reservation, float $costUsd, ?string $model, array $metadata, bool $denied = false): void
+    {
+        $reservation->update([
+            'quantity' => $denied && $costUsd <= 0 ? 0 : 1,
+            'unit_cost_usd' => $costUsd,
+            'total_cost_usd' => $costUsd,
+            'model' => $model,
+            'metadata' => LogRedactor::redactPii($metadata),
+        ]);
+    }
+
+    public function monthlyCostUsed(int $empresaId, string $period): float
+    {
+        $start = Carbon::createFromFormat('!Y-m', $period, config('app.timezone'));
+        $metered = ApiUsage::where('empresa_id', $empresaId)
+            ->where('created_at', '>=', $start)
+            ->where('created_at', '<', $start->copy()->addMonth())
+            ->sum('custo_usd');
+        $ledger = UsageRecord::where('empresa_id', $empresaId)
+            ->where('period_key', $period)
+            ->where('billing_type', '!=', UsageRecord::BILLING_IMPLANTATION)
+            ->sum('total_cost_usd');
+
+        // Agent ledger entries can describe the same calls as the API meter.
+        return max((float) $metered, (float) $ledger);
+    }
 
     /**
      * Records a billable usage event idempotently using (empresa_id, idempotency_key).
@@ -138,10 +184,7 @@ class UsageLedgerService
         $period = $periodKey ?? now()->format('Y-m');
 
         if ($quota->monthly_cost_usd_limit !== null) {
-            $costUsed = (float) UsageRecord::where('empresa_id', $empresa->id)
-                ->where('period_key', $period)
-                ->where('billing_type', '!=', UsageRecord::BILLING_IMPLANTATION)
-                ->sum('total_cost_usd');
+            $costUsed = $this->monthlyCostUsed($empresa->id, $period);
             if ($costUsed >= (float) $quota->monthly_cost_usd_limit) {
                 return [
                     'allowed' => false,
@@ -218,7 +261,7 @@ class UsageLedgerService
             }
         }
         if ($quota?->monthly_cost_usd_limit && $quota->monthly_cost_usd_limit > 0) {
-            $ratio = $subscriptionCost / (float) $quota->monthly_cost_usd_limit;
+            $ratio = $this->monthlyCostUsed($empresa->id, $period) / (float) $quota->monthly_cost_usd_limit;
             if ($ratio >= 1.0) {
                 $alerts[] = ['level' => 'critical', 'code' => 'monthly_cost_limit_exceeded'];
             } elseif ($ratio >= 0.8) {

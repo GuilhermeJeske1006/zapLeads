@@ -16,7 +16,6 @@ use App\Services\AIService;
 use App\Services\Costs\BudgetExceeded;
 use App\Services\Costs\UsageMeter;
 use App\Services\Knowledge\KnowledgeService;
-use App\Services\Operations\AuditLogger;
 use App\Services\Operations\KillSwitchService;
 use App\Services\Operations\UsageLedgerService;
 use App\Services\Prospecting\CommercialContext;
@@ -125,7 +124,7 @@ RULES;
 
     private const NO_HANDOFF_RULE = '- Se faltar informação, diga que não tem esse dado agora; precisa_humano é sempre false.';
 
-    public function __construct(private readonly AIService $ai) {}
+    public function __construct(private readonly AIService $ai, private readonly ReplyExecutionPolicy $policy) {}
 
     public function enabledFor(?Empresa $empresa): bool
     {
@@ -146,15 +145,15 @@ RULES;
                 ['propagate_budget_denial' => true],
                 fn () => $this->replyWithBudget($conversation, $incomingText, $messageId),
             );
-        } catch (BudgetExceeded) {
-            return $this->blocked($conversation, 'daily_budget_denied');
+        } catch (BudgetExceeded $e) {
+            return $this->blocked($conversation, $e->reason);
         }
     }
 
     private function replyWithBudget(Conversation $conversation, string $incomingText, ?int $messageId): array
     {
         $empresa = $conversation->empresa;
-        if ($reason = $this->blockedReason($empresa, UsageRecord::METRIC_LEGACY_REPLY)) {
+        if ($reason = $this->policy->blockedReason($empresa)) {
             return $this->blocked($conversation, $reason);
         }
 
@@ -174,11 +173,18 @@ RULES;
             return $this->legacy($conversation, $incomingText);
         }
 
-        if ($reason = $this->blockedReason($empresa, UsageRecord::METRIC_AGENT_RUN)) {
+        if ($reason = $this->policy->blockedReason($empresa, UsageRecord::METRIC_AGENT_RUN)) {
             return $this->blocked($conversation, $reason);
         }
 
         $correlationId = (string) Str::uuid();
+        $ledger = app(UsageLedgerService::class);
+        $reservation = $ledger->reserveAgentRun($empresa, "agent_run:{$correlationId}", $agent->id, $correlationId);
+        if (!$reservation) {
+            return $this->blocked($conversation,
+                $this->policy->blockedReason($empresa, UsageRecord::METRIC_AGENT_RUN) ?? 'monthly_quota_denied');
+        }
+
         $run = AgentRun::create([
             'empresa_id' => $conversation->empresa_id,
             'agent_id' => $agent->id,
@@ -197,8 +203,8 @@ RULES;
         $tracked = app(UsageMeter::class)->trackCost(function () use ($conversation, $agent, $run, $version, $incomingText, $started) {
             try {
                 return $this->ask($conversation, $agent, $run, $version->config, $incomingText, $started);
-            } catch (BudgetExceeded) {
-                return ['mensagem' => '', 'handoff' => true, 'erro' => 'daily_budget_denied', 'status' => 'failed'];
+            } catch (BudgetExceeded $e) {
+                return ['mensagem' => '', 'handoff' => true, 'erro' => $e->reason, 'status' => 'failed', 'budget_denied' => true];
             } catch (\Throwable $e) {
                 Log::warning('Agent run failed', ['agent_run_id' => $run->id, 'exception' => $e::class]);
 
@@ -219,20 +225,13 @@ RULES;
             'custo_usd' => $runCostUsd,
         ]);
 
-        app(UsageLedgerService::class)->record(
-            empresa: $empresa,
-            idempotencyKey: "agent_run:{$run->correlation_id}",
-            metric: UsageRecord::METRIC_AGENT_RUN,
-            quantity: 1,
-            unitCostUsd: $runCostUsd,
-            agentId: $agent->id,
-            model: $run->modelo,
-            correlationId: $run->correlation_id,
-            metadata: ['status' => $runStatus, 'handoff' => $answer['handoff']],
+        $denied = $answer['budget_denied'] ?? false;
+        $ledger->settleAgentRun(
+            $reservation, $runCostUsd, $run->modelo, ['status' => $runStatus, 'handoff' => $answer['handoff']], $denied,
         );
 
-        if (($answer['erro'] ?? null) === 'daily_budget_denied') {
-            return $this->blocked($conversation, 'daily_budget_denied', $run);
+        if ($denied) {
+            return $this->blocked($conversation, $answer['erro'], $run);
         }
 
         if ($silent && $conversation->whatsappChannel?->agent_id) {
@@ -405,28 +404,16 @@ RULES;
         return app(AgentRouter::class)->agentFor($conversation, Agent::TIPO_ATENDIMENTO);
     }
 
-    private function blockedReason(?Empresa $empresa, string $metric): ?string
-    {
-        if (app(KillSwitchService::class)->isHalted($empresa, KillSwitchService::SCOPE_AGENT_ENGINE)) {
-            return 'agent_kill_switch';
-        }
-
-        return $empresa ? app(UsageLedgerService::class)->checkQuota($empresa, $metric)['reason'] : null;
-    }
-
     private function blocked(Conversation $conversation, string $reason, ?AgentRun $run = null): array
     {
-        app(AuditLogger::class)->record(
-            'agent.reply_blocked', empresa: $conversation->empresa, targetType: 'conversation',
-            targetId: $conversation->id, context: ['reason' => $reason], correlationId: $run?->correlation_id,
-        );
+        $this->policy->auditBlock($conversation, $reason, $run?->correlation_id);
 
         return ['mensagem' => 'Vou encaminhar sua mensagem para nossa equipe.', 'handoff' => true, 'engine' => 'blocked'];
     }
 
     private function legacy(Conversation $conversation, string $incomingText, ?AgentRun $run = null): array
     {
-        if ($run && ($reason = $this->blockedReason($conversation->empresa, UsageRecord::METRIC_AGENT_RUN))) {
+        if ($reason = $this->policy->blockedReason($conversation->empresa, $run ? UsageRecord::METRIC_AGENT_RUN : UsageRecord::METRIC_LEGACY_REPLY)) {
             return $this->blocked($conversation, $reason, $run);
         }
 

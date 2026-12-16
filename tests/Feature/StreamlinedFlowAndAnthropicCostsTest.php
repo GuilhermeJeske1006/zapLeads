@@ -85,10 +85,9 @@ class StreamlinedFlowAndAnthropicCostsTest extends TestCase
         ]);
         app(AgentService::class)->publish($agent);
 
-        // Set a very low monthly cost cap ($0.0005) so 1 run exceeds it and blocks the 2nd run.
-        TenantQuota::create([
+        $quota = TenantQuota::create([
             'empresa_id' => $empresa->id,
-            'monthly_cost_usd_limit' => 0.0005,
+            'monthly_cost_usd_limit' => 1.00,
         ]);
 
         $this->fakeClaude([
@@ -117,7 +116,8 @@ class StreamlinedFlowAndAnthropicCostsTest extends TestCase
         $record = UsageRecord::where('empresa_id', $empresa->id)->where('metric', UsageRecord::METRIC_AGENT_RUN)->sole();
         $this->assertEqualsWithDelta(0.002, (float) $record->total_cost_usd, 1e-6);
 
-        // The recorded cost blocks the next reply before either model is called.
+        // Lowering the cap below settled spending blocks the next reply.
+        $quota->update(['monthly_cost_usd_limit' => 0.0005]);
         $second = app(AgentEngine::class)->reply($conversation, 'Ainda tem vaga?');
         $this->assertSame('blocked', $second['engine']);
         $this->assertTrue($second['handoff']);

@@ -19,8 +19,11 @@ return new class extends Migration
             $table->unique(['empresa_id', 'channel_scope_id', 'telefone_e164'], 'conversations_scoped_e164_unique');
         });
 
-        Schema::table('conversations', function (Blueprint $table) {
-            $table->dropUnique('conversations_empresa_id_telefone_unique');
+        $hasLegacyPhoneIndex = Schema::hasIndex('conversations', 'conversations_empresa_id_telefone_unique', 'unique');
+        Schema::table('conversations', function (Blueprint $table) use ($hasLegacyPhoneIndex) {
+            if ($hasLegacyPhoneIndex) {
+                $table->dropUnique('conversations_empresa_id_telefone_unique');
+            }
             $table->dropUnique(['empresa_id', 'telefone_e164']);
         });
     }
