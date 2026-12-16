@@ -2,6 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Services\Workflows\WorkflowService;
+use App\Services\Agents\AgentService;
+use App\Livewire\Admin\EditCompanyWithAi;
+use InvalidArgumentException;
+use App\Services\Admin\StudioDraftGenerator;
 use Anthropic\Client as AnthropicClient;
 use App\Livewire\Platform\AgentsManager;
 use App\Livewire\Platform\DomainsManager;
@@ -144,6 +149,71 @@ class SuperadminCrudCompletenessTest extends TestCase
         $this->assertFalse((bool) $workflow->fresh()->ativo);
         $form->call('deleteWorkflow', $workflow->id)->assertHasNoErrors();
         $this->assertModelMissing($workflow);
+    }
+
+    public function test_workflow_ai_revision_keeps_existing_agent_steps_and_refuses_new_ones(): void
+    {
+        $empresa = $this->company();
+        $decision = ['type' => 'ai_decision', 'prompt' => 'Classifique.', 'routes' => ['fim' => 'fim'], 'fallback_step' => 'fim', 'agent_id' => 15];
+        $current = ['entry_step' => 'classificar', 'steps' => ['classificar' => $decision, 'fim' => ['type' => 'end']]];
+        $kept = $current;
+        unset($kept['steps']['classificar']['agent_id']);
+        $added = $current;
+        $added['steps']['outra'] = $decision;
+        $this->fakeClaude(array_map(fn (array $definition) => [
+            'name' => 'Triagem', 'trigger' => 'message.received', 'definition_json' => json_encode($definition),
+        ], [$kept, $added]));
+        $this->actingAs($this->superadmin());
+        $generate = fn () => app(StudioDraftGenerator::class)->generate($empresa, 'workflow', 'Ajuste o texto da decisão.', [
+            'name' => 'Triagem', 'trigger' => 'message.received', 'definition_json' => json_encode($current),
+        ]);
+
+        $this->assertSame(15, json_decode($generate()['definition_json'], true)['steps']['classificar']['agent_id']);
+        $this->expectException(InvalidArgumentException::class);
+        $generate();
+    }
+
+    public function test_company_editor_changes_company_workflow_and_agent_in_one_preview(): void
+    {
+        $empresa = $this->company();
+        $definition = ['entry_step' => 'inicio', 'steps' => ['inicio' => ['type' => 'end']]];
+        $workflow = app(WorkflowService::class)->create($empresa, 'Triagem', $definition);
+        app(WorkflowService::class)->publish($workflow);
+        $agent = app(AgentService::class)->create($empresa, 'Alex', ['instrucoes' => 'Atenda bem.', 'tom' => 'formal']);
+        app(AgentService::class)->publish($agent);
+        $revised = ['entry_step' => 'esperar', 'steps' => [
+            'esperar' => ['type' => 'wait', 'minutes' => 30, 'next' => 'inicio'], 'inicio' => ['type' => 'end'],
+        ]];
+        $payloads = [
+            ['changes' => [['field' => 'cidade', 'value' => 'Curitiba']],
+                'workflows' => [['id' => $workflow->id, 'pedido' => 'Espere 30 minutos.']],
+                'agents' => [['id' => $agent->id, 'pedido' => 'Tom informal.']], 'fora_do_escopo' => ''],
+            ['name' => 'Triagem', 'trigger' => 'message.received', 'definition_json' => json_encode($revised)],
+            ['nome' => 'Alex', 'tipo' => 'atendimento', 'objetivo' => '', 'tom' => 'informal', 'instrucoes' => 'Atenda bem.',
+                'tier' => 'quality', 'catalogo' => true, 'handoff' => true, 'max_caracteres' => 300],
+        ];
+        $this->fakeClaude([...$payloads, ...$payloads]);
+
+        $editor = Livewire::actingAs($this->superadmin())->test(EditCompanyWithAi::class, ['empresa' => $empresa])
+            ->set('aiEditBriefing', 'Cidade Curitiba, Alex informal e triagem espera 30 minutos.')
+            ->call('generatePreview')->call('generateNext')->call('generateNext')
+            ->assertHasNoErrors()
+            ->assertSet('pending', [])
+            ->assertSee('Passo esperar')
+            ->assertSee('informal');
+        $this->assertNull($empresa->fresh()->cidade);
+        $this->assertSame(1, $agent->versions()->count());
+
+        // Someone edits the agent after the preview: nothing at all is saved.
+        app(AgentService::class)->rename($agent, 'Alexandre');
+        $editor->call('applyAndPublish')->assertHasErrors('aiEditBriefing')->assertSet('drafts', []);
+        $this->assertNull($empresa->fresh()->cidade);
+        $this->assertSame(1, $workflow->versions()->count());
+
+        $editor->call('generatePreview')->call('generateNext')->call('generateNext')->call('applyAndPublish')->assertHasNoErrors();
+        $this->assertSame('Curitiba', $empresa->fresh()->cidade);
+        $this->assertSame('informal', $agent->fresh()->versions()->find($agent->fresh()->published_version_id)->config['tom']);
+        $this->assertSame('esperar', $workflow->fresh()->publishedVersion()->definition['entry_step']);
     }
 
     public function test_integration_and_tool_are_edited_by_hand_and_ai_and_deleted_when_paused(): void

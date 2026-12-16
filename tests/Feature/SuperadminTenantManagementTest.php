@@ -31,7 +31,8 @@ class SuperadminTenantManagementTest extends TestCase
         $briefing = 'Mude a cidade para Curitiba e a oferta para Consultoria.';
         $this->mock(AiAutoSetupService::class)->shouldReceive('transcribeAudio')->once()->andReturn($briefing);
         $this->mock(AIService::class)->shouldReceive('structured')->once()
-            ->withArgs(fn ($tier, $system, $prompt) => str_contains($prompt, $briefing)
+            ->withArgs(fn ($tier, $system, $prompt) => str_contains($system, 'Canais WhatsApp')
+                && str_contains($prompt, $briefing)
                 && str_contains($prompt, 'Empresa alvo')
                 && !str_contains($prompt, 'sk-ant-test-secret'))
             ->andReturn(['changes' => [

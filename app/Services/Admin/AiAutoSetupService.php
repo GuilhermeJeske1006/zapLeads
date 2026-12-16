@@ -816,7 +816,7 @@ SYS;
 
         $result = app(UsageMeter::class)->within(
             ['empresa_id' => $empresa->id, 'origem' => 'setup_ia'],
-            fn () => $this->ai->structured('quality', $system, $prompt, $schema, 2000, 'low'),
+            fn () => $this->ai->structured('quality', $system, $prompt, $schema, $current === null ? 2000 : 4000, 'low'),
         );
 
         if (!is_array($result) || empty(trim((string) ($result['instrucoes'] ?? '')))) {

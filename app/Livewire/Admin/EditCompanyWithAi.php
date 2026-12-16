@@ -5,10 +5,13 @@ namespace App\Livewire\Admin;
 use App\Http\Requests\UpdateEmpresaRequest;
 use App\Livewire\Concerns\UsesAiBriefing;
 use App\Models\Empresa;
+use App\Services\Admin\StudioDraftGenerator;
+use App\Services\Admin\StudioRevision;
 use App\Services\Operations\AuditLogger;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -47,79 +50,145 @@ class EditCompanyWithAi extends Component
     #[Locked]
     public array $original = [];
 
+    /** Workflow and agent previews (StudioRevision::draft). */
+    #[Locked]
+    public array $drafts = [];
+
+    /** Items of the plan not drafted yet: one request each, so none runs into a timeout. */
+    #[Locked]
+    public array $pending = [];
+
+    #[Locked]
+    public array $notes = [];
+
+    #[Locked]
+    public string $request = '';
+
     public string $feedback = '';
 
     public function generatePreview(): void
     {
         abort_unless(auth()->user()?->isMasterAdmin(), 403);
-        $this->reset('changes', 'original', 'feedback');
+        $this->discardPreview();
+        set_time_limit(180);
         $current = [];
         foreach (self::LABELS as $field => $label) {
             $current[$field] = $this->value($this->empresa, $field);
         }
-        $briefing = $this->aiEditBriefing;
-        $draft = $this->revisionFromBriefing('company_settings', $current);
-        if ($draft === null) {
-            return;
-        }
-        $this->aiEditBriefing = $briefing;
 
-        $changes = array_filter($draft, fn ($value, $field) => $value !== $current[$field], ARRAY_FILTER_USE_BOTH);
-        if ($changes === []) {
-            $this->feedback = 'Nenhuma alteração encontrada. Descreva os dados da empresa que deseja alterar.';
+        try {
+            $plan = app(StudioDraftGenerator::class)->plan($this->empresa, $this->aiEditBriefing, $current);
+        } catch (InvalidArgumentException $e) {
+            $this->addError('aiEditBriefing', $e->getMessage());
 
             return;
         }
-        if ($this->validateChanges($changes, $this->empresa) === null) {
+
+        $changes = array_filter($plan['changes'], fn ($value, $field) => $value !== $current[$field], ARRAY_FILTER_USE_BOTH);
+        if ($changes !== [] && $this->validateChanges($changes, $this->empresa) === null) {
             return;
+        }
+        if ($plan['fora_do_escopo'] !== '') {
+            $this->notes[] = 'Fora desta caixa: '.$plan['fora_do_escopo'];
         }
 
         $this->changes = $changes;
         $this->original = array_intersect_key($current, $changes);
+        $this->pending = $plan['itens'];
+        $this->request = trim($this->aiEditBriefing);
+
+        if ($this->pending !== []) {
+            $this->js('$wire.generateNext()');
+        } elseif ($this->changes === []) {
+            $this->addError('aiEditBriefing', 'Nenhuma alteração encontrada. Diga o que mudar nos dados da empresa, em um fluxo ou em um agente.');
+        }
+    }
+
+    public function generateNext(StudioRevision $revision): void
+    {
+        abort_unless(auth()->user()?->isMasterAdmin(), 403);
+        if ($this->pending === []) {
+            return;
+        }
+        set_time_limit(180);
+        $item = array_shift($this->pending);
+
+        try {
+            $draft = $revision->draft($this->empresa, $item, $this->request);
+            if ($draft === null) {
+                $this->notes[] = "{$item['titulo']}: a IA não propôs mudança.";
+            } else {
+                $this->drafts[] = $draft;
+            }
+        } catch (InvalidArgumentException $e) {
+            $this->notes[] = "{$item['titulo']}: {$e->getMessage()}";
+        }
+
+        if ($this->pending !== []) {
+            $this->js('$wire.generateNext()');
+        } elseif ($this->changes === [] && $this->drafts === []) {
+            $this->addError('aiEditBriefing', 'Nenhuma alteração gerada. Veja os avisos abaixo.');
+        }
     }
 
     public function discardPreview(): void
     {
         abort_unless(auth()->user()?->isMasterAdmin(), 403);
-        $this->reset('changes', 'original', 'feedback');
+        $this->reset('changes', 'original', 'drafts', 'pending', 'notes', 'request', 'feedback');
         $this->resetErrorBag('aiEditBriefing');
     }
 
-    public function applyPreview(AuditLogger $audit): void
+    /** Company data applies at once; workflows and agents are saved as drafts. */
+    public function applyPreview(AuditLogger $audit, StudioRevision $revision): void
+    {
+        $this->apply($audit, $revision, publish: false);
+    }
+
+    public function applyAndPublish(AuditLogger $audit, StudioRevision $revision): void
+    {
+        $this->apply($audit, $revision, publish: true);
+    }
+
+    private function apply(AuditLogger $audit, StudioRevision $revision, bool $publish): void
     {
         abort_unless(auth()->user()?->isMasterAdmin(), 403);
-        if ($this->changes === []) {
+        if ($this->pending !== [] || ($this->changes === [] && $this->drafts === [])) {
             return;
         }
         $this->resetErrorBag('aiEditBriefing');
 
         try {
-            $saved = DB::transaction(function () use ($audit): bool {
+            $saved = DB::transaction(function () use ($audit, $revision, $publish): bool {
                 $empresa = Empresa::query()->lockForUpdate()->findOrFail($this->empresa->id);
-                foreach ($this->original as $field => $value) {
-                    if ($this->value($empresa, $field) !== $value) {
-                        $this->discardPreview();
-                        $this->addError('aiEditBriefing', 'Os dados mudaram desde a prévia. Gere outra prévia para revisar as alterações.');
+                $stale = collect($this->original)->contains(fn ($value, $field) => $this->value($empresa, $field) !== $value)
+                    || collect($this->drafts)->contains(fn ($d) => $revision->fingerprint($empresa, $d['tipo'], $d['id']) !== $d['base']);
+                if ($stale) {
+                    $this->discardPreview();
+                    $this->addError('aiEditBriefing', 'Os dados mudaram desde a prévia. Gere outra prévia para revisar as alterações.');
 
-                        return false;
-                    }
-                }
-
-                $data = $this->validateChanges($this->changes, $empresa);
-                if ($data === null) {
                     return false;
                 }
 
-                $empresa->update($data);
-                $audit->record(
-                    action: 'superadmin.tenant_settings_updated',
-                    actor: auth()->user(),
-                    empresa: $empresa,
-                    targetType: 'empresa',
-                    targetId: $empresa->id,
-                    context: ['source' => 'ai', 'fields' => array_keys($this->changes)],
-                    ipAddress: request()->ip(),
-                );
+                if ($this->changes !== []) {
+                    $data = $this->validateChanges($this->changes, $empresa);
+                    if ($data === null) {
+                        return false;
+                    }
+                    $empresa->update($data);
+                    $audit->record(
+                        action: 'superadmin.tenant_settings_updated',
+                        actor: auth()->user(),
+                        empresa: $empresa,
+                        targetType: 'empresa',
+                        targetId: $empresa->id,
+                        context: ['source' => 'ai', 'fields' => array_keys($this->changes)],
+                        ipAddress: request()->ip(),
+                    );
+                }
+
+                foreach ($this->drafts as $draft) {
+                    $revision->apply($empresa, $draft, $publish, auth()->user(), request()->ip());
+                }
 
                 return true;
             });
@@ -127,10 +196,18 @@ class EditCompanyWithAi extends Component
             $this->addError('aiEditBriefing', 'O slug já está em uso. Peça outro slug e gere uma nova prévia.');
 
             return;
+        } catch (InvalidArgumentException $e) {
+            $this->addError('aiEditBriefing', 'Nada foi salvo: '.$e->getMessage());
+
+            return;
         }
 
         if ($saved) {
-            session()->flash('success', __('messages.empresa_updated'));
+            session()->flash('success', match (true) {
+                $this->drafts === [] => __('messages.empresa_updated'),
+                $publish => 'Alterações aplicadas e publicadas.',
+                default => 'Alterações salvas. Fluxos e agentes ficaram em rascunho: publique nas abas quando quiser.',
+            });
             $this->redirectRoute('admin.tenants.studio', ['empresa' => $this->empresa, 'tab' => 'dados']);
         }
     }

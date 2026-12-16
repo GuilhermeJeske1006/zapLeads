@@ -2,6 +2,7 @@
 
 namespace App\Services\Admin;
 
+use App\Models\Agent;
 use App\Models\CustomFieldDefinition;
 use App\Models\Empresa;
 use App\Models\Integration;
@@ -59,7 +60,7 @@ class StudioDraftGenerator
     ];
 
     /** Kinds that can only be edited (there is a single record per empresa). */
-    private const EDIT_ONLY = ['sales_profile', 'company_settings'];
+    private const EDIT_ONLY = ['sales_profile'];
 
     public function __construct(private readonly AIService $ai, private readonly AiAutoSetupService $setup) {}
 
@@ -74,9 +75,6 @@ class StudioDraftGenerator
             throw new InvalidArgumentException($current === null
                 ? 'Descreva o que deseja criar em 8 a 4.000 caracteres.'
                 : 'Descreva o que deseja alterar em 8 a 4.000 caracteres.');
-        }
-        if ($kind === 'company_settings' && $current !== null) {
-            return $this->companyChanges($empresa, $briefing, $current);
         }
         if ($kind !== 'agent' && !isset(self::FORMS[$kind])) {
             throw new InvalidArgumentException('Tipo de prévia desconhecido.');
@@ -95,7 +93,7 @@ class StudioDraftGenerator
             case 'workflow':
                 $toolNames = Tool::where('empresa_id', $empresa->id)->where('ativo', true)->orderBy('name')->limit(80)->pluck('name')->all();
                 $rules['trigger'][] = Rule::in(Workflow::TRIGGERS);
-                $instructions .= $this->workflowInstructions($toolNames);
+                $instructions .= $this->workflowInstructions($toolNames, $current !== null);
                 break;
             case 'integration':
                 $rules['auth_type'][] = Rule::in([Integration::AUTH_NONE, Integration::AUTH_BEARER, Integration::AUTH_API_KEY]);
@@ -120,7 +118,9 @@ class StudioDraftGenerator
             ['empresa_id' => $empresa->id, 'origem' => 'setup_ia'],
             fn () => $this->ai->structured('quality', 'Você gera prévias editáveis no superadmin ZapLeads. ' . $instructions
                 . ($current === null ? '' : ' ' . self::EDIT_INSTRUCTIONS),
-                self::prompt($briefing, $current), $schema, 3500, 'low'),
+                self::prompt($briefing, $current), $schema,
+                // An edit repeats the whole record: a long workflow needs the room.
+                $kind === 'workflow' && $current !== null ? 8000 : 3500, 'low'),
         );
         $validator = Validator::make(array_intersect_key($result ?? [], $types), $rules);
         if ($validator->fails()) {
@@ -131,7 +131,7 @@ class StudioDraftGenerator
             $data = $validator->validated();
 
             return match ($kind) {
-                'workflow' => $this->workflow($data, $toolNames),
+                'workflow' => $this->workflow($data, $toolNames, $current),
                 'integration' => $this->integration($data),
                 'tool' => $this->tool($data),
                 default => $data,
@@ -141,34 +141,60 @@ class StudioDraftGenerator
         }
     }
 
-    private function companyChanges(Empresa $empresa, string $briefing, array $current): array
+    /**
+     * What a request about an existing company changes: its own data, and which workflows and
+     * agents need a revision (each drafted later by StudioRevision).
+     *
+     * @param  array<string, mixed>  $current  company fields, no secrets
+     * @return array{changes: array<string, ?string>, itens: list<array{tipo: string, id: int, titulo: string, pedido: string}>, fora_do_escopo: string}
+     */
+    public function plan(Empresa $empresa, string $briefing, array $current): array
     {
-        $schema = [
-            'type' => 'object',
-            'properties' => [
-                'changes' => [
-                    'type' => 'array',
-                    'items' => [
-                        'type' => 'object',
-                        'properties' => [
-                            'field' => ['type' => 'string', 'enum' => array_keys($current)],
-                            'value' => ['type' => ['string', 'null']],
-                        ],
-                        'required' => ['field', 'value'],
-                        'additionalProperties' => false,
-                    ],
-                ],
-            ],
-            'required' => ['changes'],
-            'additionalProperties' => false,
+        $briefing = trim($briefing);
+        if (mb_strlen($briefing) < 8 || mb_strlen($briefing) > 4000) {
+            throw new InvalidArgumentException('Descreva o que deseja alterar em 8 a 4.000 caracteres.');
+        }
+
+        $records = [
+            'workflows' => Workflow::where('empresa_id', $empresa->id)->orderBy('id')->limit(40)->get()
+                ->map(fn (Workflow $w) => ['id' => $w->id, 'nome' => $w->nome, 'gatilho' => $w->trigger_type, 'descricao' => (string) $w->descricao]),
+            'agents' => $empresa->agents()->orderBy('id')->limit(40)->get()
+                ->map(fn (Agent $a) => ['id' => $a->id, 'nome' => $a->nome, 'tipo' => $a->tipo,
+                    'objetivo' => mb_substr((string) ($a->versions()->latest('versao')->first()?->config['objetivo'] ?? ''), 0, 200)]),
         ];
+
+        $object = fn (array $properties) => ['type' => 'object', 'properties' => $properties,
+            'required' => array_keys($properties), 'additionalProperties' => false];
+        $properties = [
+            'changes' => ['type' => 'array', 'items' => $object([
+                'field' => ['type' => 'string', 'enum' => array_keys($current)],
+                'value' => ['type' => ['string', 'null']],
+            ])],
+        ];
+        $prompt = self::prompt(LogRedactor::redact($briefing, maxLength: null), LogRedactor::redact($current, maxLength: null));
+        foreach ($records as $key => $list) {
+            if ($list->isEmpty()) {
+                continue;
+            }
+            $properties[$key] = ['type' => 'array', 'items' => $object([
+                'id' => ['type' => 'integer', 'enum' => $list->pluck('id')->all()],
+                'pedido' => ['type' => 'string'],
+            ])];
+            $prompt .= "\n\n".($key === 'workflows' ? 'FLUXOS' : 'AGENTES').' (JSON):'."\n"
+                .json_encode(LogRedactor::redact($list->all(), maxLength: null), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        $properties['fora_do_escopo'] = ['type' => 'string'];
+
         $result = app(UsageMeter::class)->within(
             ['empresa_id' => $empresa->id, 'origem' => 'setup_ia'],
             fn () => $this->ai->structured(
                 'quality',
-                'Proponha alterações nos dados de uma empresa do ZapLeads. Inclua somente os campos solicitados explicitamente. Não invente fatos nem dados de contato. Use null somente para remover um valor a pedido. Escreva números como texto sem unidades, cores como #RRGGBB e slug em minúsculas com hífens. Se o pedido for ambíguo ou estiver fora dos campos disponíveis, retorne uma lista vazia.',
-                self::prompt(LogRedactor::redact($briefing, maxLength: null), LogRedactor::redact($current, maxLength: null)),
-                $schema,
+                'Planeje alterações numa empresa do ZapLeads. Em changes, proponha os dados da empresa que o pedido manda alterar: somente os campos solicitados explicitamente, sem inventar fatos nem dados de contato. Use null somente para remover um valor a pedido. Escreva números como texto sem unidades, cores como #RRGGBB e slug em minúsculas com hífens. '
+                    .'Em workflows e agents, liste os fluxos e agentes existentes que o pedido manda mudar; em pedido, escreva uma instrução completa do que mudar só naquele item. Uma mudança no jeito de atender ou conversar é do agente; uma mudança em etapas, condições, esperas ou avisos é do fluxo. '
+                    .'A empresa já suporta múltiplos números de WhatsApp e atendentes na seção Canais WhatsApp da aba Dados da Empresa, onde cada número pode usar o mesmo agente e os mesmos fluxos publicados e ter um WhatsApp próprio de transbordo; o campo whatsapp da empresa é apenas o contato principal. '
+                    .'Nada é criado, excluído, ativado ou pausado aqui: em fora_do_escopo, diga em uma frase o que o pedido quer e não cabe nestes campos, fluxos e agentes (orientando para Canais WhatsApp quando pedirem novos números ou atendentes; texto vazio se tudo cabe). Se o pedido for ambíguo, retorne listas vazias.',
+                $prompt,
+                $object($properties),
                 3500,
                 'low',
             ),
@@ -178,18 +204,33 @@ class StudioDraftGenerator
             'changes.*' => ['required', 'array:field,value'],
             'changes.*.field' => ['required', 'string', 'distinct', Rule::in(array_keys($current))],
             'changes.*.value' => ['present', 'nullable', 'string'],
+            'workflows' => ['sometimes', 'array'],
+            'workflows.*.id' => ['required', 'integer', 'distinct', Rule::in($records['workflows']->pluck('id')->all())],
+            'workflows.*.pedido' => ['required', 'string', 'max:4000'],
+            'agents' => ['sometimes', 'array'],
+            'agents.*.id' => ['required', 'integer', 'distinct', Rule::in($records['agents']->pluck('id')->all())],
+            'agents.*.pedido' => ['required', 'string', 'max:4000'],
+            'fora_do_escopo' => ['sometimes', 'nullable', 'string'],
         ]);
         if ($validator->fails()) {
             throw new InvalidArgumentException('A IA não retornou uma prévia válida. Detalhe o pedido e tente novamente.');
         }
+        $data = $validator->validated();
 
         $changes = [];
-        foreach ($validator->validated()['changes'] as $change) {
+        foreach ($data['changes'] as $change) {
             $value = trim($change['value'] ?? '');
             $changes[$change['field']] = $value === '' ? null : $value;
         }
+        $items = [];
+        foreach (['workflows' => ['workflow', 'Fluxo'], 'agents' => ['agent', 'Agente']] as $key => [$type, $label]) {
+            foreach ($data[$key] ?? [] as $item) {
+                $name = $records[$key]->firstWhere('id', (int) $item['id'])['nome'];
+                $items[] = ['tipo' => $type, 'id' => (int) $item['id'], 'titulo' => "{$label}: {$name}", 'pedido' => $item['pedido']];
+            }
+        }
 
-        return $changes;
+        return ['changes' => $changes, 'itens' => $items, 'fora_do_escopo' => trim($data['fora_do_escopo'] ?? '')];
     }
 
     public const EDIT_INSTRUCTIONS = 'Você está alterando um registro existente: devolva o registro completo, aplique somente as mudanças do pedido e repita sem mudança todos os outros valores do REGISTRO ATUAL.';
@@ -208,7 +249,7 @@ class StudioDraftGenerator
         return "REGISTRO ATUAL (JSON):\n{$json}\n\nPEDIDO DE ALTERAÇÃO:\n{$briefing}";
     }
 
-    private function workflowInstructions(array $toolNames): string
+    private function workflowInstructions(array $toolNames, bool $editing): string
     {
         return ' O gatilho deve ser um de ' . implode(', ', Workflow::TRIGGERS)
             . '. definition_json contém entry_step (id inicial) e steps (objeto indexado por IDs em snake_case, no máximo 30 passos). '
@@ -220,22 +261,40 @@ class StudioDraftGenerator
             . '. wait: minutes, next. approval: prompt, next. handoff: motivo, mensagem. end: sem opções. '
             . 'tool: tool, input_map (parâmetro para caminho no estado), save_to, next, on_error. Ferramentas disponíveis: '
             . (implode(', ', $toolNames) ?: 'nenhuma')
-            . '. Vincule apenas ferramentas listadas. Não inclua agent_id, static_input, segredos ou destinos inexistentes. Termine em end ou handoff.';
+            . '. Vincule apenas ferramentas listadas. Não inclua segredos ou destinos inexistentes. Termine em end ou handoff. '
+            . ($editing
+                ? 'Nos passos que já existem, mantenha id, type, agent_id e static_input como estão. Não crie passos ai_decision nem novos agent_id ou static_input.'
+                : 'Não inclua agent_id ou static_input.');
     }
 
-    private function workflow(array $data, array $toolNames): array
+    private function workflow(array $data, array $toolNames, ?array $current): array
     {
         $definition = json_decode($data['definition_json'], true, 20, JSON_THROW_ON_ERROR);
         if (!is_array($definition) || !is_array($definition['steps'] ?? null) || count($definition['steps']) > 30) {
             throw new InvalidArgumentException('A IA precisa propor um fluxo com até 30 passos válidos.');
         }
 
-        foreach ($definition['steps'] as $step) {
-            if (!is_array($step) || isset($step['agent_id']) || isset($step['static_input'])
-                || ($step['type'] ?? null) === 'ai_decision'
-                || (($step['type'] ?? null) === 'tool' && !in_array($step['tool'] ?? null, $toolNames, true))) {
+        // Agent bindings, static inputs and AI decisions are never chosen by the model. Steps that
+        // already exist in the record being edited keep theirs.
+        $existing = json_decode($current['definition_json'] ?? '', true);
+        foreach ($definition['steps'] as $id => &$step) {
+            $before = is_array($step) ? ($existing['steps'][$id] ?? null) : null;
+            if (!is_array($before) || ($before['type'] ?? null) !== ($step['type'] ?? null)
+                || ($before['tool'] ?? null) !== ($step['tool'] ?? null)) {
+                $before = [];
+            }
+            if (!is_array($step)
+                || (isset($step['agent_id']) && $step['agent_id'] !== ($before['agent_id'] ?? null))
+                || (isset($step['static_input']) && $step['static_input'] != ($before['static_input'] ?? null))
+                || (($step['type'] ?? null) === 'ai_decision' && $before === [])
+                || (($step['type'] ?? null) === 'tool' && $before === [] && !in_array($step['tool'] ?? null, $toolNames, true))) {
                 throw new InvalidArgumentException('A prévia usa uma ferramenta ou configuração indisponível. Ajuste o pedido.');
             }
+            $step = array_merge($step, array_intersect_key($before, ['agent_id' => true, 'static_input' => true]));
+        }
+        unset($step);
+        if (isset($existing['layout'])) {
+            $definition['layout'] ??= $existing['layout'];
         }
         $data['definition_json'] = json_encode(WorkflowConfig::normalize($definition), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
