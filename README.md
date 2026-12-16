@@ -23,10 +23,10 @@ Use uma base de desenvolvimento e mantenha credenciais fora do Git. O arquivo `.
 
 ## Projeto e piloto
 
-- No superadmin, gere uma prévia a partir de um briefing. Revise o plano e crie o projeto em rascunho. A criação assistida deixa o bot desligado e as versões de agente e workflow em rascunho.
-- Use o estúdio para simular o atendimento com a base de conhecimento da empresa. A simulação pode consumir IA quando configurada com um modelo real. Ela não envia WhatsApp nem executa ferramentas.
-- Valide canal, opt-out, encaminhamento humano, fila e scheduler. Para domínio personalizado, verifique DNS e TLS.
-- Publique as versões aprovadas e habilite o motor apenas para a empresa piloto. `AGENT_ENGINE_ENABLED`, `AGENT_PROSPECTING_ENABLED`, `AGENT_WORKFLOWS_ENABLED` e `WHITE_LABEL_ENABLED` ficam desligadas por padrão. [Ativação e rollback](docs/evolution/MIGRATION.md)
+- No superadmin, gere uma prévia a partir de um briefing ou use um template no wizard. Crie o projeto em rascunho com o bot desligado e as versões de agente e workflow pendentes de publicação.
+- Na aba **Projeto** do Estúdio, revise a configuração e simule o atendimento com a base de conhecimento da empresa. A simulação pode consumir IA quando configurada com um modelo real. Ela não envia WhatsApp nem executa ferramentas.
+- Publique as versões aprovadas e valide canal, opt-out, encaminhamento humano, fila e scheduler. Para domínio personalizado, verifique DNS e TLS.
+- Inicie o piloto com um canal e um telefone de teste. Confirme a entrega da resposta da versão aprovada para concluir a ativação. Use **Voltar para revisão** para pausar. [Homologação e rollback](docs/evolution/EXECUCAO_PLANO_AGENCIA.md)
 
 As integrações usam ferramentas associadas à empresa. Configure credenciais por empresa, valide parâmetros, defina aprovação para escritas e teste no sandbox do serviço. WuzAPI, WhatsApp Cloud API e Twilio têm contratos distintos de webhook e envio. Confirme o fluxo específico do canal antes da ativação.
 
