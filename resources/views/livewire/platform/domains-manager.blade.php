@@ -47,7 +47,11 @@
                         <div class="flex items-center gap-2">
                             <a href="{{ route('brand.panel.index', $b) }}" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Painel') }}</a>
                             <button type="button" wire:click="editBrand({{ $b->id }})" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Editar') }}</button>
+                            <button type="button" wire:click="deleteBrand({{ $b->id }})"
+                                    wire:confirm="Excluir a marca '{{ $b->nome }}' e seus domínios desativados? Não dá para desfazer."
+                                    class="ui-btn ui-btn-sm ui-btn-danger-soft">{{ __('Excluir') }}</button>
                         </div>
+                        @error("brand.{$b->id}") <p class="ui-error w-full" role="alert">{{ $message }}</p> @enderror
                     </div>
                 @empty
                     <p class="text-xs text-gray-400">{{ __('Nenhuma marca cadastrada.') }}</p>
@@ -204,9 +208,15 @@
                     <div class="flex flex-wrap gap-2">
                         <button type="button" wire:click="verifyDns({{ $d->id }})" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Verificar DNS') }}</button>
                         <button type="button" wire:click="provisionTls({{ $d->id }})" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary text-blue-300">{{ __('Provisionar TLS') }}</button>
-                        <button type="button" wire:click="disableDomain({{ $d->id }})"
-                                wire:confirm="Desativar '{{ $d->hostname }}', revogar TLS e rotacionar o token DNS?"
-                                class="ui-btn ui-btn-sm ui-btn-danger-soft">{{ __('Desativar') }}</button>
+                        @if ($d->status === \App\Models\Domain::STATUS_DISABLED)
+                            <button type="button" wire:click="deleteDomain({{ $d->id }})"
+                                    wire:confirm="Excluir '{{ $d->hostname }}' definitivamente?"
+                                    class="ui-btn ui-btn-sm ui-btn-danger-soft">{{ __('Excluir') }}</button>
+                        @else
+                            <button type="button" wire:click="disableDomain({{ $d->id }})"
+                                    wire:confirm="Desativar '{{ $d->hostname }}', revogar TLS e rotacionar o token DNS?"
+                                    class="ui-btn ui-btn-sm ui-btn-danger-soft">{{ __('Desativar') }}</button>
+                        @endif
                     </div>
                 </div>
 

@@ -67,6 +67,25 @@ class KnowledgeService
         ]);
     }
 
+    public function updateBase(KnowledgeBase $base, string $nome, ?string $descricao = null, ?int $retentionDays = null): KnowledgeBase
+    {
+        $nome = trim($nome);
+        if ($nome === '' || mb_strlen($nome) > 100) {
+            throw new InvalidArgumentException('nome da base de conhecimento é obrigatório (até 100 caracteres).');
+        }
+        if ($retentionDays !== null && ($retentionDays < 1 || $retentionDays > 3650)) {
+            throw new InvalidArgumentException('retention_days deve estar entre 1 e 3650.');
+        }
+
+        $base->update([
+            'nome' => $nome,
+            'descricao' => $descricao !== null && trim($descricao) !== '' ? mb_substr(trim($descricao), 0, 300) : null,
+            'retention_days' => $retentionDays,
+        ]);
+
+        return $base->refresh();
+    }
+
     public function ingest(KnowledgeBase $base, string $titulo, string $content, ?string $sourceRef = null): Document
     {
         $titulo = trim($titulo);

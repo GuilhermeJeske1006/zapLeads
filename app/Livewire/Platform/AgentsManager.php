@@ -221,9 +221,11 @@ class AgentsManager extends Component
         $this->maxCaracteres = (int) ($cfg['max_caracteres'] ?? 300);
         $this->catalogo = (bool) ($cfg['catalogo'] ?? true);
         $this->handoff = (bool) ($cfg['handoff'] ?? true);
-        $this->ferramentas = array_values(array_map('strval', (array) ($cfg['ferramentas'] ?? [])));
-        $this->baseConhecimentoIds = array_values(array_map('intval', (array) ($cfg['base_conhecimento_ids'] ?? [])));
-        $this->delegadosPermitidos = array_values(array_map('intval', (array) ($cfg['delegados_permitidos'] ?? [])));
+        // Only what can still be referenced: a paused or deleted tool, base or delegate would make the draft unsaveable.
+        $allowed = app(AgentService::class)->allowedReferences($agent);
+        $this->ferramentas = array_values(array_intersect(array_map('strval', (array) ($cfg['ferramentas'] ?? [])), $allowed['tools']));
+        $this->baseConhecimentoIds = array_values(array_intersect(array_map('intval', (array) ($cfg['base_conhecimento_ids'] ?? [])), $allowed['bases']));
+        $this->delegadosPermitidos = array_values(array_intersect(array_map('intval', (array) ($cfg['delegados_permitidos'] ?? [])), $allowed['delegates']));
         $this->maxSteps = (int) ($cfg['limites']['max_steps'] ?? 2);
         $this->maxToolCalls = (int) ($cfg['limites']['max_tool_calls'] ?? 0);
         $this->maxDelegations = (int) ($cfg['limites']['max_delegations'] ?? 0);
@@ -407,6 +409,75 @@ class AgentsManager extends Component
         $agent = $this->empresa->agents()->findOrFail($agentId);
         $agent->update(['ativo' => !$agent->ativo]);
         $this->feedback = $agent->ativo ? "Agente '{$agent->nome}' ativado." : "Agente '{$agent->nome}' desativado.";
+    }
+
+    /** Fills the editor with the AI's version of the selected agent. Nothing is saved until "Salvar". */
+    public function reviseAgentWithAi(): void
+    {
+        $this->authorizeAdmin();
+        $agent = $this->selectedAgent();
+        if (!$agent) {
+            return;
+        }
+
+        $spec = $this->revisionFromBriefing('agent', [
+            'nome' => $this->agentNome,
+            'tipo' => $agent->tipo,
+            'objetivo' => $this->objetivo,
+            'tom' => $this->tom,
+            'instrucoes' => $this->instrucoes,
+            'tier' => $this->tier,
+            'catalogo' => $this->catalogo,
+            'handoff' => $this->handoff,
+            'max_caracteres' => $this->maxCaracteres,
+        ]);
+        if ($spec === null) {
+            return;
+        }
+
+        $this->agentNome = $spec['nome'];
+        $this->objetivo = $spec['objetivo'];
+        $this->tom = $spec['tom'];
+        $this->instrucoes = $spec['instrucoes'];
+        $this->tier = $spec['tier'];
+        $this->maxCaracteres = $spec['max_caracteres'];
+        $this->catalogo = $spec['catalogo'];
+        $this->handoff = $spec['handoff'];
+        $this->feedback = 'A IA ajustou o editor. Revise os campos e clique em Salvar Rascunho ou Salvar e Publicar.';
+    }
+
+    public function deleteAgent(int $agentId): void
+    {
+        $this->authorizeAdmin();
+        $this->resetErrorBag('acao');
+        $agent = $this->empresa->agents()->findOrFail($agentId);
+        $nome = $agent->nome;
+
+        try {
+            app(AgentService::class)->delete($agent);
+        } catch (InvalidArgumentException $e) {
+            $this->addError('acao', $e->getMessage());
+
+            return;
+        }
+
+        app(AuditLogger::class)->record(
+            action: 'agent.deleted',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'agent',
+            targetId: $agentId,
+            context: ['nome' => $nome],
+        );
+
+        $next = $this->empresa->agents()->orderBy('id')->first();
+        if ($next) {
+            $this->selectAgent($next->id);
+        } else {
+            $this->selectedAgentId = null;
+            $this->showCreatePanel = true;
+        }
+        $this->feedback = "Agente '{$nome}' excluído.";
     }
 
     public function simulateSelected(): void

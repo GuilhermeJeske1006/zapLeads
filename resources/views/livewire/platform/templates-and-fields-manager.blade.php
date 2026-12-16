@@ -20,10 +20,10 @@
 
             <div class="space-y-2.5">
                 @foreach ($templates as $tpl)
-                    <div wire:key="tpl-{{ $tpl->id }}" class="p-3.5 rounded-xl border border-gray-800 bg-gray-950/40 flex items-start justify-between gap-3">
+                    <div wire:key="tpl-{{ $tpl->id }}" class="p-3.5 rounded-xl border border-gray-800 bg-gray-950/40 flex flex-wrap sm:flex-nowrap items-start justify-between gap-3">
                         <div class="min-w-0">
-                            <p class="text-sm font-medium text-white">{{ $tpl->nome }} <span class="text-xs text-gray-500">({{ $tpl->slug }})</span></p>
-                            <p class="text-xs text-gray-400 mt-1">{{ $tpl->descricao }}</p>
+                            <p class="text-sm font-medium text-white break-words">{{ $tpl->nome }} <span class="text-xs text-gray-500">({{ $tpl->slug }})</span></p>
+                            <p class="text-xs text-gray-400 mt-1 break-words">{{ $tpl->descricao }}</p>
                         </div>
                         @if ($canAdmin)
                             <button type="button" wire:click="applyTemplate('{{ $tpl->slug }}')"
@@ -85,13 +85,13 @@
 
             <div class="space-y-2">
                 @forelse ($fields as $field)
-                    <div wire:key="cf-{{ $field->id }}" class="p-3 rounded-xl border border-gray-800 bg-gray-950/40 flex items-center justify-between gap-2">
-                        <div class="min-w-0">
-                            <p class="text-sm font-medium text-white truncate">
-                                {{ $field->label }}
-                                <span class="text-xs text-gray-500">({{ $field->entity_type }}.{{ $field->key }})</span>
-                            </p>
-                            <p class="text-xs text-gray-400">
+                    <div wire:key="cf-{{ $field->id }}" class="p-3 rounded-xl border border-gray-800 bg-gray-950/40 flex flex-wrap items-center justify-between gap-2">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                                <span class="text-sm font-medium text-white break-words">{{ $field->label }}</span>
+                                <span class="text-xs text-gray-500 break-all">({{ $field->entity_type }}.{{ $field->key }})</span>
+                            </div>
+                            <p class="text-xs text-gray-400 break-words mt-0.5">
                                 tipo: {{ $field->field_type }}
                                 @if ($field->required) · obrigatório @endif
                                 · {{ $field->ativo ? 'ativo' : 'inativo' }}
@@ -101,10 +101,22 @@
                             </p>
                         </div>
                         @if ($canAdmin)
-                            <button type="button" wire:click="toggleField({{ $field->id }})"
-                                    class="ui-btn ui-btn-sm ui-btn-secondary">
-                                {{ $field->ativo ? 'Desativar' : 'Ativar' }}
-                            </button>
+                            <div class="flex shrink-0 gap-1.5">
+                                <button type="button" wire:click="editField({{ $field->id }})" aria-label="Editar o campo {{ $field->label }}"
+                                        class="ui-btn ui-btn-sm ui-btn-secondary">
+                                    {{ __('Editar') }}
+                                </button>
+                                <button type="button" wire:click="toggleField({{ $field->id }})"
+                                        class="ui-btn ui-btn-sm ui-btn-secondary">
+                                    {{ $field->ativo ? 'Desativar' : 'Ativar' }}
+                                </button>
+                                <button type="button" wire:click="deleteField({{ $field->id }})" wire:loading.attr="disabled"
+                                        wire:confirm="Excluir o campo '{{ $field->label }}' e todos os valores preenchidos nele? Esta ação não pode ser desfeita."
+                                        aria-label="Excluir o campo {{ $field->label }}"
+                                        class="ui-btn ui-btn-sm ui-btn-danger-soft">
+                                    {{ __('Excluir') }}
+                                </button>
+                            </div>
                         @endif
                     </div>
                 @empty
@@ -113,15 +125,29 @@
             </div>
 
             @if ($canAdmin)
-                <x-studio-ai-briefing id="field-ai-briefing" label="Descreva o campo personalizado"
-                    placeholder="Ex.: No lead, adicione um campo obrigatório de urgência, com as opções hoje, esta semana e sem prazo."
-                    :actions="['generateFieldDraft' => 'Gerar prévia do campo']" />
+                @if ($editingFieldId)
+                    <x-studio-ai-briefing id="field-ai-edit" label="O que mudar neste campo?" model="aiEditBriefing" audioModel="aiEditAudio"
+                        placeholder="Ex.: Acrescente a opção 'próximo mês' e deixe o campo opcional."
+                        busy="Ajustando…" :actions="['reviseFieldWithAi' => 'Ajustar campo']" />
+                @else
+                    <x-studio-ai-briefing id="field-ai-briefing" label="Descreva o campo personalizado"
+                        placeholder="Ex.: No lead, adicione um campo obrigatório de urgência, com as opções hoje, esta semana e sem prazo."
+                        :actions="['generateFieldDraft' => 'Gerar prévia do campo']" />
+                @endif
                 <form wire:submit="saveCustomField" class="pt-4 border-t border-gray-800 space-y-3">
-                    <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Definir Campo Personalizado') }}</h3>
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ $editingFieldId ? 'Editar campo' : __('Definir Campo Personalizado') }}</h3>
+                        @if ($editingFieldId)
+                            <button type="button" wire:click="cancelFieldEdit" class="ui-btn ui-btn-sm ui-btn-ghost">{{ __('Cancelar edição') }}</button>
+                        @endif
+                    </div>
+                    @if ($editingFieldId)
+                        <p class="ui-hint">Entidade e chave não mudam (os valores já salvos usam essa chave). Mudar o tipo não converte valores antigos.</p>
+                    @endif
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
                             <label for="cf-entity" class="ui-label">{{ __('Entidade') }}</label>
-                            <select id="cf-entity" wire:model="entityType" class="{{ $input }}">
+                            <select id="cf-entity" wire:model="entityType" class="{{ $input }}" @disabled($editingFieldId)>
                                 @foreach ($entityTypes as $et)
                                     <option value="{{ $et }}">{{ $et === 'lead' ? __('Lead / Contato') : __('Conversa') }}</option>
                                 @endforeach
@@ -137,7 +163,7 @@
                         </div>
                         <div>
                             <label for="cf-key" class="ui-label">Chave (snake_case)</label>
-                            <input id="cf-key" type="text" wire:model="fieldKey" placeholder="ex.: tipo_imovel" class="{{ $input }}" @error('fieldKey') aria-invalid="true" aria-describedby="cf-key-error" @enderror>
+                            <input id="cf-key" type="text" wire:model="fieldKey" placeholder="ex.: tipo_imovel" class="{{ $input }}" @if ($editingFieldId) readonly aria-readonly="true" @endif @error('fieldKey') aria-invalid="true" aria-describedby="cf-key-error" @enderror>
                             @error('fieldKey') <p id="cf-key-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                         </div>
                         <div>
@@ -157,7 +183,7 @@
                         {{ __('Campo obrigatório') }}
                     </label>
                     <button type="submit" class="ui-btn ui-btn-sm ui-btn-primary">
-                        {{ __('Salvar Campo') }}
+                        {{ $editingFieldId ? 'Salvar alterações' : __('Salvar Campo') }}
                     </button>
                 </form>
             @endif

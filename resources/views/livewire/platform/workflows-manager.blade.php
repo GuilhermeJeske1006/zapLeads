@@ -20,13 +20,16 @@
             {{ $feedback }}
         </div>
     @endif
+    @error('acao')
+        <div class="ui-alert ui-alert-error" role="alert">{{ $message }}</div>
+    @enderror
 
     <section class="ui-card flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400">
         <span>Disparo automático em mensagens recebidas (<code class="text-gray-300">AGENT_WORKFLOWS_ENABLED</code>):</span>
         <strong class="{{ $workflowsEnabled ? 'text-emerald-300' : 'text-gray-200' }}">{{ $workflowsEnabled ? 'ATIVO (atendimento)' : 'DESLIGADO (manual/agendado)' }}</strong>
     </section>
 
-    <div class="grid grid-cols-1 xl:grid-cols-[14rem_minmax(0,1fr)] gap-4 items-start">
+    <div class="grid grid-cols-1 xl:grid-cols-[16rem_minmax(0,1fr)] gap-4 items-start">
         <section class="ui-card space-y-4">
             <h2 class="text-sm font-semibold text-white">Workflows ({{ $workflows->count() }})</h2>
             <div class="space-y-2">
@@ -37,11 +40,21 @@
                             <p class="text-xs text-gray-400">{{ $wf->trigger_type }} · {{ $wf->published_version_id ? __('Publicado') : __('Rascunho') }} · {{ $wf->ativo ? __('Ativo') : __('Pausado') }}</p>
                         </button>
                         @if ($canAdmin)
-                            <button type="button" wire:click="toggleWorkflow({{ $wf->id }})"
-                                    @if ($wf->ativo) wire:confirm="Pausar o workflow '{{ $wf->nome }}'?" @endif
-                                    class="shrink-0 text-xs px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300">
-                                {{ $wf->ativo ? 'Pausar' : 'Ativar' }}
-                            </button>
+                            <div class="flex shrink-0 flex-col gap-1">
+                                <button type="button" wire:click="toggleWorkflow({{ $wf->id }})"
+                                        @if ($wf->ativo) wire:confirm="Pausar o workflow '{{ $wf->nome }}'?" @endif
+                                        class="ui-btn ui-btn-sm ui-btn-secondary">
+                                    {{ $wf->ativo ? 'Pausar' : 'Ativar' }}
+                                </button>
+                                @unless ($wf->ativo)
+                                    <button type="button" wire:click="deleteWorkflow({{ $wf->id }})" wire:loading.attr="disabled"
+                                            wire:confirm="Excluir o workflow '{{ $wf->nome }}', suas versões e o histórico de execuções? Esta ação não pode ser desfeita."
+                                            aria-label="Excluir o workflow {{ $wf->nome }}"
+                                            class="ui-btn ui-btn-sm ui-btn-danger-soft">
+                                        {{ __('Excluir') }}
+                                    </button>
+                                @endunless
+                            </div>
                         @endif
                     </div>
                 @empty
@@ -144,6 +157,17 @@
                         </button>
                     </form>
                 </details>
+                @if ($canAdmin)
+                    <details class="border-b border-gray-800 pb-4" @if ($errors->has('aiEditBriefing')) open @endif>
+                        <summary class="cursor-pointer text-sm font-medium text-violet-200">Ajustar este fluxo com IA</summary>
+                        <div class="mt-3">
+                            <x-studio-ai-briefing id="workflow-ai-edit" label="O que mudar neste fluxo?" model="aiEditBriefing" audioModel="aiEditAudio"
+                                placeholder="Ex.: Antes de encaminhar, registre uma nota e espere 30 minutos."
+                                busy="Ajustando…" :actions="['reviseWorkflowWithAi' => 'Aplicar ajuste no editor']" />
+                            <p class="ui-hint mt-2">A IA só preenche o editor. Revise e salve o rascunho para valer.</p>
+                        </div>
+                    </details>
+                @endif
                 @include('livewire.platform.partials.workflow-editor')
 
                 <details class="pt-3 border-t border-gray-800 space-y-2">

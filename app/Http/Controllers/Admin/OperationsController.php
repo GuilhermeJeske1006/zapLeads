@@ -12,6 +12,7 @@ use App\Models\Empresa;
 use App\Models\SolutionTemplate;
 use App\Models\TenantQuota;
 use App\Models\User;
+use App\Services\Admin\TenantLifecycle;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\KillSwitchService;
 use App\Services\Operations\ObservabilityService;
@@ -222,6 +223,36 @@ class OperationsController extends Controller
         );
 
         return back()->with('status', "Empresa '{$created->nome}' provisionada a partir do template '{$data['template_slug']}' para {$owner->email}.");
+    }
+
+    public function toggleTenantActive(Request $request, Empresa $empresa, TenantLifecycle $lifecycle): RedirectResponse
+    {
+        $data = $request->validate(['action' => ['required', 'in:deactivate,reactivate']]);
+
+        if ($data['action'] === 'deactivate') {
+            $lifecycle->deactivate($empresa, $request->user());
+            $message = "Empresa '{$empresa->nome}' desativada: catálogo, bots, piloto automático e motor de IA parados.";
+        } else {
+            $lifecycle->reactivate($empresa, $request->user());
+            $message = "Empresa '{$empresa->nome}' reativada. Ligue o bot e o piloto automático de novo quando quiser.";
+        }
+
+        return redirect()->route('admin.tenants.studio', ['empresa' => $empresa, 'tab' => 'dados'])->with('success', $message);
+    }
+
+    public function destroyTenant(Request $request, Empresa $empresa, TenantLifecycle $lifecycle): RedirectResponse
+    {
+        $data = $request->validate(['confirmacao' => ['required', 'string', 'max:120']]);
+        $nome = $empresa->nome;
+
+        try {
+            $lifecycle->delete($empresa, $data['confirmacao'], $request->user());
+        } catch (InvalidArgumentException $e) {
+            return redirect()->route('admin.tenants.studio', ['empresa' => $empresa, 'tab' => 'dados'])
+                ->withErrors(['confirmacao' => $e->getMessage()], 'tenantDeletion');
+        }
+
+        return redirect()->route('admin.tenants.index')->with('success', "Empresa '{$nome}' excluída com todos os seus dados.");
     }
 
     public function toggleKillSwitch(Request $request): RedirectResponse

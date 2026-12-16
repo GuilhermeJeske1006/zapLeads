@@ -61,6 +61,12 @@ class IntegrationsManager extends Component
     public bool $aiIntegrationDraft = false;
 
     #[Locked]
+    public ?int $editingIntegrationId = null;
+
+    #[Locked]
+    public ?int $editingToolId = null;
+
+    #[Locked]
     public bool $aiToolDraft = false;
 
     public string $feedback = '';
@@ -131,7 +137,7 @@ class IntegrationsManager extends Component
         $this->intAuthType = $draft['auth_type'];
         $this->intAuthHeader = $draft['auth_header'];
         $this->intHealthPath = $draft['health_path'];
-        $this->reset('intSecretToken');
+        $this->reset('intSecretToken', 'editingIntegrationId');
         $this->aiIntegrationDraft = true;
         $this->feedback = 'Revise a integração abaixo. Complete a URL e a credencial nos campos próprios.';
     }
@@ -151,6 +157,7 @@ class IntegrationsManager extends Component
         $this->toolInternalAction = $draft['action'];
         $this->toolInputSchemaJson = $draft['schema_json'];
         $this->toolIntegrationId = null;
+        $this->editingToolId = null;
         $this->aiToolDraft = true;
         $this->toolRisk = $this->reviewedToolRisk();
         $this->feedback = 'Revise a ferramenta. Se for HTTP, selecione a integração para autorizar o vínculo.';
@@ -176,16 +183,40 @@ class IntegrationsManager extends Component
             $credentials = ['api_key' => trim($this->intSecretToken)];
         }
 
+        $attributes = [
+            'nome' => $this->intNome,
+            'base_url' => $this->intBaseUrl,
+            'auth_type' => $this->intAuthType,
+            'auth_header' => $this->intAuthHeader ?: null,
+            'credentials' => $credentials,
+            'health_path' => $this->intHealthPath ?: null,
+        ];
+
+        if ($this->editingIntegrationId) {
+            $integration = $this->empresa->integrations()->findOrFail($this->editingIntegrationId);
+            try {
+                $integration = app(IntegrationHub::class)->updateIntegration($integration, $attributes);
+            } catch (InvalidArgumentException $e) {
+                $this->addError('intBaseUrl', $e->getMessage());
+
+                return;
+            }
+            app(AuditLogger::class)->record(
+                action: 'integration.updated',
+                actor: auth()->user(),
+                empresa: $this->empresa,
+                targetType: 'integration',
+                targetId: $integration->id,
+                context: ['nome' => $integration->nome, 'auth_type' => $integration->auth_type, 'credentials_changed' => $credentials !== null],
+            );
+            $this->cancelIntegrationEdit();
+            $this->feedback = "Integração '{$integration->nome}' atualizada.";
+
+            return;
+        }
+
         try {
-            $integration = app(IntegrationHub::class)->createIntegration($this->empresa, [
-                'nome' => $this->intNome,
-                'base_url' => $this->intBaseUrl,
-                'auth_type' => $this->intAuthType,
-                'auth_header' => $this->intAuthHeader ?: null,
-                'credentials' => $credentials,
-                'health_path' => $this->intHealthPath ?: null,
-                'ativo' => !$this->aiIntegrationDraft,
-            ]);
+            $integration = app(IntegrationHub::class)->createIntegration($this->empresa, $attributes + ['ativo' => !$this->aiIntegrationDraft]);
         } catch (InvalidArgumentException $e) {
             $this->addError('intBaseUrl', $e->getMessage());
 
@@ -210,6 +241,171 @@ class IntegrationsManager extends Component
         $this->reset('aiIntegrationDraft');
     }
 
+    public function editIntegration(int $integrationId): void
+    {
+        $this->authorizeAdmin();
+        $integration = $this->empresa->integrations()->findOrFail($integrationId);
+        $this->editingIntegrationId = $integration->id;
+        $this->aiIntegrationDraft = false;
+        $this->intNome = $integration->nome;
+        $this->intBaseUrl = (string) $integration->base_url;
+        $this->intAuthType = (string) $integration->auth_type;
+        $this->intAuthHeader = (string) ($integration->auth_header ?? '');
+        $this->intHealthPath = (string) ($integration->health_path ?? '');
+        $this->intSecretToken = '';
+        $this->resetErrorBag();
+    }
+
+    public function cancelIntegrationEdit(): void
+    {
+        $this->reset('editingIntegrationId', 'intNome', 'intBaseUrl', 'intAuthHeader', 'intSecretToken', 'aiIntegrationDraft');
+        $this->intAuthType = Integration::AUTH_NONE;
+        $this->intHealthPath = '/health';
+        $this->resetErrorBag();
+    }
+
+    /** The AI changes the integration open in the form. Credentials never go to the AI and stay as they are. */
+    public function reviseIntegrationWithAi(): void
+    {
+        $this->authorizeAdmin();
+        if (!$this->editingIntegrationId) {
+            return;
+        }
+        $draft = $this->revisionFromBriefing('integration', [
+            'name' => $this->intNome,
+            'base_url' => $this->intBaseUrl,
+            'auth_type' => $this->intAuthType,
+            'auth_header' => $this->intAuthHeader,
+            'health_path' => $this->intHealthPath,
+        ]);
+        if ($draft === null) {
+            return;
+        }
+
+        $this->intNome = $draft['name'];
+        $this->intBaseUrl = $draft['base_url'] ?: $this->intBaseUrl;
+        $this->intAuthType = $draft['auth_type'];
+        $this->intAuthHeader = $draft['auth_header'];
+        $this->intHealthPath = $draft['health_path'];
+        $this->feedback = 'A IA ajustou a integração no formulário. Revise e clique em Salvar alterações.';
+    }
+
+    public function deleteIntegration(int $integrationId): void
+    {
+        $this->authorizeAdmin();
+        $this->resetErrorBag('acao');
+        $integration = $this->empresa->integrations()->findOrFail($integrationId);
+        $nome = $integration->nome;
+
+        try {
+            app(IntegrationHub::class)->deleteIntegration($integration);
+        } catch (InvalidArgumentException $e) {
+            $this->addError('acao', $e->getMessage());
+
+            return;
+        }
+
+        app(AuditLogger::class)->record(
+            action: 'integration.deleted',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'integration',
+            targetId: $integrationId,
+            context: ['nome' => $nome],
+        );
+        if ($this->editingIntegrationId === $integrationId) {
+            $this->cancelIntegrationEdit();
+        }
+        $this->feedback = "Integração '{$nome}' e suas ferramentas foram excluídas.";
+    }
+
+    public function editTool(int $toolId): void
+    {
+        $this->authorizeAdmin();
+        $tool = $this->empresa->tools()->findOrFail($toolId);
+        $operation = (array) $tool->operation;
+        $this->editingToolId = $tool->id;
+        $this->aiToolDraft = false;
+        $this->toolName = $tool->name;
+        $this->toolDescription = (string) $tool->description;
+        $this->toolHandlerType = (string) $tool->handler_type;
+        $this->toolIntegrationId = $tool->integration_id;
+        $this->toolHttpMethod = (string) ($operation['method'] ?? 'GET');
+        $this->toolHttpPath = (string) ($operation['path'] ?? '/');
+        $this->toolInternalAction = (string) ($operation['action'] ?? 'search_contacts');
+        $this->toolRisk = (string) $tool->risk;
+        $this->toolInputSchemaJson = (string) json_encode($tool->input_schema ?? ['type' => 'object'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        $this->resetErrorBag();
+    }
+
+    public function cancelToolEdit(): void
+    {
+        $this->reset('editingToolId', 'toolName', 'toolDescription', 'toolHandlerType', 'toolIntegrationId', 'toolHttpMethod',
+            'toolHttpPath', 'toolInternalAction', 'toolRisk', 'toolInputSchemaJson', 'aiToolDraft');
+        $this->resetErrorBag();
+    }
+
+    /** The AI changes the tool open in the form; its name stays because agents call it by name. */
+    public function reviseToolWithAi(): void
+    {
+        $this->authorizeAdmin();
+        if (!$this->editingToolId) {
+            return;
+        }
+        $draft = $this->revisionFromBriefing('tool', [
+            'name' => $this->toolName,
+            'description' => $this->toolDescription,
+            'handler' => $this->toolHandlerType,
+            'method' => $this->toolHandlerType === Tool::HANDLER_HTTP ? $this->toolHttpMethod : '',
+            'path' => $this->toolHandlerType === Tool::HANDLER_HTTP ? $this->toolHttpPath : '',
+            'action' => $this->toolHandlerType === Tool::HANDLER_INTERNAL ? $this->toolInternalAction : '',
+            'schema_json' => $this->toolInputSchemaJson,
+        ]);
+        if ($draft === null) {
+            return;
+        }
+
+        $this->toolDescription = $draft['description'];
+        $this->toolHandlerType = $draft['handler'];
+        $this->toolHttpMethod = $draft['method'] ?: 'GET';
+        $this->toolHttpPath = $draft['path'] ?: $this->toolHttpPath;
+        $this->toolInternalAction = $draft['action'] ?: $this->toolInternalAction;
+        $this->toolInputSchemaJson = $draft['schema_json'];
+        if ($this->reviewedToolRisk() === Tool::RISK_WRITE_CRITICAL) {
+            $this->toolRisk = Tool::RISK_WRITE_CRITICAL;
+        }
+        $this->feedback = 'A IA ajustou a ferramenta no formulário. Revise e clique em Salvar alterações.';
+    }
+
+    public function deleteTool(int $toolId): void
+    {
+        $this->authorizeAdmin();
+        $this->resetErrorBag('acao');
+        $tool = $this->empresa->tools()->findOrFail($toolId);
+        $name = $tool->name;
+
+        try {
+            app(IntegrationHub::class)->deleteTool($tool);
+        } catch (InvalidArgumentException $e) {
+            $this->addError('acao', $e->getMessage());
+
+            return;
+        }
+
+        app(AuditLogger::class)->record(
+            action: 'tool.deleted',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'tool',
+            targetId: $toolId,
+            context: ['name' => $name],
+        );
+        if ($this->editingToolId === $toolId) {
+            $this->cancelToolEdit();
+        }
+        $this->feedback = "Ferramenta '{$name}' excluída.";
+    }
+
     public function testIntegration(int $integrationId): void
     {
         $this->authorizeAdmin();
@@ -227,6 +423,7 @@ class IntegrationsManager extends Component
         abort_unless($preset, 404);
 
         $this->aiToolDraft = false;
+        $this->editingToolId = null;
         $this->toolName = $name;
         $this->toolDescription = $preset['description'];
         $this->toolHandlerType = $preset['type'];
@@ -252,6 +449,37 @@ class IntegrationsManager extends Component
         $operation = $this->toolHandlerType === Tool::HANDLER_HTTP
             ? ['method' => $this->toolHttpMethod, 'path' => $this->toolHttpPath]
             : ['action' => $this->toolInternalAction];
+
+        if ($this->editingToolId) {
+            $tool = $this->empresa->tools()->findOrFail($this->editingToolId);
+            try {
+                $tool = app(IntegrationHub::class)->updateTool($tool, [
+                    'description' => $this->toolDescription,
+                    'handler_type' => $this->toolHandlerType,
+                    'integration_id' => $this->toolHandlerType === Tool::HANDLER_HTTP ? $this->toolIntegrationId : null,
+                    'operation' => $operation,
+                    'input_schema' => $schema,
+                    'risk' => $this->toolRisk,
+                    'timeout_seconds' => $tool->timeout_seconds,
+                ]);
+            } catch (InvalidArgumentException $e) {
+                $this->addError('toolName', $e->getMessage());
+
+                return;
+            }
+            app(AuditLogger::class)->record(
+                action: 'tool.updated',
+                actor: auth()->user(),
+                empresa: $this->empresa,
+                targetType: 'tool',
+                targetId: $tool->id,
+                context: ['name' => $tool->name, 'risk' => $tool->risk],
+            );
+            $this->cancelToolEdit();
+            $this->feedback = "Ferramenta '{$tool->name}' atualizada.";
+
+            return;
+        }
 
         try {
             $tool = app(IntegrationHub::class)->registerTool($this->empresa, [

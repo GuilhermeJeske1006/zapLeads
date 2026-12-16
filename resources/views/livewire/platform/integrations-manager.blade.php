@@ -25,6 +25,9 @@
             {{ $message }}
         </div>
     @enderror
+    @error('acao')
+        <div class="ui-alert ui-alert-error" role="alert">{{ $message }}</div>
+    @enderror
 
     {{-- Company-specific Anthropic API Key (platform key used strictly as fallback) --}}
     <section class="ui-card border-violet-500/30 space-y-4">
@@ -87,11 +90,24 @@
                                         class="ui-btn ui-btn-sm ui-btn-secondary">
                                     {{ __('Testar') }}
                                 </button>
+                                <button type="button" wire:click="editIntegration({{ $int->id }})"
+                                        aria-label="Editar a integração {{ $int->nome }}"
+                                        class="ui-btn ui-btn-sm ui-btn-secondary">
+                                    {{ __('Editar') }}
+                                </button>
                                 <button type="button" wire:click="toggleIntegration({{ $int->id }})"
                                         @if ($int->ativo) wire:confirm="Pausar a integração '{{ $int->nome }}'?" @endif
-                                        class="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-amber-300">
+                                        class="ui-btn ui-btn-sm ui-btn-secondary text-amber-300">
                                     {{ $int->ativo ? 'Pausar' : 'Ativar' }}
                                 </button>
+                                @unless ($int->ativo)
+                                    <button type="button" wire:click="deleteIntegration({{ $int->id }})" wire:loading.attr="disabled"
+                                            wire:confirm="Excluir a integração '{{ $int->nome }}', suas credenciais e as ferramentas ligadas a ela? Esta ação não pode ser desfeita."
+                                            aria-label="Excluir a integração {{ $int->nome }}"
+                                            class="ui-btn ui-btn-sm ui-btn-danger-soft">
+                                        {{ __('Excluir') }}
+                                    </button>
+                                @endunless
                             </div>
                         @endif
                     </div>
@@ -101,12 +117,26 @@
             </div>
 
             @if ($canAdmin)
-                <x-studio-ai-briefing id="integration-ai-briefing" label="Descreva a integração ou ferramenta"
-                    placeholder="Ex.: Integre o ERP de estoque com autenticação Bearer. Para consulta, use GET /estoque e receba o SKU."
-                    :actions="['generateIntegrationDraft' => 'Gerar prévia da integração', 'generateToolDraft' => 'Gerar prévia da ferramenta']" />
-                <p class="ui-hint">Insira credenciais no campo Token / Chave do formulário.</p>
+                @if ($editingIntegrationId || $editingToolId)
+                    <x-studio-ai-briefing id="integration-ai-edit" model="aiEditBriefing" audioModel="aiEditAudio"
+                        label="{{ $editingIntegrationId && $editingToolId ? 'O que mudar na integração ou na ferramenta em edição?' : ($editingIntegrationId ? 'O que mudar nesta integração?' : 'O que mudar nesta ferramenta?') }}"
+                        placeholder="Ex.: Troque a autenticação para API Key no header X-Token e use /status como healthcheck."
+                        busy="Ajustando…"
+                        :actions="array_filter(['reviseIntegrationWithAi' => $editingIntegrationId ? 'Ajustar integração' : null, 'reviseToolWithAi' => $editingToolId ? 'Ajustar ferramenta' : null])" />
+                    <p class="ui-hint">A IA não vê nem altera credenciais. Revise o formulário e salve.</p>
+                @else
+                    <x-studio-ai-briefing id="integration-ai-briefing" label="Descreva a integração ou ferramenta"
+                        placeholder="Ex.: Integre o ERP de estoque com autenticação Bearer. Para consulta, use GET /estoque e receba o SKU."
+                        :actions="['generateIntegrationDraft' => 'Gerar prévia da integração', 'generateToolDraft' => 'Gerar prévia da ferramenta']" />
+                    <p class="ui-hint">Insira credenciais no campo Token / Chave do formulário.</p>
+                @endif
                 <form wire:submit="createIntegration" class="pt-4 border-t border-gray-800 space-y-3">
-                    <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Nova Integração') }}</h3>
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ $editingIntegrationId ? 'Editar integração' : __('Nova Integração') }}</h3>
+                        @if ($editingIntegrationId)
+                            <button type="button" wire:click="cancelIntegrationEdit" class="ui-btn ui-btn-sm ui-btn-ghost">{{ __('Cancelar edição') }}</button>
+                        @endif
+                    </div>
                     <div>
                         <label for="int-nome" class="ui-label">{{ __('Nome da integração') }}</label>
                         <input id="int-nome" type="text" wire:model="intNome" placeholder="{{ __('Ex.: ERP Estoque') }}" class="{{ $input }}">
@@ -139,11 +169,15 @@
                     @if ($intAuthType !== 'none')
                         <div>
                             <label for="int-secret" class="ui-label">{{ __('Token / Chave (armazenado criptografado)') }}</label>
-                            <input id="int-secret" type="password" wire:model="intSecretToken" placeholder="••••••••" class="{{ $input }}">
+                            <input id="int-secret" type="password" wire:model="intSecretToken" placeholder="••••••••" autocomplete="off" class="{{ $input }}"
+                                   @if ($editingIntegrationId) aria-describedby="int-secret-hint" @endif>
+                            @if ($editingIntegrationId)
+                                <p id="int-secret-hint" class="ui-hint">Deixe em branco para manter a credencial salva (exigida se mudar o domínio ou a autenticação).</p>
+                            @endif
                         </div>
                     @endif
                     <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-primary w-full">
-                        {{ $aiIntegrationDraft ? 'Salvar integração pausada' : __('Salvar Integração') }}
+                        {{ $editingIntegrationId ? 'Salvar alterações' : ($aiIntegrationDraft ? 'Salvar integração pausada' : __('Salvar Integração')) }}
                     </button>
                 </form>
             @endif
@@ -153,17 +187,34 @@
             <h2 class="text-sm font-semibold text-white">Ferramentas ({{ $tools->count() }})</h2>
             <div class="space-y-2">
                 @forelse ($tools as $tool)
-                    <div wire:key="tool-{{ $tool->id }}" class="p-3 rounded-xl border border-gray-800 flex items-center justify-between gap-2 text-xs">
-                        <div class="min-w-0">
-                            <p class="text-sm font-medium text-white truncate">{{ $tool->name }} <span class="text-gray-400">({{ $riskLabels[$tool->risk] ?? $tool->risk }})</span></p>
-                            <p class="text-gray-400">{{ $tool->description }} · {{ $tool->ativo ? 'Ativa' : 'Pausada' }}</p>
+                    <div wire:key="tool-{{ $tool->id }}" class="p-3 rounded-xl border border-gray-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                                <span class="text-sm font-medium text-white break-all">{{ $tool->name }}</span>
+                                <span class="text-gray-400">({{ $riskLabels[$tool->risk] ?? $tool->risk }})</span>
+                            </div>
+                            <p class="text-gray-400 break-words mt-0.5">{{ $tool->description }} · {{ $tool->ativo ? 'Ativa' : 'Pausada' }}</p>
                         </div>
                         @if ($canAdmin)
-                            <button type="button" wire:click="toggleTool({{ $tool->id }})"
-                                    @if ($tool->ativo) wire:confirm="Pausar a ferramenta '{{ $tool->name }}'?" @endif
-                                    class="shrink-0 px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200">
-                                {{ $tool->ativo ? 'Pausar' : 'Ativar' }}
-                            </button>
+                            <div class="flex shrink-0 gap-1.5">
+                                <button type="button" wire:click="editTool({{ $tool->id }})" aria-label="Editar a ferramenta {{ $tool->name }}"
+                                        class="ui-btn ui-btn-sm ui-btn-secondary">
+                                    {{ __('Editar') }}
+                                </button>
+                                <button type="button" wire:click="toggleTool({{ $tool->id }})"
+                                        @if ($tool->ativo) wire:confirm="Pausar a ferramenta '{{ $tool->name }}'?" @endif
+                                        class="ui-btn ui-btn-sm ui-btn-secondary">
+                                    {{ $tool->ativo ? 'Pausar' : 'Ativar' }}
+                                </button>
+                                @unless ($tool->ativo)
+                                    <button type="button" wire:click="deleteTool({{ $tool->id }})" wire:loading.attr="disabled"
+                                            wire:confirm="Excluir a ferramenta '{{ $tool->name }}' e seus vínculos com agentes? Esta ação não pode ser desfeita."
+                                            aria-label="Excluir a ferramenta {{ $tool->name }}"
+                                            class="ui-btn ui-btn-sm ui-btn-danger-soft">
+                                        {{ __('Excluir') }}
+                                    </button>
+                                @endunless
+                            </div>
                         @endif
                     </div>
                 @empty
@@ -173,15 +224,27 @@
 
             @if ($canAdmin)
                 <form wire:submit="registerTool" class="pt-4 border-t border-gray-800 space-y-3">
-                    <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Registrar Ferramenta') }}</h3>
-                    <div class="flex flex-wrap gap-2" aria-label="Modelos de ferramenta">
-                        @foreach ($toolPresets as $name => $preset)
-                            <button type="button" wire:click="loadToolPreset('{{ $name }}')" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary">{{ $preset['label'] }}</button>
-                        @endforeach
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ $editingToolId ? 'Editar ferramenta' : __('Registrar Ferramenta') }}</h3>
+                        @if ($editingToolId)
+                            <button type="button" wire:click="cancelToolEdit" class="ui-btn ui-btn-sm ui-btn-ghost">{{ __('Cancelar edição') }}</button>
+                        @endif
                     </div>
+                    @unless ($editingToolId)
+                        <div class="flex flex-wrap gap-2" aria-label="Modelos de ferramenta">
+                            @foreach ($toolPresets as $name => $preset)
+                                <button type="button" wire:click="loadToolPreset('{{ $name }}')" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary">{{ $preset['label'] }}</button>
+                            @endforeach
+                        </div>
+                    @endunless
                     <div>
                         <label for="tool-name" class="ui-label">Nome técnico (snake_case)</label>
-                        <input id="tool-name" type="text" wire:model="toolName" placeholder="ex.: consultar_estoque" class="{{ $input }}" @error('toolName') aria-invalid="true" aria-describedby="tool-name-error" @enderror>
+                        <input id="tool-name" type="text" wire:model="toolName" placeholder="ex.: consultar_estoque" class="{{ $input }}"
+                               @if ($editingToolId) readonly aria-readonly="true" @endif
+                               @error('toolName') aria-invalid="true" aria-describedby="tool-name-error" @enderror>
+                        @if ($editingToolId)
+                            <p class="ui-hint">O nome não muda: agentes e fluxos chamam a ferramenta por ele.</p>
+                        @endif
                         @error('toolName') <p id="tool-name-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                     <div>
@@ -247,11 +310,11 @@
                     @endif
                     <div>
                         <label for="tool-schema" class="ui-label">{{ __('JSON Schema de entrada') }}</label>
-                        <textarea id="tool-schema" rows="{{ $aiToolDraft ? 7 : 2 }}" wire:model="toolInputSchemaJson" class="{{ $input }} font-mono text-xs" @error('toolInputSchemaJson') aria-invalid="true" aria-describedby="tool-schema-error" @enderror></textarea>
+                        <textarea id="tool-schema" rows="{{ $aiToolDraft || $editingToolId ? 7 : 2 }}" wire:model="toolInputSchemaJson" class="{{ $input }} font-mono text-xs" @error('toolInputSchemaJson') aria-invalid="true" aria-describedby="tool-schema-error" @enderror></textarea>
                         @error('toolInputSchemaJson') <p id="tool-schema-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                     <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-primary w-full">
-                        {{ $aiToolDraft ? 'Salvar ferramenta pausada' : __('Registrar Ferramenta') }}
+                        {{ $editingToolId ? 'Salvar alterações' : ($aiToolDraft ? 'Salvar ferramenta pausada' : __('Registrar Ferramenta')) }}
                     </button>
                 </form>
 
@@ -259,15 +322,15 @@
                     <form wire:submit="attachTool" class="pt-4 border-t border-gray-800 space-y-2">
                         <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Vincular Ferramenta a Agente') }}</h3>
                         <div class="flex flex-wrap gap-2">
-                            <select aria-label="{{ __('Selecionar agente') }}" wire:model="attachAgentId" class="ui-control ui-control-sm flex-1 min-w-[140px]">
+                            <select aria-label="{{ __('Selecionar agente') }}" wire:model="attachAgentId" class="ui-control ui-control-sm flex-1 min-w-0 basis-36">
                                 <option value="">{{ __('Agente...') }}</option>
                                 @foreach ($agents as $a) <option value="{{ $a->id }}">{{ $a->nome }}</option> @endforeach
                             </select>
-                            <select aria-label="{{ __('Selecionar ferramenta') }}" wire:model="attachToolId" class="ui-control ui-control-sm flex-1 min-w-[140px]">
+                            <select aria-label="{{ __('Selecionar ferramenta') }}" wire:model="attachToolId" class="ui-control ui-control-sm flex-1 min-w-0 basis-36">
                                 <option value="">{{ __('Ferramenta...') }}</option>
                                 @foreach ($tools as $t) <option value="{{ $t->id }}">{{ $t->name }}</option> @endforeach
                             </select>
-                            <button type="submit" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Vincular') }}</button>
+                            <button type="submit" class="ui-btn ui-btn-sm ui-btn-secondary shrink-0">{{ __('Vincular') }}</button>
                         </div>
                     </form>
                 @endif
@@ -276,11 +339,11 @@
                     <div class="pt-3 border-t border-gray-800 space-y-1.5">
                         <p class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Vínculos Ativos') }}</p>
                         @foreach ($bindings as $b)
-                            <div wire:key="bind-{{ $b->agent_id }}-{{ $b->tool_id }}" class="flex items-center justify-between text-xs py-1">
-                                <span class="text-gray-300">{{ $b->agent_nome }} → <strong class="text-white">{{ $b->tool_name }}</strong></span>
+                            <div wire:key="bind-{{ $b->agent_id }}-{{ $b->tool_id }}" class="flex flex-wrap items-center justify-between gap-2 text-xs py-1">
+                                <span class="text-gray-300 min-w-0 break-words">{{ $b->agent_nome }} → <strong class="text-white break-all">{{ $b->tool_name }}</strong></span>
                                 <button type="button" wire:click="detachTool({{ $b->agent_id }}, {{ $b->tool_id }})"
                                         wire:confirm="Desvincular '{{ $b->tool_name }}' de '{{ $b->agent_nome }}'?"
-                                        class="ui-btn ui-btn-sm ui-btn-danger-soft">
+                                        class="ui-btn ui-btn-sm ui-btn-danger-soft shrink-0">
                                     {{ __('Desvincular') }}
                                 </button>
                             </div>
@@ -319,9 +382,9 @@
         <h2 class="text-sm font-semibold text-white">Execuções Ambíguas — Reconciliação ({{ $ambiguousRuns->count() }})</h2>
         @forelse ($ambiguousRuns as $run)
             <div wire:key="ambiguous-{{ $run->id }}" class="p-3 rounded-xl border border-amber-500/30 bg-amber-500/5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div>
-                    <p class="text-white font-medium">ToolRun #{{ $run->id }} · {{ $run->tool_name }}</p>
-                    <p class="text-gray-400">Chave: {{ $run->idempotency_key ?? '—' }} · Erro: {{ $run->erro ?? 'falha ambígua' }}</p>
+                <div class="min-w-0">
+                    <p class="text-white font-medium break-words">ToolRun #{{ $run->id }} · {{ $run->tool_name }}</p>
+                    <p class="text-gray-400 break-all">Chave: {{ $run->idempotency_key ?? '—' }} · Erro: {{ $run->erro ?? 'falha ambígua' }}</p>
                 </div>
                 @if ($canAdmin)
                     <div class="flex gap-2">

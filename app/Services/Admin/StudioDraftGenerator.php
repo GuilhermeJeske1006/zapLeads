@@ -46,18 +46,44 @@ class StudioDraftGenerator
             ['entity' => 'string', 'key' => 'string', 'label' => 'string', 'type' => 'string', 'options_csv' => 'string', 'required' => 'boolean'],
             ['entity' => ['required', 'string'], 'key' => ['required', 'regex:/^[a-z][a-z0-9_]{1,63}$/'], 'label' => 'required|string|max:100', 'type' => ['required', 'string'], 'options_csv' => 'present|string|max:1000', 'required' => 'required|boolean'],
         ],
+        'sales_profile' => [
+            'Escreva o perfil comercial que a IA usa para prospectar e conversar pela empresa. Use só fatos do pedido ou do registro atual; '
+                . 'nunca invente números, clientes, prêmios ou garantias. provas_sociais tem uma prova por linha. Use string vazia quando faltar o dado.',
+            ['nome_vendedor' => 'string', 'descricao_empresa' => 'string', 'tipo_cliente_alvo' => 'string', 'oferta_principal' => 'string',
+                'problema_que_resolve' => 'string', 'diferencial' => 'string', 'provas_sociais' => 'string', 'oferta_de_entrada' => 'string',
+                'segmentos_excluidos' => 'string'],
+            ['nome_vendedor' => 'present|string|max:80', 'descricao_empresa' => 'present|string|max:1000', 'tipo_cliente_alvo' => 'present|string|max:500',
+                'oferta_principal' => 'present|string|max:255', 'problema_que_resolve' => 'present|string|max:1000', 'diferencial' => 'present|string|max:1000',
+                'provas_sociais' => 'present|string|max:3000', 'oferta_de_entrada' => 'present|string|max:255', 'segmentos_excluidos' => 'present|string|max:500'],
+        ],
     ];
+
+    /** Kinds that can only be edited (there is a single record per empresa). */
+    private const EDIT_ONLY = ['sales_profile'];
 
     public function __construct(private readonly AIService $ai, private readonly AiAutoSetupService $setup) {}
 
-    public function generate(Empresa $empresa, string $kind, string $briefing): array
+    /**
+     * @param array<string, mixed>|null $current the record being edited (null = create something new).
+     *                                           It must hold no secrets: it is sent to the model.
+     */
+    public function generate(Empresa $empresa, string $kind, string $briefing, ?array $current = null): array
     {
         $briefing = trim($briefing);
         if (mb_strlen($briefing) < 8 || mb_strlen($briefing) > 4000) {
-            throw new InvalidArgumentException('Descreva o que deseja criar em 8 a 4.000 caracteres.');
+            throw new InvalidArgumentException($current === null
+                ? 'Descreva o que deseja criar em 8 a 4.000 caracteres.'
+                : 'Descreva o que deseja alterar em 8 a 4.000 caracteres.');
         }
+        if ($kind !== 'agent' && !isset(self::FORMS[$kind])) {
+            throw new InvalidArgumentException('Tipo de prévia desconhecido.');
+        }
+        if ($current === null && in_array($kind, self::EDIT_ONLY, true)) {
+            throw new InvalidArgumentException('Esta prévia só edita um registro existente.');
+        }
+        $briefing = LogRedactor::redact($briefing, maxLength: null);
         if ($kind === 'agent') {
-            return $this->setup->generateAgentFromBriefing($empresa, LogRedactor::redact($briefing, maxLength: null));
+            return $this->setup->generateAgentFromBriefing($empresa, $briefing, $current);
         }
 
         [$instructions, $types, $rules] = self::FORMS[$kind];
@@ -89,8 +115,9 @@ class StudioDraftGenerator
             'required' => array_keys($types), 'additionalProperties' => false];
         $result = app(UsageMeter::class)->within(
             ['empresa_id' => $empresa->id, 'origem' => 'setup_ia'],
-            fn () => $this->ai->structured('quality', 'Você gera prévias editáveis no superadmin ZapLeads. ' . $instructions,
-                LogRedactor::redact($briefing, maxLength: null), $schema, 3500, 'low'),
+            fn () => $this->ai->structured('quality', 'Você gera prévias editáveis no superadmin ZapLeads. ' . $instructions
+                . ($current === null ? '' : ' ' . self::EDIT_INSTRUCTIONS),
+                self::prompt($briefing, $current), $schema, 3500, 'low'),
         );
         $validator = Validator::make(array_intersect_key($result ?? [], $types), $rules);
         if ($validator->fails()) {
@@ -109,6 +136,22 @@ class StudioDraftGenerator
         } catch (JsonException|TypeError) {
             throw new InvalidArgumentException('A IA devolveu uma definição inválida. Detalhe o pedido e gere outra prévia.');
         }
+    }
+
+    public const EDIT_INSTRUCTIONS = 'Você está alterando um registro existente: devolva o registro completo, aplique somente as mudanças do pedido e repita sem mudança todos os outros valores do REGISTRO ATUAL.';
+
+    /** @param array<string, mixed>|null $current */
+    public static function prompt(string $briefing, ?array $current): string
+    {
+        if ($current === null) {
+            return $briefing;
+        }
+        $json = json_encode($current, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        if ($json === false || mb_strlen($json) > 24000) {
+            throw new InvalidArgumentException('O registro atual é grande demais para a IA revisar. Edite-o manualmente.');
+        }
+
+        return "REGISTRO ATUAL (JSON):\n{$json}\n\nPEDIDO DE ALTERAÇÃO:\n{$briefing}";
     }
 
     private function workflowInstructions(array $toolNames): string

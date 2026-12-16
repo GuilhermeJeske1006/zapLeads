@@ -9,6 +9,7 @@ use App\Models\Empresa;
 use App\Models\KnowledgeBase;
 use App\Models\SolutionTemplate;
 use App\Models\User;
+use App\Models\Workflow;
 use App\Services\Agency\ProjectDeployment;
 use App\Services\AIService;
 use App\Services\Agents\AgentService;
@@ -25,17 +26,22 @@ use App\Services\WhiteLabel\ModuleRegistry;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use InvalidArgumentException;
+use JsonException;
 use RuntimeException;
 
 /**
- * Turns a free-form text or audio briefing into a complete, ready-to-operate tenant
- * (Empresa + Owner + tailored published AI Agent + Knowledge Base documents + optional Workflow,
- * Custom Fields, Quotas, and White-Label Domain) or into a tailored Agent for an existing company.
+ * Turns a text or audio briefing into a tenant project draft or a tailored agent for an existing company.
  */
 class AiAutoSetupService
 {
+    public const TENANT_BRIEFING_LIMIT = 50000;
+
+    public const TENANT_REVISION_LIMIT = 8000;
+
     private const ALLOWED_AUDIO_MIMES = [
         'audio/ogg', 'application/ogg', 'audio/opus',
         'audio/mpeg', 'audio/mp3',
@@ -123,14 +129,27 @@ class AiAutoSetupService
      */
     public function planTenantFromBriefing(string $briefing): array
     {
-        $briefing = trim($briefing);
-        if (mb_strlen($briefing) < 10) {
-            throw new InvalidArgumentException('Descreva um pouco mais sobre a empresa e o agente (mínimo 10 caracteres).');
-        }
-        $briefing = mb_substr($briefing, 0, 6000);
+        $briefing = self::validateTenantBriefing($briefing);
 
         $this->catalog->syncDefaults();
         $validTemplates = SolutionTemplate::where('ativo', true)->pluck('slug')->push('custom')->values()->all();
+
+        $agentProperties = [
+            'nome' => ['type' => 'string'],
+            'tipo' => ['type' => 'string', 'enum' => [Agent::TIPO_ATENDIMENTO]],
+            'objetivo' => ['type' => 'string'],
+            'tom' => ['type' => 'string'],
+            'instrucoes' => ['type' => 'string'],
+            'tier' => ['type' => 'string', 'enum' => ['quality', 'fast']],
+            'catalogo' => ['type' => 'boolean'],
+            'handoff' => ['type' => 'boolean'],
+        ];
+        $object = static fn (array $properties): array => [
+            'type' => 'object',
+            'properties' => $properties,
+            'required' => array_keys($properties),
+            'additionalProperties' => false,
+        ];
 
         $schema = [
             'type' => 'object',
@@ -152,21 +171,9 @@ class AiAutoSetupService
                 'domain_tipo' => ['type' => 'string', 'enum' => [Domain::TYPE_TENANT_SUBDOMAIN, Domain::TYPE_TENANT_CUSTOM]],
                 'monthly_cost_usd_limit' => self::NULLABLE_NUMBER,
                 'implantation_fee_brl' => self::NULLABLE_NUMBER,
-                'agent' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'nome' => ['type' => 'string'],
-                        'tipo' => ['type' => 'string', 'enum' => [Agent::TIPO_ATENDIMENTO, Agent::TIPO_PROSPECCAO, Agent::TIPO_ESPECIALISTA]],
-                        'objetivo' => ['type' => 'string'],
-                        'tom' => ['type' => 'string'],
-                        'instrucoes' => ['type' => 'string', 'description' => 'Instruções completas e prontas para o agente atender clientes reais da empresa.'],
-                        'tier' => ['type' => 'string', 'enum' => ['quality', 'fast']],
-                        'catalogo' => ['type' => 'boolean'],
-                        'handoff' => ['type' => 'boolean'],
-                    ],
-                    'required' => ['nome', 'tipo', 'objetivo', 'tom', 'instrucoes', 'tier', 'catalogo', 'handoff'],
-                    'additionalProperties' => false,
-                ],
+                'agent' => $object($agentProperties),
+                // Keep the provider grammar compact. Validate the project graph server-side.
+                'project_json' => ['type' => 'string', 'description' => 'Objeto JSON serializado com additional_agents, workflows, suggestions e test_scenarios.'],
                 'knowledge_documents' => [
                     'type' => 'array',
                     'items' => [
@@ -198,28 +205,38 @@ class AiAutoSetupService
                 'resumo_executivo', 'empresa_nome', 'country', 'cidade', 'whatsapp', 'descricao_empresa',
                 'template_slug', 'modulos', 'owner_name', 'owner_email', 'domain_hostname', 'domain_tipo',
                 'monthly_cost_usd_limit', 'implantation_fee_brl', 'agent', 'knowledge_documents',
-                'custom_fields', 'workflow_handoff_keyword',
+                'custom_fields', 'workflow_handoff_keyword', 'project_json',
             ],
             'additionalProperties' => false,
         ];
 
         $system = <<<'SYS'
 Você é um arquiteto de implantação de uma plataforma SaaS de WhatsApp + Agentes IA.
-A partir de um briefing em texto (ou transcrição de áudio) enviado pelo Superadmin, extraia e estruture a configuração completa pronta para criar a empresa, o proprietário, o agente IA personalizado, documentos iniciais da base de conhecimento, campos customizados e domínio opcional.
+A partir do briefing do Superadmin, desenhe um projeto de implantação completo para revisão. Use os processos reais descritos no briefing da empresa e do agente. Adapte os nomes, decisões e instruções ao negócio.
 
 Regras:
 - Nunca invente e-mail ou WhatsApp que não foram mencionados: se não estiver no texto, retorne null.
 - Sempre inclua "dashboard", "leads", "chat", "empresa" em modulos; adicione "agenda", "produtos", "prospeccao", "piloto" conforme o negócio descrito.
-- Escreva agent.instrucoes claras, práticas e específicas para o negócio descrito (sem inventar preços ou garantias que não estejam no briefing).
+- Crie em agent o atendente principal (chave reservada "principal"). Descreva abertura, triagem, perguntas essenciais, quando delegar e quando transferir para humanos.
+- Preencha project_json com UM objeto JSON serializado sem Markdown. O objeto contém as quatro listas additional_agents, workflows, suggestions e test_scenarios.
+- Em additional_agents crie até 4 agentes distintos de acordo com as responsabilidades do briefing. Campos: key, nome, tipo, objetivo, tom, instrucoes, tier, catalogo (booleano) e handoff (booleano). Use key em snake_case, única, e tipo especialista. Use prospeccao para até um deles, apenas se o canal ativo de prospecção fizer parte do pedido.
+- Dê a cada agente objetivo e instruções próprias (até 2500 caracteres por agente), com passos, dados mínimos a coletar, exemplos, limites e saídas esperadas. Não invente preços, horários, garantias ou acesso a sistemas.
 - Extraia apenas fatos concretos citados no briefing (horários, convênios, serviços, políticas, endereço) para knowledge_documents. Gere até 5 documentos curtos e use [] quando faltarem fatos.
 - Use tier "quality" por padrão, ou "fast" se o briefing pedir economia máxima.
 - domain_hostname: apenas o hostname limpo sem https:// (ou null se não foi pedido domínio/link próprio).
-- workflow_handoff_keyword: palavra-chave de transferência imediata para humano se o briefing mencionar alguma (ex: "cancelar", "urgente", "falar com médico"), senão null.
+- Em workflows crie de 1 a 4 fluxos complementares. Cubra as jornadas do briefing, como triagem, qualificação, escalonamento ou revisão humana. Use message.received, lead.created ou manual. Cada fluxo message.received avalia toda mensagem: filtre cedo, termine com end quando inaplicável e evite sobrepor fluxos. Inclua no fluxo os pedidos explícitos de transferência humana. Retorne workflow_handoff_keyword como null.
+- Cada workflow tem nome, objetivo, trigger_type e definition (objeto JSON, não string). Use entry_step e steps (objeto de passos identificados por snake_case), com até 10 passos por fluxo. Todos os destinos devem existir, e cada caminho deve terminar em end ou handoff. Passos aceitos:
+  - condition: field (message para texto de entrada), op (contains, contains_word, eq, neq, in, gt, gte, lt, lte ou exists), value, then, else.
+  - ai_decision: agent_key (principal ou a key de um agente adicional), prompt de classificação, routes (objeto escolha: passo), fallback_step. A decisão classifica e escolhe o caminho. Ela não responde ao cliente.
+  - action: action (log_note, notify_team ou set_state), params e next. Use params.note para log_note e params.message para notify_team.
+  - approval: prompt e next. wait: minutes e next. handoff: motivo e mensagem opcional, sem destino. end: apenas type.
+- Em suggestions liste até 6 usos concretos (titulo, uso e requisitos), incluindo integrações pertinentes, com benefício e pré-requisitos (conexão, permissão ou dado a confirmar). Não invente endpoints nem inclua senhas ou chaves. Se uma ação depende de uma integração, deixe-a como sugestão.
+- Em test_scenarios liste até 6 objetos com mensagem fictícia (mensagem) e resultado de negócio esperado (resultado). Inclua caminhos normais, transferência e dados ausentes quando aplicáveis.
 SYS;
 
         $result = app(UsageMeter::class)->within(
             ['origem' => 'setup_ia'],
-            fn () => $this->ai->structured('quality', $system, "BRIEFING DO SUPERADMIN:\n{$briefing}", $schema, 8192, 'low'),
+            fn () => $this->ai->structured('quality', $system, "BRIEFING DO SUPERADMIN:\n{$briefing}", $schema, 12288, 'low'),
         );
 
         if ($result === null) {
@@ -233,7 +250,119 @@ SYS;
             throw new InvalidArgumentException('Informe o nome comercial da empresa no briefing e gere a prévia novamente.');
         }
 
-        return $this->normalizeTenantPlan($result);
+        return $this->prepareTenantPreview($result + $this->decodeProject($result['project_json'] ?? null));
+    }
+
+    public function reviseTenantPlan(array $plan, string $instructions): array
+    {
+        $schema = [
+            'type' => 'object',
+            'properties' => ['changes_json' => ['type' => 'string']],
+            'required' => ['changes_json'],
+            'additionalProperties' => false,
+        ];
+        $system = <<<'SYS'
+Você revisa um projeto de implantação de WhatsApp e agentes de IA já montado pelo Superadmin.
+Preencha changes_json com um objeto JSON serializado, sem Markdown, contendo só os campos afetados pelo pedido. Use os mesmos nomes e tipos da prévia. Preserve as edições manuais, os valores e as seções fora do pedido. Se o pedido não alterar a prévia, retorne {}.
+Para agent, retorne somente as propriedades que mudaram. Preserve o tipo do atendente principal.
+Para uma lista alterada, retorne a lista inteira, mantendo intactos os itens e propriedades fora do pedido. Preserve as chaves dos agentes adicionais e ajuste as referências dos fluxos se remover um agente. Use até quatro agentes adicionais e quatro fluxos.
+Em workflows, mantenha definition_json como texto JSON para fluxos existentes. Para editar a definição ou criar um fluxo, você pode usar definition como objeto JSON com entry_step e steps. Cada passo deve apontar para destinos existentes e todo caminho deve chegar a end ou handoff. Use até dez passos, com os tipos condition, ai_decision, action, approval, wait, handoff e end. Em ai_decision, use agent_key (principal ou a chave de um agente adicional), prompt, routes e fallback_step. Em action, use log_note, notify_team ou set_state com params e next. Gatilhos permitidos: message.received, lead.created e manual.
+Ideias de integração entram em suggestions como titulo, uso e requisitos. Não inclua segredos, endpoints fictícios ou ferramentas não configuradas. Use mensagem e resultado nos cenários de teste. Nunca invente contatos, preços, horários ou políticas comerciais.
+SYS;
+        $context = json_encode(
+            ['preview' => $plan, 'instructions' => $instructions],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
+        );
+        $result = app(UsageMeter::class)->within(
+            ['origem' => 'setup_ia'],
+            fn () => $this->ai->structured('quality', $system, $context, $schema, 12288, 'low'),
+        );
+        if ($result === null) {
+            throw new InvalidArgumentException('A IA não retornou uma revisão completa. A prévia anterior foi mantida.');
+        }
+
+        $invalid = 'A IA retornou ajustes inválidos. A prévia anterior foi mantida.';
+        try {
+            $changes = json_decode($result['changes_json'] ?? '', true, 32, JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            throw new InvalidArgumentException($invalid, previous: $e);
+        }
+
+        if (!is_array($changes) || array_diff_key($changes, $plan) !== []) {
+            throw new InvalidArgumentException($invalid);
+        }
+        $this->validateRevisionChanges($changes, $invalid);
+        if (isset($changes['agent'])) {
+            $changes['agent'] = array_replace($plan['agent'] ?? [], $changes['agent']);
+        }
+        foreach ($changes['workflows'] ?? [] as $index => $flow) {
+            if (isset($flow['definition'])) {
+                $changes['workflows'][$index]['definition_json'] = json_encode($flow['definition'], JSON_THROW_ON_ERROR);
+            }
+        }
+
+        $revised = $this->prepareTenantPreview(array_replace($plan, $changes));
+        $revised = array_replace($plan, array_intersect_key($revised, $changes));
+        if ($revised === $plan) {
+            throw new InvalidArgumentException('A IA não encontrou ajustes para aplicar. Descreva a mudança desejada com mais detalhes.');
+        }
+
+        return $revised;
+    }
+
+    private function validateRevisionChanges(array $changes, string $message): void
+    {
+        $rules = [
+            'empresa_nome' => 'string|min:2',
+            'country' => 'in:BR,AR',
+            'modulos' => 'array|list',
+            'modulos.*' => [Rule::in(ModuleRegistry::ALL)],
+            'owner_email' => 'nullable|email',
+            'domain_tipo' => [Rule::in([Domain::TYPE_TENANT_SUBDOMAIN, Domain::TYPE_TENANT_CUSTOM])],
+            'monthly_cost_usd_limit' => 'nullable|numeric|min:0',
+            'implantation_fee_brl' => 'nullable|numeric|min:0',
+            'agent' => 'array:nome,tipo,objetivo,tom,instrucoes,tier,catalogo,handoff',
+            'agent.tipo' => [Rule::in([Agent::TIPO_ATENDIMENTO])],
+            'agent.tier' => 'in:quality,fast',
+            'agent.catalogo' => 'boolean',
+            'agent.handoff' => 'boolean',
+            'workflows.*.definition' => 'array',
+            'knowledge_documents.*.titulo' => 'required|string',
+            'knowledge_documents.*.conteudo' => 'required|string',
+            'custom_fields.*.key' => 'required|string',
+            'custom_fields.*.label' => 'required|string',
+            'custom_fields.*.field_type' => 'required|in:string,number,boolean',
+        ];
+        foreach (['resumo_executivo', 'cidade', 'whatsapp', 'descricao_empresa', 'owner_name', 'domain_hostname', 'workflow_handoff_keyword'] as $field) {
+            $rules[$field] = 'nullable|string';
+        }
+        foreach (['additional_agents', 'workflows', 'suggestions', 'test_scenarios', 'knowledge_documents', 'custom_fields'] as $field) {
+            $rules[$field] = 'array|list';
+            $rules[$field . '.*'] = 'array';
+        }
+        if (array_key_exists('template_slug', $changes)) {
+            $rules['template_slug'] = [Rule::in(SolutionTemplate::where('ativo', true)->pluck('slug')->push('custom')->all())];
+        }
+        if (Validator::make($changes, $rules)->fails()
+            || (isset($changes['empresa_nome']) && mb_strlen(trim($changes['empresa_nome'])) < 2)) {
+            throw new InvalidArgumentException($message);
+        }
+    }
+
+    private function prepareTenantPreview(array $raw): array
+    {
+        $plan = $this->normalizeTenantPlan($raw);
+        $project = BriefingProjectPlan::from($plan + $raw);
+
+        return $plan + [
+            'additional_agents' => $project->agents,
+            'workflows' => collect($project->workflows)->map(fn (array $flow) => [
+                'nome' => $flow['nome'],
+                'objetivo' => $flow['objetivo'],
+                'trigger_type' => $flow['trigger_type'],
+                'definition_json' => json_encode($flow['definition'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+            ])->all(),
+        ] + $project->notes;
     }
 
     /**
@@ -248,6 +377,7 @@ SYS;
         if (mb_strlen($empresaNome) < 2) {
             throw new InvalidArgumentException('Nome da empresa inválido no plano gerado.');
         }
+        $design = BriefingProjectPlan::from($plan);
 
         $ownerEmail = strtolower(trim((string) ($plan['owner_email'] ?? '')));
         if ($ownerEmail === '' || !filter_var($ownerEmail, FILTER_VALIDATE_EMAIL)) {
@@ -277,7 +407,8 @@ SYS;
             ];
         }
 
-        $templateSlug = ($plan['template_slug'] ?? 'atendimento') === 'custom' ? null : (string) $plan['template_slug'];
+        $templateSlug = (string) ($plan['template_slug'] ?? 'atendimento');
+        $templateSlug = $templateSlug === 'custom' ? null : $templateSlug;
         $modulos = array_values(array_unique(array_merge(['dashboard'], (array) ($plan['modulos'] ?? ['dashboard', 'leads', 'chat', 'agenda', 'empresa']))));
 
         $quota = [];
@@ -289,7 +420,7 @@ SYS;
             $quota['implantation_status'] = 'pending';
         }
 
-        return DB::transaction(function () use ($plan, $actor, $ownerData, $plainPassword, $templateSlug, $empresaNome, $modulos, $quota) {
+        return DB::transaction(function () use ($plan, $design, $actor, $ownerData, $plainPassword, $templateSlug, $empresaNome, $modulos, $quota) {
             $prov = $this->provisioner->provisionWithOwner($ownerData, $templateSlug, [
                 'empresa_nome' => $empresaNome,
                 'whatsapp' => $plan['whatsapp'] ?? null,
@@ -300,6 +431,7 @@ SYS;
                 'bot_ativo' => false,
                 'agent_engine_ativo' => false,
                 'publish_template' => false,
+                'create_template_workflow' => $design->workflows === [],
                 'create_knowledge_base' => true,
                 'quota' => $quota !== [] ? $quota : null,
             ]);
@@ -346,37 +478,60 @@ SYS;
                 }
             }
 
-            // 3. Create or update the tailored agent draft.
+            // 3. Create the specialists before wiring the primary agent's delegates.
+            $projectAgents = [];
+            $delegateIds = [];
+            foreach ($design->agents as $spec) {
+                $additional = $this->agents->create($empresa, $this->agentName($spec), $this->agentConfig($spec, $empresa, $kb), $spec['tipo']);
+                $projectAgents[$spec['key']] = $additional;
+                if ($additional->tipo === Agent::TIPO_ESPECIALISTA) {
+                    $delegateIds[] = $additional->id;
+                }
+            }
+
             $agentSpec = is_array($plan['agent'] ?? null) ? $plan['agent'] : null;
             /** @var ?Agent $agent */
             $agent = $prov['agent'];
             if ($agentSpec) {
-                $agentConfig = [
-                    'objetivo' => mb_substr(trim((string) ($agentSpec['objetivo'] ?? '')), 0, 300),
-                    'tom' => mb_substr(trim((string) ($agentSpec['tom'] ?? 'cordial e objetivo')), 0, 120),
-                    'instrucoes' => mb_substr(trim((string) ($agentSpec['instrucoes'] ?? AgentService::TEMPLATE_ATENDIMENTO)), 0, 4000),
-                    'tier' => in_array((string) ($agentSpec['tier'] ?? 'quality'), ['quality', 'fast'], true) ? (string) $agentSpec['tier'] : 'quality',
-                    'idioma' => $empresa->locale ?: 'pt_BR',
-                    'catalogo' => (bool) ($agentSpec['catalogo'] ?? false),
-                    'handoff' => (bool) ($agentSpec['handoff'] ?? true),
-                    'base_conhecimento_ids' => $kb ? [$kb->id] : [],
-                ];
-
-                $agentName = mb_substr(trim((string) ($agentSpec['nome'] ?? 'Atendente IA')), 0, 80) ?: 'Atendente IA';
-                $agentTipo = in_array((string) ($agentSpec['tipo'] ?? Agent::TIPO_ATENDIMENTO), [Agent::TIPO_ATENDIMENTO, Agent::TIPO_PROSPECCAO, Agent::TIPO_ESPECIALISTA], true)
-                    ? (string) $agentSpec['tipo']
-                    : Agent::TIPO_ATENDIMENTO;
-
+                $agentConfig = $this->agentConfig($agentSpec, $empresa, $kb);
+                $agentName = $this->agentName($agentSpec);
+                if ($delegateIds !== []) {
+                    $agentConfig['delegados_permitidos'] = $delegateIds;
+                    $agentConfig['limites'] = ['max_steps' => 4, 'max_delegations' => 2];
+                }
                 if ($agent) {
                     $agent = $this->agents->rename($agent, $agentName);
                     $this->agents->saveDraft($agent, $agentConfig);
                 } else {
-                    $agent = $this->agents->create($empresa, $agentName, $agentConfig, $agentTipo);
+                    $type = $agentSpec['tipo'] ?? Agent::TIPO_ATENDIMENTO;
+                    if ($design->agents !== [] || $design->workflows !== []
+                        || !in_array($type, [Agent::TIPO_ATENDIMENTO, Agent::TIPO_PROSPECCAO, Agent::TIPO_ESPECIALISTA], true)) {
+                        $type = Agent::TIPO_ATENDIMENTO;
+                    }
+                    $agent = $this->agents->create($empresa, $agentName, $agentConfig, $type);
                 }
             }
+            if ($agent) {
+                $projectAgents = ['principal' => $agent] + $projectAgents;
+            }
 
-            // 4. Optional deterministic handoff workflow if briefing specified urgent keyword.
+            // 4. Resolve project-local agent keys before creating each workflow draft.
             $workflow = $prov['workflow'];
+            $projectWorkflows = [];
+            foreach ($design->workflows as $spec) {
+                $definition = $spec['definition'];
+                foreach ($definition['steps'] as &$step) {
+                    if (isset($step['agent_key'])) {
+                        $step['agent_id'] = $projectAgents[$step['agent_key']]->id;
+                        unset($step['agent_key']);
+                    }
+                }
+                unset($step);
+                $draft = $this->workflows->create($empresa, $spec['nome'], $definition, $spec['trigger_type']);
+                $draft->update(['descricao' => $spec['objetivo']]);
+                $projectWorkflows[] = $draft;
+            }
+            $workflow ??= $projectWorkflows[0] ?? null;
             $kw = trim((string) ($plan['workflow_handoff_keyword'] ?? ''));
             if ($kw !== '' && !$workflow) {
                 $wfDef = [
@@ -398,6 +553,9 @@ SYS;
                     ],
                 ];
                 $workflow = $this->workflows->create($empresa, 'Triagem Automática', $wfDef, 'message.received');
+            }
+            if ($projectWorkflows === [] && $workflow) {
+                $projectWorkflows[] = $workflow;
             }
 
             // 5. Optional custom domain registration right away.
@@ -433,7 +591,10 @@ SYS;
                 }
             }
 
-            app(ProjectDeployment::class)->start($empresa, $actor, $templateSlug, $rawHost !== '');
+            $project = app(ProjectDeployment::class)->start($empresa, $actor, $templateSlug, $rawHost !== '');
+            if ($design->notes['suggestions'] !== [] || $design->notes['test_scenarios'] !== []) {
+                $project->update(['briefing_notes' => $design->notes]);
+            }
 
             $this->audit->record(
                 action: 'superadmin.tenant_auto_created_by_ai',
@@ -445,6 +606,8 @@ SYS;
                     'template' => $templateSlug ?? 'custom',
                     'agent_id' => $agent?->id,
                     'workflow_id' => $workflow?->id,
+                    'agent_ids' => array_values(array_map(fn (Agent $item) => $item->id, $projectAgents)),
+                    'workflow_ids' => array_map(fn (Workflow $item) => $item->id, $projectWorkflows),
                     'knowledge_docs' => $docsCount,
                     'custom_fields' => $customFieldsAdded,
                     'domain' => $registeredDomain['hostname'] ?? null,
@@ -466,6 +629,8 @@ SYS;
                 'owner_password' => $plainPassword,
                 'agent_nome' => $agent?->nome,
                 'workflow_nome' => $workflow?->nome,
+                'agent_names' => array_values(array_map(fn (Agent $item) => $item->nome, $projectAgents)),
+                'workflow_names' => array_map(fn (Workflow $item) => $item->nome, $projectWorkflows),
                 'knowledge_base_nome' => $kb?->nome,
                 'knowledge_docs_count' => $docsCount,
                 'custom_fields_count' => $customFieldsAdded,
@@ -483,7 +648,8 @@ SYS;
      *
      * @return array{nome: string, tipo: string, objetivo: string, tom: string, instrucoes: string, tier: string, catalogo: bool, handoff: bool, max_caracteres: int}
      */
-    public function generateAgentFromBriefing(Empresa $empresa, string $briefing): array
+    /** @param array<string, mixed>|null $current the agent being edited; null creates a new one */
+    public function generateAgentFromBriefing(Empresa $empresa, string $briefing, ?array $current = null): array
     {
         $briefing = trim($briefing);
         if (mb_strlen($briefing) < 8) {
@@ -510,11 +676,15 @@ SYS;
 
         $system = "Você cria configurações prontas de Agentes IA de WhatsApp para a empresa \"{$empresa->nome}\". "
             . 'Produza instruções claras, objetivas e seguras (nunca inventar preços/prazos/garantias; transferir para humano se não souber). '
-            . 'max_caracteres deve ficar entre 180 e 450.';
+            . 'max_caracteres deve ficar entre 180 e 450.'
+            . ($current === null ? '' : ' ' . StudioDraftGenerator::EDIT_INSTRUCTIONS);
+        $prompt = $current === null
+            ? "PEDIDO DO SUPERADMIN:\n{$briefing}"
+            : StudioDraftGenerator::prompt($briefing, $current);
 
         $result = app(UsageMeter::class)->within(
             ['empresa_id' => $empresa->id, 'origem' => 'setup_ia'],
-            fn () => $this->ai->structured('quality', $system, "PEDIDO DO SUPERADMIN:\n{$briefing}", $schema, 2000, 'low'),
+            fn () => $this->ai->structured('quality', $system, $prompt, $schema, 2000, 'low'),
         );
 
         if (!is_array($result) || empty(trim((string) ($result['instrucoes'] ?? '')))) {
@@ -542,6 +712,7 @@ SYS;
      */
     private function normalizeTenantPlan(array $raw): array
     {
+        $country = (string) ($raw['country'] ?? 'BR');
         $modulos = array_values(array_intersect(
             ModuleRegistry::ALL,
             (array) ($raw['modulos'] ?? ['dashboard', 'leads', 'chat', 'agenda', 'empresa']),
@@ -553,7 +724,7 @@ SYS;
         return [
             'resumo_executivo' => mb_substr(trim((string) ($raw['resumo_executivo'] ?? '')), 0, 400),
             'empresa_nome' => mb_substr(trim((string) ($raw['empresa_nome'] ?? '')), 0, 120),
-            'country' => in_array((string) ($raw['country'] ?? 'BR'), ['BR', 'AR'], true) ? (string) $raw['country'] : 'BR',
+            'country' => in_array($country, ['BR', 'AR'], true) ? $country : 'BR',
             'cidade' => isset($raw['cidade']) && trim((string) $raw['cidade']) !== '' ? mb_substr(trim((string) $raw['cidade']), 0, 100) : null,
             'whatsapp' => isset($raw['whatsapp']) && trim((string) $raw['whatsapp']) !== '' ? mb_substr(trim((string) $raw['whatsapp']), 0, 20) : null,
             'descricao_empresa' => isset($raw['descricao_empresa']) && trim((string) $raw['descricao_empresa']) !== '' ? mb_substr(trim((string) $raw['descricao_empresa']), 0, 1000) : null,
@@ -571,6 +742,69 @@ SYS;
             'knowledge_documents' => is_array($raw['knowledge_documents'] ?? null) ? $raw['knowledge_documents'] : [],
             'custom_fields' => is_array($raw['custom_fields'] ?? null) ? $raw['custom_fields'] : [],
             'workflow_handoff_keyword' => isset($raw['workflow_handoff_keyword']) && trim((string) $raw['workflow_handoff_keyword']) !== '' ? mb_substr(trim((string) $raw['workflow_handoff_keyword']), 0, 60) : null,
+        ];
+    }
+
+    public static function validateTenantBriefing(string $briefing): string
+    {
+        $briefing = trim($briefing);
+        if (mb_strlen($briefing) < 10) {
+            throw new InvalidArgumentException('Descreva um pouco mais sobre a empresa e o agente (mínimo 10 caracteres).');
+        }
+        if (mb_strlen($briefing) > self::TENANT_BRIEFING_LIMIT) {
+            throw new InvalidArgumentException('O briefing ultrapassa 50.000 caracteres. Resuma-o para gerar a prévia completa.');
+        }
+
+        return $briefing;
+    }
+
+    private function agentName(array $spec): string
+    {
+        return mb_substr(trim((string) ($spec['nome'] ?? '')), 0, 80) ?: 'Atendente IA';
+    }
+
+    private function decodeProject(?string $json): array
+    {
+        if ($json === null) {
+            return [];
+        }
+        $message = 'A IA retornou um projeto incompleto. Seu briefing foi mantido. Gere a prévia novamente.';
+        try {
+            $project = json_decode($json, true, 32, JSON_THROW_ON_ERROR);
+            foreach (['additional_agents', 'workflows', 'suggestions', 'test_scenarios'] as $key) {
+                if (!is_array($project[$key] ?? null) || !array_is_list($project[$key])) {
+                    throw new InvalidArgumentException($message);
+                }
+            }
+            if ($project['workflows'] === []) {
+                throw new InvalidArgumentException($message);
+            }
+            foreach ($project['workflows'] as &$flow) {
+                if (!is_array($flow['definition'] ?? null)) {
+                    throw new InvalidArgumentException($message);
+                }
+                $flow['definition_json'] = json_encode($flow['definition'], JSON_THROW_ON_ERROR);
+                unset($flow['definition']);
+            }
+            unset($flow);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException($message, previous: $exception);
+        }
+
+        return $project;
+    }
+
+    private function agentConfig(array $spec, Empresa $empresa, ?KnowledgeBase $kb): array
+    {
+        return [
+            'objetivo' => mb_substr(trim((string) ($spec['objetivo'] ?? '')), 0, 300),
+            'tom' => mb_substr(trim((string) ($spec['tom'] ?? 'cordial e objetivo')), 0, 120),
+            'instrucoes' => mb_substr(trim((string) ($spec['instrucoes'] ?? AgentService::TEMPLATE_ATENDIMENTO)), 0, 4000),
+            'tier' => ($spec['tier'] ?? 'quality') === 'fast' ? 'fast' : 'quality',
+            'idioma' => $empresa->locale ?: 'pt_BR',
+            'catalogo' => (bool) ($spec['catalogo'] ?? false),
+            'handoff' => (bool) ($spec['handoff'] ?? true),
+            'base_conhecimento_ids' => $kb ? [$kb->id] : [],
         ];
     }
 }

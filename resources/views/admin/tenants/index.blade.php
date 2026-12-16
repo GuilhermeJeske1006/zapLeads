@@ -23,7 +23,10 @@
                 <li>
                     <a href="{{ route('admin.tenants.studio', $empresa) }}"
                        class="block rounded-lg px-3 py-3 hover:bg-gray-800 focus-visible:outline focus-visible:outline-violet-400">
-                        <span class="block break-words text-sm font-semibold text-white">{{ $empresa->nome }}</span>
+                        <span class="block break-words text-sm font-semibold text-white">
+                            {{ $empresa->nome }}
+                            @unless ($empresa->ativo) <span class="ui-badge ui-badge-red ml-1">Inativa</span> @endunless
+                        </span>
                         <span class="block break-words text-xs text-gray-400">
                             #{{ $empresa->id }}
                             @if ($empresa->brand) · {{ $empresa->brand->nome }} @endif

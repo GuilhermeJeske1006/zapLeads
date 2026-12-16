@@ -5,6 +5,7 @@ namespace App\Services\Workflows;
 use App\Models\Agent;
 use App\Models\Empresa;
 use App\Models\Workflow;
+use App\Models\WorkflowRun;
 use App\Models\WorkflowVersion;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -109,6 +110,25 @@ class WorkflowService
             $workflow->update(['published_version_id' => $target->id]);
 
             return $target->refresh();
+        });
+    }
+
+    /** Deletes a paused workflow with no run still going (its finished runs go with it). */
+    public function delete(Workflow $workflow): void
+    {
+        if ($workflow->ativo) {
+            throw new InvalidArgumentException("Pause o workflow '{$workflow->nome}' antes de excluí-lo.");
+        }
+        $open = WorkflowRun::where('empresa_id', $workflow->empresa_id)->where('workflow_id', $workflow->id)
+            ->whereIn('status', [WorkflowRun::STATUS_RUNNING, WorkflowRun::STATUS_WAITING, WorkflowRun::STATUS_WAITING_APPROVAL, WorkflowRun::STATUS_WAITING_HUMAN])
+            ->count();
+        if ($open > 0) {
+            throw new InvalidArgumentException("O workflow tem {$open} execução(ões) em andamento. Cancele-as antes de excluir.");
+        }
+
+        DB::transaction(function () use ($workflow) {
+            $workflow->update(['published_version_id' => null]);
+            $workflow->delete();
         });
     }
 

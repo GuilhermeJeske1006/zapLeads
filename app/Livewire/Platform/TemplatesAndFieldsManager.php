@@ -4,6 +4,7 @@ namespace App\Livewire\Platform;
 
 use App\Livewire\Concerns\UsesAiBriefing;
 use App\Models\CustomFieldDefinition;
+use App\Models\CustomFieldValue;
 use App\Models\Empresa;
 use App\Models\EmpresaUser;
 use App\Models\SolutionTemplate;
@@ -34,7 +35,9 @@ class TemplatesAndFieldsManager extends Component
     public string $ownerEmail = '';
     public bool $criarBaseConhecimento = true;
 
-    // Custom field form
+    // Custom field form (create, or edit the one in $editingFieldId: its entity and key stay)
+    #[Locked]
+    public ?int $editingFieldId = null;
     public string $entityType = 'lead';
     public string $fieldKey = '';
     public string $fieldLabel = '';
@@ -146,12 +149,95 @@ class TemplatesAndFieldsManager extends Component
         $this->fieldType = $draft['type'];
         $this->optionsCsv = $draft['options_csv'];
         $this->fieldRequired = $draft['required'];
+        $this->editingFieldId = null;
         $this->feedback = 'Prévia preenchida. Revise as opções antes de salvar o campo.';
+    }
+
+    public function editField(int $fieldId): void
+    {
+        $this->authorizeAdmin();
+        $def = CustomFieldDefinition::where('empresa_id', $this->empresa->id)->findOrFail($fieldId);
+        $this->editingFieldId = $def->id;
+        $this->entityType = $def->entity_type;
+        $this->fieldKey = $def->key;
+        $this->fieldLabel = $def->label;
+        $this->fieldType = $def->field_type;
+        $this->optionsCsv = implode(', ', (array) ($def->options ?? []));
+        $this->fieldRequired = (bool) $def->required;
+        $this->resetErrorBag();
+    }
+
+    public function cancelFieldEdit(): void
+    {
+        $this->reset('editingFieldId', 'fieldKey', 'fieldLabel', 'optionsCsv', 'fieldRequired');
+        $this->entityType = 'lead';
+        $this->fieldType = 'string';
+        $this->resetErrorBag();
+    }
+
+    /** The AI changes the field open in the form; entity and key stay, since stored values use them. */
+    public function reviseFieldWithAi(): void
+    {
+        $this->authorizeAdmin();
+        if (!$this->editingFieldId) {
+            return;
+        }
+        $draft = $this->revisionFromBriefing('field', [
+            'entity' => $this->entityType,
+            'key' => $this->fieldKey,
+            'label' => $this->fieldLabel,
+            'type' => $this->fieldType,
+            'options_csv' => $this->optionsCsv,
+            'required' => $this->fieldRequired,
+        ]);
+        if ($draft === null) {
+            return;
+        }
+
+        $this->fieldLabel = $draft['label'];
+        $this->fieldType = $draft['type'];
+        $this->optionsCsv = $draft['options_csv'];
+        $this->fieldRequired = $draft['required'];
+        $this->feedback = 'A IA ajustou o campo no formulário. Revise e clique em Salvar alterações.';
+    }
+
+    public function deleteField(int $fieldId): void
+    {
+        $this->authorizeAdmin();
+        $def = CustomFieldDefinition::where('empresa_id', $this->empresa->id)->findOrFail($fieldId);
+        $label = "{$def->entity_type}.{$def->key}";
+
+        $removed = \Illuminate\Support\Facades\DB::transaction(function () use ($def) {
+            $removed = CustomFieldValue::where('empresa_id', $this->empresa->id)
+                ->where('entity_type', $def->entity_type)->where('field_key', $def->key)->delete();
+            $def->delete();
+
+            return $removed;
+        });
+
+        app(AuditLogger::class)->record(
+            action: 'custom_field.deleted',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'custom_field_definition',
+            targetId: $fieldId,
+            context: ['field' => $label, 'values_removed' => $removed],
+        );
+        if ($this->editingFieldId === $fieldId) {
+            $this->cancelFieldEdit();
+        }
+        $this->feedback = "Campo '{$label}' excluído ({$removed} valor(es) removido(s)).";
     }
 
     public function saveCustomField(): void
     {
         $this->authorizeAdmin();
+        if ($this->editingFieldId) {
+            $editing = CustomFieldDefinition::where('empresa_id', $this->empresa->id)->findOrFail($this->editingFieldId);
+            $this->entityType = $editing->entity_type;
+            $this->fieldKey = $editing->key;
+        }
+        $keepActive = isset($editing) ? (bool) $editing->ativo : true;
         $this->validate([
             'entityType' => 'required|in:' . implode(',', CustomFieldDefinition::ENTITIES),
             'fieldKey' => ['required', 'string', 'regex:/^[a-z][a-z0-9_]{1,63}$/'],
@@ -179,6 +265,9 @@ class TemplatesAndFieldsManager extends Component
 
             return;
         }
+        if (!$keepActive) {
+            $def->update(['ativo' => false]);
+        }
 
         app(AuditLogger::class)->record(
             action: 'custom_field.defined',
@@ -189,9 +278,12 @@ class TemplatesAndFieldsManager extends Component
             context: ['entity_type' => $def->entity_type, 'key' => $def->key, 'field_type' => $def->field_type],
         );
 
-        $this->reset('fieldKey', 'fieldLabel', 'optionsCsv', 'fieldRequired');
+        $wasEditing = $this->editingFieldId !== null;
+        $this->reset('editingFieldId', 'fieldKey', 'fieldLabel', 'optionsCsv', 'fieldRequired');
         $this->fieldType = 'string';
-        $this->feedback = "Campo personalizado '{$def->entity_type}.{$def->key}' salvo.";
+        $this->feedback = $wasEditing
+            ? "Campo personalizado '{$def->entity_type}.{$def->key}' atualizado."
+            : "Campo personalizado '{$def->entity_type}.{$def->key}' salvo.";
     }
 
     public function toggleField(int $fieldId): void

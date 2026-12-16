@@ -167,6 +167,8 @@ Route::middleware(['auth', 'set.locale', 'master.admin', 'domain.access'])->pref
     Route::get('/empresas', [AdminOperationsController::class, 'tenants'])->name('tenants.index');
     Route::get('/empresas/nova', [AdminOperationsController::class, 'createTenant'])->name('tenants.create');
     Route::put('/empresas/{empresa}', [EmpresaController::class, 'updateFromAdmin'])->name('tenants.update');
+    Route::post('/empresas/{empresa}/status', [AdminOperationsController::class, 'toggleTenantActive'])->name('tenants.status');
+    Route::delete('/empresas/{empresa}', [AdminOperationsController::class, 'destroyTenant'])->name('tenants.destroy');
     Route::get('/empresas/{empresa}/plataforma', [AdminOperationsController::class, 'tenantStudio'])->name('tenants.studio');
     Route::get('/dominios', fn () => view('admin.domains.index'))->name('domains.index');
 });

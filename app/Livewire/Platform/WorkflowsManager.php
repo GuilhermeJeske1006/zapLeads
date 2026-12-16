@@ -115,6 +115,70 @@ class WorkflowsManager extends Component
         $this->feedback = 'Prévia preenchida. Revise os passos e crie o rascunho para abrir o editor visual.';
     }
 
+    /** Fills the editor with the AI's version of the selected workflow. Nothing is saved until the person saves. */
+    public function reviseWorkflowWithAi(): void
+    {
+        $this->authorizeAdmin();
+        $workflow = $this->selectedWorkflow();
+        if (!$workflow) {
+            return;
+        }
+
+        $definition = json_decode($this->definicaoJson, true);
+        $draft = $this->revisionFromBriefing('workflow', [
+            'name' => $this->workflowNome,
+            'trigger' => $this->workflowTrigger,
+            'definition_json' => is_array($definition) ? json_encode($definition, JSON_UNESCAPED_UNICODE) : $this->definicaoJson,
+        ]);
+        if ($draft === null) {
+            return;
+        }
+
+        $this->workflowNome = $draft['name'];
+        $this->workflowTrigger = $draft['trigger'];
+        $this->definicaoJson = $draft['definition_json'];
+        $this->editorFromPreset = true;
+        $this->resetErrorBag('definicaoJson');
+        $this->editorRevision++;
+        $this->feedback = 'A IA ajustou o fluxo no editor. Revise os passos, salve o rascunho e, se mudou nome ou gatilho, salve os dados do fluxo.';
+    }
+
+    public function deleteWorkflow(int $workflowId): void
+    {
+        $this->authorizeAdmin();
+        $this->resetErrorBag('acao');
+        $workflow = Workflow::where('empresa_id', $this->empresa->id)->findOrFail($workflowId);
+        $nome = $workflow->nome;
+
+        try {
+            app(WorkflowService::class)->delete($workflow);
+        } catch (InvalidArgumentException $e) {
+            $this->addError('acao', $e->getMessage());
+
+            return;
+        }
+
+        app(AuditLogger::class)->record(
+            action: 'workflow.deleted',
+            actor: auth()->user(),
+            empresa: $this->empresa,
+            targetType: 'workflow',
+            targetId: $workflowId,
+            context: ['nome' => $nome],
+        );
+
+        $this->inspectedRunId = null;
+        $next = Workflow::where('empresa_id', $this->empresa->id)->orderBy('id')->first();
+        if ($next) {
+            $this->selectWorkflow($next->id);
+        } else {
+            $this->selectedWorkflowId = null;
+            $this->definicaoJson = '';
+            $this->editorRevision++;
+        }
+        $this->feedback = "Workflow '{$nome}' excluído.";
+    }
+
     public function createWorkflow(): void
     {
         $this->authorizeAdmin();

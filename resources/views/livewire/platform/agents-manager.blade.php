@@ -24,6 +24,9 @@
             {{ $feedback }}
         </div>
     @endif
+    @error('acao')
+        <div class="ui-alert ui-alert-error" role="alert">{{ $message }}</div>
+    @enderror
 
     {{-- Clean Engine Status Bar --}}
     <section class="ui-card flex flex-wrap items-center justify-between gap-4">
@@ -91,11 +94,21 @@
                             </p>
                         </button>
                         @if ($canAdmin)
-                            <button type="button" wire:click="toggleActive({{ $agent->id }})"
-                                    @if ($agent->ativo) wire:confirm="Pausar o agente '{{ $agent->nome }}'?" @endif
-                                    class="ui-btn ui-btn-sm ui-btn-secondary shrink-0">
-                                {{ $agent->ativo ? 'Pausar' : 'Ativar' }}
-                            </button>
+                            <div class="flex shrink-0 gap-1.5">
+                                <button type="button" wire:click="toggleActive({{ $agent->id }})"
+                                        @if ($agent->ativo) wire:confirm="Pausar o agente '{{ $agent->nome }}'?" @endif
+                                        class="ui-btn ui-btn-sm ui-btn-secondary">
+                                    {{ $agent->ativo ? 'Pausar' : 'Ativar' }}
+                                </button>
+                                @unless ($agent->ativo)
+                                    <button type="button" wire:click="deleteAgent({{ $agent->id }})" wire:loading.attr="disabled"
+                                            wire:confirm="Excluir o agente '{{ $agent->nome }}' e todas as suas versões? Esta ação não pode ser desfeita."
+                                            aria-label="Excluir o agente {{ $agent->nome }}"
+                                            class="ui-btn ui-btn-sm ui-btn-danger-soft">
+                                        {{ __('Excluir') }}
+                                    </button>
+                                @endunless
+                            </div>
                         @endif
                     </div>
                 @empty
@@ -147,7 +160,7 @@
 
                 <form wire:submit="{{ $aiAgentDraft ? 'createAgent' : 'createAndPublishAgent' }}" class="space-y-4">
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
+                        <div class="min-w-0">
                             <label for="agent-new-name" class="ui-label">
                                 {{ __('Nome do agente') }} <span class="ui-required">*</span>
                             </label>
@@ -157,7 +170,7 @@
                                    @error('novoNome') aria-invalid="true" aria-describedby="agent-new-name-error" @enderror>
                             @error('novoNome') <p id="agent-new-name-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                         </div>
-                        <div>
+                        <div class="min-w-0">
                             <label for="agent-new-type" class="ui-label">{{ __('Papel do agente') }}</label>
                             <select id="agent-new-type" wire:model="novoTipo" class="{{ $input }}">
                                 <option value="atendimento">{{ __('Atendimento (Supervisor)') }}</option>
@@ -165,13 +178,13 @@
                                 <option value="especialista">{{ __('Especialista (Delegável)') }}</option>
                             </select>
                         </div>
-                        <div>
+                        <div class="min-w-0">
                             <label for="agent-new-objetivo" class="ui-label">Objetivo (opcional)</label>
                             <input id="agent-new-objetivo" type="text" wire:model="novoObjetivo"
                                    placeholder="Ex.: Tirar dúvidas e qualificar leads."
                                    class="{{ $input }}">
                         </div>
-                        <div>
+                        <div class="min-w-0">
                             <label for="agent-new-tom" class="ui-label">Tom de voz (opcional)</label>
                             <input id="agent-new-tom" type="text" wire:model="novoTom"
                                    placeholder="Ex.: cordial e objetivo"
@@ -245,36 +258,48 @@
                     @endif
                 </div>
 
+                @if ($canAdmin)
+                    <details class="rounded-xl" @if ($errors->has('aiEditBriefing')) open @endif>
+                        <summary class="cursor-pointer text-sm font-medium text-violet-200">Ajustar este agente com IA</summary>
+                        <div class="mt-3">
+                            <x-studio-ai-briefing id="agent-ai-edit" label="O que mudar neste agente?" model="aiEditBriefing" audioModel="aiEditAudio"
+                                placeholder="Ex.: Deixe o tom mais formal e passe a pedir o CNPJ antes de enviar orçamento."
+                                busy="Ajustando…" :actions="['reviseAgentWithAi' => 'Aplicar ajuste no editor']" />
+                            <p class="ui-hint mt-2">A IA só preenche o editor abaixo. Revise e salve para valer.</p>
+                        </div>
+                    </details>
+                @endif
+
                 {{-- Essential fields --}}
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
+                    <div class="min-w-0">
                         <label for="agent-nome" class="ui-label">Nome do agente</label>
                         <input id="agent-nome" type="text" wire:model="agentNome" class="{{ $input }}"
                                @error('agentNome') aria-invalid="true" aria-describedby="agent-nome-error" @enderror>
                         @error('agentNome') <p id="agent-nome-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
-                    <div>
+                    <div class="min-w-0">
                         <label for="agent-tom" class="ui-label">{{ __('Tom de voz') }}</label>
                         <input id="agent-tom" type="text" wire:model="tom" placeholder="Ex.: cordial, direto e consultivo" class="{{ $input }}">
                     </div>
-                    <div class="md:col-span-2">
+                    <div class="min-w-0 md:col-span-2">
                         <label for="agent-objetivo" class="ui-label">{{ __('Objetivo') }}</label>
                         <input id="agent-objetivo" type="text" wire:model="objetivo" placeholder="O que este agente deve alcançar na conversa?" class="{{ $input }}">
                     </div>
-                    <div class="md:col-span-2">
+                    <div class="min-w-0 md:col-span-2">
                         <label for="agent-instrucoes" class="ui-label">{{ __('Instruções') }} (Prompt principal)</label>
                         <textarea id="agent-instrucoes" rows="5" wire:model="instrucoes" class="{{ $input }}"
                                   @error('instrucoes') aria-invalid="true" aria-describedby="agent-instrucoes-error" @enderror></textarea>
                         @error('instrucoes') <p id="agent-instrucoes-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
-                    <div>
+                    <div class="min-w-0">
                         <label for="agent-tier" class="ui-label">Modelo Anthropic (Custo vs Qualidade)</label>
                         <select id="agent-tier" wire:model="tier" class="{{ $input }}">
                             <option value="quality">Sonnet 5.5 — Alta qualidade (US$ 2 / US$ 10 por 1M tokens)</option>
                             <option value="fast">Haiku 4.5 — Rápido e econômico (US$ 1 / US$ 5 por 1M tokens)</option>
                         </select>
                     </div>
-                    <div>
+                    <div class="min-w-0">
                         <label for="agent-idioma" class="ui-label">{{ __('Idioma') }}</label>
                         <select id="agent-idioma" wire:model="idioma" class="{{ $input }}">
                             <option value="pt_BR">Português (BR)</option>
@@ -370,7 +395,7 @@
                     </div>
                     <form wire:submit="simulateSelected" class="flex flex-wrap gap-2">
                         <label for="sim-mensagem" class="sr-only">{{ __('Mensagem simulada de cliente') }}</label>
-                        <input id="sim-mensagem" type="text" wire:model="simMensagem" placeholder="{{ __('Digite uma mensagem simulada de cliente...') }}" class="flex-1 min-w-[220px] {{ $input }}" @error('simMensagem') aria-invalid="true" aria-describedby="sim-mensagem-error" @enderror>
+                        <input id="sim-mensagem" type="text" wire:model="simMensagem" placeholder="{{ __('Digite uma mensagem simulada de cliente...') }}" class="flex-1 min-w-0 basis-52 {{ $input }}" @error('simMensagem') aria-invalid="true" aria-describedby="sim-mensagem-error" @enderror>
                         <button type="submit" wire:loading.attr="disabled" wire:target="simulateSelected"
                                 class="ui-btn ui-btn-sm ui-btn-accent">
                             <span wire:loading.remove wire:target="simulateSelected">{{ __('Testar em Shadow Mode') }}</span>
@@ -422,7 +447,7 @@
                         </svg>
                     </summary>
                     <div class="px-4 pb-4 pt-3 border-t border-gray-800 space-y-5">
-                        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                        <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
                             <div>
                                 <label for="agent-max-chars" class="ui-label text-xs">Máx. caracteres</label>
                                 <input id="agent-max-chars" type="number" wire:model="maxCaracteres" min="80" max="1000" class="ui-control ui-control-sm">

@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\UsesAiBriefing;
 use App\Models\Empresa;
 use App\Services\Prospecting\ApproachProfile;
 use App\Services\Prospecting\CommercialContext;
@@ -14,7 +15,11 @@ use Livewire\Component;
  */
 class SalesProfile extends Component
 {
+    use UsesAiBriefing;
+
     private const MAX_PROVAS = 10;
+
+    public string $feedback = '';
 
     #[Locked]
     public Empresa $empresa;
@@ -114,6 +119,37 @@ class SalesProfile extends Component
 
         $this->provasSociais = implode("\n", $provas);
         $this->dispatch('toast', type: 'success', message: __('messages.sales_saved'));
+    }
+
+    /** Superadmin only: the AI rewrites the profile as asked. It fills the form; "Salvar" still stores it. */
+    public function reviseProfileWithAi(): void
+    {
+        $draft = $this->revisionFromBriefing('sales_profile', [
+            'nome_vendedor' => $this->nomeVendedor,
+            'descricao_empresa' => $this->descricaoEmpresa,
+            'tipo_cliente_alvo' => $this->tipoClienteAlvo,
+            'oferta_principal' => $this->ofertaPrincipal,
+            'problema_que_resolve' => $this->problemaQueResolve,
+            'diferencial' => $this->diferencial,
+            'provas_sociais' => $this->provasSociais,
+            'oferta_de_entrada' => $this->ofertaDeEntrada,
+            'segmentos_excluidos' => $this->segmentosExcluidos,
+        ]);
+        if ($draft === null) {
+            return;
+        }
+
+        $this->nomeVendedor = $draft['nome_vendedor'];
+        $this->descricaoEmpresa = $draft['descricao_empresa'];
+        $this->tipoClienteAlvo = $draft['tipo_cliente_alvo'];
+        $this->ofertaPrincipal = $draft['oferta_principal'];
+        $this->problemaQueResolve = $draft['problema_que_resolve'];
+        $this->diferencial = $draft['diferencial'];
+        $this->provasSociais = $draft['provas_sociais'];
+        $this->ofertaDeEntrada = $draft['oferta_de_entrada'];
+        $this->segmentosExcluidos = $draft['segmentos_excluidos'];
+        $this->resetErrorBag();
+        $this->feedback = 'A IA ajustou o perfil abaixo. Confira se tudo é verdade e clique em Salvar.';
     }
 
     private static function nullable(string $value): ?string

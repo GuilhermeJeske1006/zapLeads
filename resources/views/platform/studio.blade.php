@@ -128,6 +128,7 @@
                 <livewire:agency.project-manager :empresa="$empresa" />
             @elseif ($tab === 'dados')
                 @include('empresa.partials.settings', ['updateUrl' => route('admin.tenants.update', $empresa), 'requireContactDetails' => false])
+                @include('platform.partials.tenant-danger-zone', ['empresa' => $empresa])
             @elseif ($tab === 'membros')
                 <livewire:platform.members-manager :empresa="$empresa" />
             @elseif ($tab === 'integracoes')

@@ -92,6 +92,7 @@ class Empresa extends Model
     ];
 
     protected $casts = [
+        'ativo' => 'boolean',
         'anthropic_api_key' => 'encrypted',
         'prospeccao_envio_automatico' => 'boolean',
         'indicacao_envio_automatico' => 'boolean',

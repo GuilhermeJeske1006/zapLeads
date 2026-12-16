@@ -14,6 +14,20 @@
 @endphp
 
 <form wire:submit="salvar" class="space-y-4">
+    @if (auth()->user()?->isMasterAdmin())
+        @if ($feedback !== '')
+            <div class="ui-alert ui-alert-success" role="status">{{ $feedback }}</div>
+        @endif
+        <details @if ($errors->has('aiEditBriefing')) open @endif>
+            <summary class="cursor-pointer text-sm font-medium text-violet-200">Ajustar o perfil comercial com IA</summary>
+            <div class="mt-3">
+                <x-studio-ai-briefing id="sales-ai-edit" label="O que mudar no perfil comercial?" model="aiEditBriefing" audioModel="aiEditAudio"
+                    placeholder="Ex.: O foco agora são clínicas odontológicas; a oferta de entrada é um diagnóstico gratuito de 30 minutos."
+                    busy="Ajustando…" :actions="['reviseProfileWithAi' => 'Aplicar ajuste no formulário']" />
+                <p class="ui-hint mt-2">A IA só preenche o formulário, sem inventar números. Revise e salve.</p>
+            </div>
+        </details>
+    @endif
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         @foreach ($fields as $field)
             <div @class(['md:col-span-2' => $field['rows'] > 0])>

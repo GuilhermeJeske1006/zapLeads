@@ -29,11 +29,18 @@
                             <p class="text-xs text-gray-400">{{ $kb->retention_days ? "Retenção: {$kb->retention_days}d" : 'Sem expiração' }}</p>
                         </button>
                         @if ($canAdmin)
-                            <button type="button" wire:click="deleteBase({{ $kb->id }})"
-                                    wire:confirm="Excluir a base '{{ $kb->nome }}' e todos os seus documentos indexados?"
-                                    class="ui-btn ui-btn-sm ui-btn-danger-soft shrink-0">
-                                {{ __('Excluir') }}
-                            </button>
+                            <div class="flex shrink-0 gap-1.5">
+                                <button type="button" wire:click="editBase({{ $kb->id }})" aria-label="Editar a base {{ $kb->nome }}"
+                                        class="ui-btn ui-btn-sm ui-btn-secondary">
+                                    {{ __('Editar') }}
+                                </button>
+                                <button type="button" wire:click="deleteBase({{ $kb->id }})"
+                                        wire:confirm="Excluir a base '{{ $kb->nome }}' e todos os seus documentos indexados?"
+                                        aria-label="Excluir a base {{ $kb->nome }}"
+                                        class="ui-btn ui-btn-sm ui-btn-danger-soft">
+                                    {{ __('Excluir') }}
+                                </button>
+                            </div>
                         @endif
                     </div>
                 @empty
@@ -43,12 +50,23 @@
 
             @if ($canAdmin)
                 @if (auth()->user()?->isMasterAdmin())
-                    <x-studio-ai-briefing id="knowledge-ai-briefing" label="Descreva a base de conhecimento"
-                        placeholder="Ex.: Crie uma base para orientar a equipe sobre trocas, prazos e devoluções."
-                        :actions="['generateKnowledgeDraft' => 'Gerar prévia da base']" />
+                    @if ($editingBaseId)
+                        <x-studio-ai-briefing id="knowledge-ai-edit" label="O que mudar nesta base?" model="aiEditBriefing" audioModel="aiEditAudio"
+                            placeholder="Ex.: Amplie o escopo para incluir garantia e assistência técnica."
+                            busy="Ajustando…" :actions="['reviseBaseWithAi' => 'Ajustar base']" />
+                    @else
+                        <x-studio-ai-briefing id="knowledge-ai-briefing" label="Descreva a base de conhecimento"
+                            placeholder="Ex.: Crie uma base para orientar a equipe sobre trocas, prazos e devoluções."
+                            :actions="['generateKnowledgeDraft' => 'Gerar prévia da base']" />
+                    @endif
                 @endif
                 <form wire:submit="createBase" class="pt-4 border-t border-gray-800 space-y-3">
-                    <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Nova Base') }}</h3>
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ $editingBaseId ? 'Editar base' : __('Nova Base') }}</h3>
+                        @if ($editingBaseId)
+                            <button type="button" wire:click="cancelBaseEdit" class="ui-btn ui-btn-sm ui-btn-ghost">{{ __('Cancelar edição') }}</button>
+                        @endif
+                    </div>
                     <div>
                         <label for="kb-new-name" class="ui-label">{{ __('Nome da base') }}</label>
                         <input id="kb-new-name" type="text" wire:model="novaBaseNome" placeholder="{{ __('Ex.: FAQ e Políticas') }}" class="{{ $input }}" @error('novaBaseNome') aria-invalid="true" aria-describedby="kb-new-name-error" @enderror>
@@ -63,7 +81,7 @@
                         <input id="kb-new-retention" type="number" wire:model="novaBaseRetencaoDias" placeholder="Ex.: 90" min="1" max="3650" class="{{ $input }}">
                     </div>
                     <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-primary w-full">
-                        {{ __('Criar Base') }}
+                        {{ $editingBaseId ? 'Salvar alterações' : __('Criar Base') }}
                     </button>
                 </form>
             @endif

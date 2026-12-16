@@ -3,6 +3,7 @@
 namespace App\Services\Tools;
 
 use App\Models\Agent;
+use App\Models\ApprovalRequest;
 use App\Models\Empresa;
 use App\Models\Integration;
 use App\Models\Tool;
@@ -33,9 +34,87 @@ class IntegrationHub
     /** @param array<string, mixed> $attributes */
     public function createIntegration(Empresa $empresa, array $attributes): Integration
     {
+        $clean = $this->integrationAttributes($empresa, $attributes);
+        $credentials = is_array($attributes['credentials'] ?? null) ? $attributes['credentials'] : null;
+
+        return Integration::create($clean + [
+            'empresa_id' => $empresa->id,
+            'tipo' => 'http',
+            'credentials_encrypted' => $clean['auth_type'] === Integration::AUTH_NONE ? null : $credentials,
+            'ativo' => (bool) ($attributes['ativo'] ?? true),
+        ]);
+    }
+
+    /**
+     * Changes an integration. Without new credentials the stored ones stay, but only while the
+     * host and the kind of authentication stay too: a token is never sent to a host it wasn't typed for.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    public function updateIntegration(Integration $integration, array $attributes): Integration
+    {
+        $clean = $this->integrationAttributes($integration->empresa, $attributes, $integration->id);
+        $credentials = is_array($attributes['credentials'] ?? null) ? $attributes['credentials'] : null;
+
+        if ($clean['auth_type'] === Integration::AUTH_NONE) {
+            $clean['credentials_encrypted'] = null;
+        } elseif ($credentials !== null) {
+            $clean['credentials_encrypted'] = $credentials;
+        } elseif ($clean['auth_type'] !== $integration->auth_type
+            || parse_url($clean['base_url'], PHP_URL_HOST) !== parse_url((string) $integration->base_url, PHP_URL_HOST)) {
+            throw new InvalidArgumentException('Informe o token ou a chave novamente: a autenticação ou o domínio mudaram.');
+        }
+
+        $integration->update($clean);
+
+        return $integration->refresh();
+    }
+
+    /** Deletes a paused integration and its tools (and their agent bindings). */
+    public function deleteIntegration(Integration $integration): void
+    {
+        if ($integration->ativo) {
+            throw new InvalidArgumentException("Pause a integração '{$integration->nome}' antes de excluí-la.");
+        }
+        $toolIds = Tool::where('empresa_id', $integration->empresa_id)->where('integration_id', $integration->id)->pluck('id');
+        $this->assertNoPendingApprovals($integration->empresa_id, $toolIds->all());
+
+        $integration->delete();
+    }
+
+    /** Deletes a paused tool and its agent bindings. Agent drafts drop it the next time they are saved. */
+    public function deleteTool(Tool $tool): void
+    {
+        if ($tool->ativo) {
+            throw new InvalidArgumentException("Pause a ferramenta '{$tool->name}' antes de excluí-la.");
+        }
+        $this->assertNoPendingApprovals($tool->empresa_id, [$tool->id]);
+
+        $tool->delete();
+    }
+
+    /** @param list<int> $toolIds */
+    private function assertNoPendingApprovals(int $empresaId, array $toolIds): void
+    {
+        if ($toolIds !== [] && ApprovalRequest::where('empresa_id', $empresaId)->whereIn('tool_id', $toolIds)
+            ->where('status', ApprovalRequest::STATUS_PENDING)->exists()) {
+            throw new InvalidArgumentException('Há solicitações de aprovação pendentes para esta ferramenta. Aprove ou rejeite antes de excluir.');
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $attributes
+     * @return array{nome: string, base_url: string, auth_type: string, auth_header: ?string, health_path: ?string}
+     */
+    private function integrationAttributes(Empresa $empresa, array $attributes, ?int $ignoreId = null): array
+    {
         $nome = trim((string) ($attributes['nome'] ?? ''));
         if ($nome === '' || mb_strlen($nome) > 80) {
             throw new InvalidArgumentException('nome da integração é obrigatório (até 80 caracteres).');
+        }
+        if (Integration::where('empresa_id', $empresa->id)->where('nome', $nome)
+            ->when($ignoreId, fn ($q) => $q->whereKeyNot($ignoreId))->exists()) {
+            throw new InvalidArgumentException("Já existe uma integração chamada '{$nome}'.");
         }
 
         $baseUrl = $this->validateBaseUrl((string) ($attributes['base_url'] ?? ''));
@@ -55,19 +134,13 @@ class IntegrationHub
             throw new InvalidArgumentException('auth_header inválido.');
         }
 
-        $credentials = is_array($attributes['credentials'] ?? null) ? $attributes['credentials'] : null;
-
-        return Integration::create([
-            'empresa_id' => $empresa->id,
+        return [
             'nome' => $nome,
-            'tipo' => 'http',
             'base_url' => $baseUrl,
             'auth_type' => $authType,
             'auth_header' => $authHeader,
-            'credentials_encrypted' => $credentials,
             'health_path' => $healthPath,
-            'ativo' => (bool) ($attributes['ativo'] ?? true),
-        ]);
+        ];
     }
 
     /** @return array{ok: bool, status: ?int, error: ?string} */
@@ -99,7 +172,35 @@ class IntegrationHub
         if (!preg_match('/^[a-z][a-z0-9_]{1,63}$/', $name)) {
             throw new InvalidArgumentException('name da ferramenta deve usar snake_case (2..64 caracteres).');
         }
+        if (Tool::where('empresa_id', $empresa->id)->where('name', $name)->exists()) {
+            throw new InvalidArgumentException("Já existe uma ferramenta chamada '{$name}'.");
+        }
 
+        return Tool::create($this->toolAttributes($empresa, $spec) + [
+            'empresa_id' => $empresa->id,
+            'name' => $name,
+            'ativo' => (bool) ($spec['ativo'] ?? true),
+        ]);
+    }
+
+    /**
+     * Changes a tool. Its name stays: agents and workflows call it by name.
+     *
+     * @param array<string, mixed> $spec
+     */
+    public function updateTool(Tool $tool, array $spec): Tool
+    {
+        $tool->update($this->toolAttributes($tool->empresa, $spec));
+
+        return $tool->refresh();
+    }
+
+    /**
+     * @param array<string, mixed> $spec
+     * @return array<string, mixed>
+     */
+    private function toolAttributes(Empresa $empresa, array $spec): array
+    {
         $description = trim((string) ($spec['description'] ?? ''));
         if ($description === '' || mb_strlen($description) > 300) {
             throw new InvalidArgumentException('description é obrigatória (até 300 caracteres).');
@@ -148,10 +249,8 @@ class IntegrationHub
         $timeout = max(1, min(30, (int) ($spec['timeout_seconds'] ?? 15)));
         $requiresApproval = (bool) ($spec['requires_approval'] ?? false) || $risk === Tool::RISK_WRITE_CRITICAL;
 
-        return Tool::create([
-            'empresa_id' => $empresa->id,
+        return [
             'integration_id' => $integrationId,
-            'name' => $name,
             'description' => $description,
             'handler_type' => $handlerType,
             'operation' => $operation,
@@ -159,8 +258,7 @@ class IntegrationHub
             'risk' => $risk,
             'requires_approval' => $requiresApproval,
             'timeout_seconds' => $timeout,
-            'ativo' => (bool) ($spec['ativo'] ?? true),
-        ]);
+        ];
     }
 
     public function attachToAgent(Agent $agent, Tool $tool): void

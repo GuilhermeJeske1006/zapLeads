@@ -28,7 +28,9 @@ class KnowledgeManager extends Component
 
     public ?int $selectedBaseId = null;
 
-    // Create base
+    // Create / edit base
+    #[Locked]
+    public ?int $editingBaseId = null;
     public string $novaBaseNome = '';
     public string $novaBaseDescricao = '';
     public ?int $novaBaseRetencaoDias = null;
@@ -72,9 +74,66 @@ class KnowledgeManager extends Component
         $this->feedback = 'Revise o nome e o escopo da base antes de criar.';
     }
 
+    public function editBase(int $baseId): void
+    {
+        $this->authorizeAdmin();
+        $base = KnowledgeBase::where('empresa_id', $this->empresa->id)->findOrFail($baseId);
+        $this->editingBaseId = $base->id;
+        $this->novaBaseNome = $base->nome;
+        $this->novaBaseDescricao = (string) ($base->descricao ?? '');
+        $this->novaBaseRetencaoDias = $base->retention_days;
+        $this->resetErrorBag();
+    }
+
+    public function cancelBaseEdit(): void
+    {
+        $this->reset('editingBaseId', 'novaBaseNome', 'novaBaseDescricao', 'novaBaseRetencaoDias');
+        $this->resetErrorBag();
+    }
+
+    /** The AI changes the name and scope of the base open in the form. Nothing is saved until "Salvar". */
+    public function reviseBaseWithAi(): void
+    {
+        $this->authorizeAdmin();
+        if (!$this->editingBaseId) {
+            return;
+        }
+        $draft = $this->revisionFromBriefing('knowledge', [
+            'name' => $this->novaBaseNome,
+            'description' => $this->novaBaseDescricao,
+        ]);
+        if ($draft === null) {
+            return;
+        }
+
+        $this->novaBaseNome = $draft['name'];
+        $this->novaBaseDescricao = $draft['description'];
+        $this->feedback = 'A IA ajustou a base no formulário. Revise e clique em Salvar alterações.';
+    }
+
     public function createBase(): void
     {
         $this->authorizeAdmin();
+        if ($this->editingBaseId) {
+            $base = KnowledgeBase::where('empresa_id', $this->empresa->id)->findOrFail($this->editingBaseId);
+            try {
+                $base = app(KnowledgeService::class)->updateBase(
+                    $base,
+                    $this->novaBaseNome,
+                    $this->novaBaseDescricao ?: null,
+                    $this->novaBaseRetencaoDias ?: null,
+                );
+            } catch (InvalidArgumentException $e) {
+                $this->addError('novaBaseNome', $e->getMessage());
+
+                return;
+            }
+            $this->cancelBaseEdit();
+            $this->feedback = "Base '{$base->nome}' atualizada. A nova retenção vale para documentos indexados daqui em diante.";
+
+            return;
+        }
+
         try {
             $base = app(KnowledgeService::class)->createBase(
                 $this->empresa,
@@ -176,6 +235,9 @@ class KnowledgeManager extends Component
         $nome = $base->nome;
         $base->documents()->each(fn (Document $d) => app(KnowledgeService::class)->deleteDocument($d));
         $base->delete();
+        if ($this->editingBaseId === $baseId) {
+            $this->cancelBaseEdit();
+        }
         $this->selectedBaseId = KnowledgeBase::where('empresa_id', $this->empresa->id)->orderBy('id')->value('id');
         $this->resultadosTeste = [];
         $this->feedback = "Base '{$nome}' excluída.";

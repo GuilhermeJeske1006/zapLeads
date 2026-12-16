@@ -227,6 +227,75 @@ class DomainsManager extends Component
         $this->feedback = "Domínio '{$domain->hostname}' desativado e token rotacionado.";
     }
 
+    /** A brand still serving empresas or live domains is kept: move the empresas and disable the domains first. */
+    public function deleteBrand(int $brandId): void
+    {
+        $this->authorizeSuperAdmin();
+        $this->resetErrorBag();
+        $this->feedback = '';
+        $brand = Brand::withCount('empresas')->findOrFail($brandId);
+
+        if ($brand->empresas_count > 0) {
+            $this->addError("brand.{$brand->id}", "A marca '{$brand->nome}' ainda tem {$brand->empresas_count} empresa(s). Vincule-as a outra marca antes de excluir.");
+
+            return;
+        }
+        if ($brand->domains()->where('status', '!=', Domain::STATUS_DISABLED)->exists()) {
+            $this->addError("brand.{$brand->id}", "Desative os domínios da marca '{$brand->nome}' antes de excluí-la.");
+
+            return;
+        }
+
+        app(AuditLogger::class)->record(
+            action: 'brand.deleted',
+            actor: auth()->user(),
+            targetType: 'brand',
+            targetId: $brand->id,
+            context: ['slug' => $brand->slug, 'nome' => $brand->nome],
+        );
+        $nome = $brand->nome;
+        $brand->delete();
+
+        if ($this->editingBrandId === $brandId) {
+            $this->cancelBrandEdit();
+        }
+        $firstBrandId = Brand::orderBy('id')->value('id');
+        if ($this->domainBrandId === $brandId) {
+            $this->domainBrandId = $firstBrandId;
+        }
+        if ($this->assignBrandId === $brandId) {
+            $this->assignBrandId = $firstBrandId;
+        }
+        $this->feedback = "Marca '{$nome}' excluída.";
+    }
+
+    /** Only a disabled domain is deleted: disabling revokes TLS and rotates the DNS token first. */
+    public function deleteDomain(int $domainId): void
+    {
+        $this->authorizeSuperAdmin();
+        $this->resetErrorBag();
+        $this->feedback = '';
+        $domain = Domain::findOrFail($domainId);
+
+        if ($domain->status !== Domain::STATUS_DISABLED) {
+            $this->addError("domain.{$domain->id}", 'Desative o domínio antes de excluí-lo.');
+
+            return;
+        }
+
+        app(AuditLogger::class)->record(
+            action: 'domain.deleted',
+            actor: auth()->user(),
+            brand: $domain->brand,
+            targetType: 'domain',
+            targetId: $domain->id,
+            context: ['hostname' => $domain->hostname],
+        );
+        $hostname = $domain->hostname;
+        $domain->delete();
+        $this->feedback = "Domínio '{$hostname}' excluído.";
+    }
+
     private function authorizeSuperAdmin(): void
     {
         abort_unless(auth()->user()?->isMasterAdmin(), 403);
