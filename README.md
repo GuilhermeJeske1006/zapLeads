@@ -1,59 +1,45 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# ZapLeads
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Plataforma para agências configurarem atendimento, prospecção e automações no WhatsApp por empresa. Cada empresa tem membros e permissões próprios, agentes versionados, base de conhecimento, integrações, workflows e canais. Marcas e domínios personalizados são opcionais.
 
-## About Laravel
+O app usa Laravel 12, PHP 8.2+, Livewire 4, Vite e SQLite no ambiente local. O fluxo de atendimento recebe eventos autenticados do canal e processa respostas em fila. A integração com a Receita usa uma conexão PostgreSQL separada.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Ambiente local
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+Em uma cópia nova do repositório, com Composer, Node.js e a extensão PHP SQLite instalados:
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+touch database/database.sqlite
+php artisan migrate
+npm ci
+npm run build
+php artisan serve
+```
 
-## Learning Laravel
+Use uma base de desenvolvimento e mantenha credenciais fora do Git. O arquivo `.env.example` lista as configurações de filas, broadcast, IA e provedores de WhatsApp. Antes de subir workers ou scheduler com um canal real, valide a operação em uma empresa piloto. [Runbook de operação](docs/evolution/OPERATIONS_RUNBOOK.md)
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+## Projeto e piloto
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+- No superadmin, gere uma prévia a partir de um briefing. Revise o plano e crie o projeto em rascunho. A criação assistida deixa o bot desligado e as versões de agente e workflow em rascunho.
+- Use o estúdio para simular o atendimento com a base de conhecimento da empresa. A simulação pode consumir IA quando configurada com um modelo real. Ela não envia WhatsApp nem executa ferramentas.
+- Valide canal, opt-out, encaminhamento humano, fila e scheduler. Para domínio personalizado, verifique DNS e TLS.
+- Publique as versões aprovadas e habilite o motor apenas para a empresa piloto. `AGENT_ENGINE_ENABLED`, `AGENT_PROSPECTING_ENABLED`, `AGENT_WORKFLOWS_ENABLED` e `WHITE_LABEL_ENABLED` ficam desligadas por padrão. [Ativação e rollback](docs/evolution/MIGRATION.md)
 
-## Laravel Sponsors
+As integrações usam ferramentas associadas à empresa. Configure credenciais por empresa, valide parâmetros, defina aprovação para escritas e teste no sandbox do serviço. WuzAPI, WhatsApp Cloud API e Twilio têm contratos distintos de webhook e envio. Confirme o fluxo específico do canal antes da ativação.
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+## Testes
 
-### Premium Partners
+```bash
+php -d memory_limit=1G vendor/bin/phpunit
+php -d memory_limit=1G vendor/bin/phpunit --filter 'AgentRouterTest|AgentEngineTest|AutonomousFlowTest|TenantIsolationTest'
+npm run build
+```
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+O PHPUnit usa SQLite em memória. Os testes de atendimento usam clientes falsos para IA e WhatsApp. Os testes da Receita usam a instância PostgreSQL de teste se disponível.
 
-## Contributing
-
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+- [Arquitetura](docs/evolution/ARCHITECTURE.md)
+- [Auditoria e roteiro da agência](docs/auditoria-plano-zapleads-agencia.md)
+- [Evidências da execução](docs/evolution/EXECUCAO_PLANO_AGENCIA.md)
