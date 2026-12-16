@@ -3,8 +3,12 @@
 namespace App\Services\Simulator;
 
 use App\Jobs\AutoRespondJob;
+use App\Models\Agent;
 use App\Models\Conversation;
+use App\Models\Document;
+use App\Models\DocumentChunk;
 use App\Models\Empresa;
+use App\Models\KnowledgeBase;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Models\Seller;
@@ -70,8 +74,12 @@ class ProspectingSimulator
         $materials = $empresa->salesMaterials()->where('ativo', true)->get()
             ->map(fn ($m) => $m->getAttributes())->all();
 
+        // Published prospecting agents and the active knowledge bases they reference, so simulations
+        // with agent_prospecting_ativo run the real published agent instead of halting as unavailable.
+        $agentBundle = $this->snapshotProspectingAgents($empresa);
+
         $this->sandbox->create($empresa->id);
-        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $sellers, $materials) {
+        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $sellers, $materials, $agentBundle) {
             $userId = DB::table('users')->insertGetId([
                 'name' => 'Simulador', 'email' => 'simulador@sandbox.invalid', 'password' => Str::random(40),
                 'created_at' => now(), 'updated_at' => now(),
@@ -85,6 +93,7 @@ class ProspectingSimulator
             foreach ($materials as $material) {
                 DB::table('sales_materials')->insert([...$material, 'empresa_id' => $empresaId]);
             }
+            $this->seedProspectingAgents($empresaId, $agentBundle);
 
             $empresa = Empresa::query()->firstOrFail();
             WhatsAppChannel::create([
@@ -317,5 +326,177 @@ class ProspectingSimulator
         }
 
         return $last;
+    }
+
+    /**
+     * Reads the tenant's active published prospecting agents and the active knowledge bases
+     * they reference before entering the sandbox database.
+     *
+     * @return array{
+     *     agents: list<array{agent: array<string, mixed>, version: array<string, mixed>, config: array<string, mixed>}>,
+     *     knowledge_bases: list<array<string, mixed>>,
+     *     documents: list<array<string, mixed>>,
+     *     chunks: list<array<string, mixed>>,
+     * }
+     */
+    private function snapshotProspectingAgents(Empresa $empresa): array
+    {
+        $agents = [];
+        $kbIds = [];
+
+        foreach ($empresa->agents()
+            ->where('tipo', Agent::TIPO_PROSPECCAO)
+            ->where('ativo', true)
+            ->whereNotNull('published_version_id')
+            ->orderBy('id')
+            ->get() as $agent) {
+            $version = $agent->publishedVersion();
+            if (!$version) {
+                continue;
+            }
+
+            $config = is_array($version->config) ? $version->config : [];
+            $agents[] = [
+                'agent'   => $agent->getAttributes(),
+                'version' => $version->getAttributes(),
+                'config'  => $config,
+            ];
+
+            foreach ((array) ($config['base_conhecimento_ids'] ?? []) as $kbId) {
+                $kbId = (int) $kbId;
+                if ($kbId > 0) {
+                    $kbIds[$kbId] = $kbId;
+                }
+            }
+        }
+
+        if ($kbIds === []) {
+            return ['agents' => $agents, 'knowledge_bases' => [], 'documents' => [], 'chunks' => []];
+        }
+
+        $knowledgeBases = KnowledgeBase::where('empresa_id', $empresa->id)
+            ->where('ativo', true)
+            ->whereIn('id', array_values($kbIds))
+            ->orderBy('id')
+            ->get()
+            ->map(fn (KnowledgeBase $kb) => $kb->getAttributes())
+            ->all();
+
+        $copiedKbIds = array_column($knowledgeBases, 'id');
+        if ($copiedKbIds === []) {
+            return ['agents' => $agents, 'knowledge_bases' => [], 'documents' => [], 'chunks' => []];
+        }
+
+        $documents = Document::where('empresa_id', $empresa->id)
+            ->whereIn('knowledge_base_id', $copiedKbIds)
+            ->where('status', Document::STATUS_INDEXED)
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Document $doc) => $doc->getAttributes())
+            ->all();
+
+        $copiedDocIds = array_column($documents, 'id');
+        $chunks = $copiedDocIds === []
+            ? []
+            : DocumentChunk::where('empresa_id', $empresa->id)
+                ->whereIn('document_id', $copiedDocIds)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (DocumentChunk $chunk) => $chunk->getAttributes())
+                ->all();
+
+        return [
+            'agents'          => $agents,
+            'knowledge_bases' => $knowledgeBases,
+            'documents'       => $documents,
+            'chunks'          => $chunks,
+        ];
+    }
+
+    /**
+     * @param array{
+     *     agents: list<array{agent: array<string, mixed>, version: array<string, mixed>, config: array<string, mixed>}>,
+     *     knowledge_bases: list<array<string, mixed>>,
+     *     documents: list<array<string, mixed>>,
+     *     chunks: list<array<string, mixed>>,
+     * } $bundle
+     */
+    private function seedProspectingAgents(int $empresaId, array $bundle): void
+    {
+        $kbIdMap = [];
+        foreach ($bundle['knowledge_bases'] as $kb) {
+            $oldKbId = (int) $kb['id'];
+            unset($kb['id']);
+            $kbIdMap[$oldKbId] = DB::table('knowledge_bases')->insertGetId([
+                ...$kb,
+                'empresa_id' => $empresaId,
+            ]);
+        }
+
+        $docIdMap = [];
+        foreach ($bundle['documents'] as $doc) {
+            $oldDocId = (int) $doc['id'];
+            $oldKbId = (int) $doc['knowledge_base_id'];
+            if (!isset($kbIdMap[$oldKbId])) {
+                continue;
+            }
+            unset($doc['id']);
+            $docIdMap[$oldDocId] = DB::table('documents')->insertGetId([
+                ...$doc,
+                'empresa_id'        => $empresaId,
+                'knowledge_base_id' => $kbIdMap[$oldKbId],
+            ]);
+        }
+
+        $chunkRows = [];
+        foreach ($bundle['chunks'] as $chunk) {
+            $oldDocId = (int) $chunk['document_id'];
+            $oldKbId = (int) $chunk['knowledge_base_id'];
+            if (!isset($docIdMap[$oldDocId], $kbIdMap[$oldKbId])) {
+                continue;
+            }
+            unset($chunk['id']);
+            $chunkRows[] = [
+                ...$chunk,
+                'empresa_id'        => $empresaId,
+                'knowledge_base_id' => $kbIdMap[$oldKbId],
+                'document_id'       => $docIdMap[$oldDocId],
+            ];
+        }
+        foreach (array_chunk($chunkRows, 100) as $batch) {
+            DB::table('document_chunks')->insert($batch);
+        }
+
+        foreach ($bundle['agents'] as $entry) {
+            $agentRow = $entry['agent'];
+            unset($agentRow['id']);
+            $newAgentId = DB::table('agents')->insertGetId([
+                ...$agentRow,
+                'empresa_id'           => $empresaId,
+                'published_version_id' => null,
+            ]);
+
+            $config = $entry['config'];
+            if (isset($config['base_conhecimento_ids'])) {
+                $config['base_conhecimento_ids'] = array_values(array_filter(
+                    array_map(fn ($id) => $kbIdMap[(int) $id] ?? null, (array) $config['base_conhecimento_ids']),
+                    fn ($id) => $id !== null,
+                ));
+            }
+
+            $versionRow = $entry['version'];
+            unset($versionRow['id']);
+            $newVersionId = DB::table('agent_versions')->insertGetId([
+                ...$versionRow,
+                'agent_id'   => $newAgentId,
+                'empresa_id' => $empresaId,
+                'config'     => json_encode($config, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            ]);
+
+            DB::table('agents')->where('id', $newAgentId)->update([
+                'published_version_id' => $newVersionId,
+            ]);
+        }
     }
 }

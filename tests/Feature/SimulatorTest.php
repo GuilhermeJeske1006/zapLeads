@@ -4,10 +4,14 @@ namespace Tests\Feature;
 
 use Anthropic\Client as AnthropicClient;
 use App\Livewire\Simulator\SimulatorPanel;
+use App\Models\Agent;
+use App\Models\AgentRun;
+use App\Models\AgentVersion;
 use App\Models\Conversation;
 use App\Models\Lead;
 use App\Models\Message;
 use App\Models\ScheduledCallback;
+use App\Services\Knowledge\KnowledgeService;
 use App\Services\Simulator\ProspectingSimulator;
 use App\Services\Simulator\SimulatorSandbox;
 use GuzzleHttp\Client as GuzzleClient;
@@ -219,10 +223,76 @@ class SimulatorTest extends TestCase
         $this->assertStringContainsString('Entendi! Como vocês organizam a agenda hoje?', $replied['html']);
     }
 
-    private function fakeClaude(): void
+    public function test_prospecting_agent_adapter_uses_copied_published_agent_and_knowledge_base_without_pausing_for_human(): void
     {
-        $handler = function (RequestInterface $request) {
+        config(['agents.prospecting_enabled' => true]);
+
+        // Seed an unrelated KB first so the tenant's KB ID differs from the sandbox's autoincrement ID (1).
+        $otherEmpresa = $this->empresa(['nome' => 'Outra Empresa']);
+        app(KnowledgeService::class)->createBase($otherEmpresa, 'Base Outra');
+
+        $empresa = $this->empresa(['nome' => 'Veddi', 'agent_prospecting_ativo' => true, 'bot_fluxo_completo_ia' => true]);
+        $knowledge = app(KnowledgeService::class);
+        $kb = $knowledge->createBase($empresa, 'Tabela de Preços');
+        $knowledge->ingest($kb, 'Planos Veddi', 'Plano base custa R$ 99 por mês com pedidos ilimitados e teste grátis de 7 dias.');
+
+        $agent = Agent::create([
+            'empresa_id' => $empresa->id,
+            'nome' => 'Prospecção Veddi',
+            'tipo' => Agent::TIPO_PROSPECCAO,
+            'ativo' => true,
+        ]);
+        $version = AgentVersion::create([
+            'agent_id' => $agent->id,
+            'empresa_id' => $empresa->id,
+            'versao' => 1,
+            'status' => AgentVersion::PUBLISHED,
+            'published_at' => now(),
+            'config' => [
+                'objetivo' => 'Levar para demonstração da Veddi',
+                'tom' => 'Consultivo e direto',
+                'instrucoes' => 'Responder valores com clareza usando a base de conhecimento.',
+                'base_conhecimento_ids' => [$kb->id],
+            ],
+        ]);
+        $agent->update(['published_version_id' => $version->id]);
+
+        $capturedPrompts = [];
+        $this->fakeClaude(function (array $body) use (&$capturedPrompts): void {
+            $capturedPrompts[] = json_encode($body, JSON_UNESCAPED_UNICODE);
+        });
+
+        $this->actingAs($empresa->user);
+        $simulator = app(ProspectingSimulator::class);
+
+        $panel = Livewire::test(SimulatorPanel::class)->call('iniciar')->assertSet('erro', null);
+        $draftId = $simulator->snapshot($empresa->id)['drafts'][0]['id'];
+        $panel->call('enviar', $draftId)->assertSet('erro', null);
+        $panel->call('responder', 'Quanto custa o plano?')->assertSet('erro', null);
+
+        $state = $simulator->snapshot($empresa->id);
+        $this->assertFalse($state['conversations'][0]['awaiting_human']);
+        $this->assertSame('bot', $state['conversations'][0]['automation_mode']);
+        $this->assertSame('Entendi! Como vocês organizam a agenda hoje?', collect($state['conversations'][0]['messages'])->last()['texto']);
+
+        $allPromptText = implode("\n", $capturedPrompts);
+        $this->assertStringContainsString('Levar para demonstração da Veddi', $allPromptText);
+        $this->assertStringContainsString('Plano base custa R$ 99 por mês', $allPromptText);
+
+        app(SimulatorSandbox::class)->run($empresa->id, function () {
+            $this->assertSame(1, AgentRun::where('status', AgentRun::SUCCEEDED)->count());
+            $this->assertSame(0, DB::table('audit_logs')->where('action', 'agent.reply_blocked')->count());
+        });
+        $this->assertSame(0, AgentRun::count());
+    }
+
+    private function fakeClaude(?callable $onRequest = null): void
+    {
+        $handler = function (RequestInterface $request) use ($onRequest) {
             $body = json_decode((string) $request->getBody(), true);
+            if ($onRequest !== null) {
+                $onRequest($body);
+            }
             $schema = array_keys($body['output_config']['format']['schema']['properties'] ?? []);
 
             $text = match (true) {
