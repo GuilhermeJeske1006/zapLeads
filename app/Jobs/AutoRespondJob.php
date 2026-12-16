@@ -154,6 +154,13 @@ class AutoRespondJob implements ShouldQueue
         }
 
         $playbook = ReplyPlaybook::for($this->conversation);
+        $replyTo = $playbook ? null : $this->messageId;
+        if ($replyTo !== null && (
+            !$this->conversation->messages()->whereKey($replyTo)->where('sender', 'lead')->exists()
+            || $this->conversation->messages()->where('reply_to_message_id', $replyTo)->exists()
+        )) {
+            return;
+        }
 
         $sentToday = $this->conversation->messages()
             ->where('ai_generated', true)
@@ -302,7 +309,7 @@ class AutoRespondJob implements ShouldQueue
             }
         }
 
-        $message = Message::create([
+        $attributes = [
             'conversation_id' => $this->conversation->id,
             'sender'          => 'user',
             'message'         => $aiResponse,
@@ -314,7 +321,13 @@ class AutoRespondJob implements ShouldQueue
                 $unheard     => self::AUDIO_NOT_HEARD,
                 default      => 'reply',
             },
-        ]);
+        ];
+        $message = $replyTo === null
+            ? Message::create($attributes)
+            : Message::firstOrCreate(['reply_to_message_id' => $replyTo], $attributes);
+        if (!$message->wasRecentlyCreated) {
+            return;
+        }
 
         // The image goes only with the AI's own words, which are its caption.
         $result = null;

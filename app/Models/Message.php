@@ -11,7 +11,7 @@ class Message extends Model
     use HasFactory;
 
     protected $fillable = [
-        'conversation_id', 'sender', 'message', 'type',
+        'conversation_id', 'reply_to_message_id', 'sender', 'message', 'type',
         'media_url', 'status', 'provider_message_id', 'ai_generated',
         'error_code', 'content_sid', 'content_variables',
         'outreach_draft_id', 'automation_purpose', 'meeting_id', 'transcribed_at', 'sales_material_id',

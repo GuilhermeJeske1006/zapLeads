@@ -21,6 +21,7 @@ class UsageRecord extends Model
     ];
 
     public const METRIC_AGENT_RUN = 'agent_run';
+    public const METRIC_LEGACY_REPLY = 'legacy_reply';
     public const METRIC_DELEGATION = 'delegation';
     public const METRIC_TOOL_CALL = 'tool_call';
     public const METRIC_WORKFLOW_RUN = 'workflow_run';

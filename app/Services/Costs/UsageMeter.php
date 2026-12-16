@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
  */
 class UsageMeter
 {
-    /** @var array{empresa_id?: int, prospecting_search_id?: int, lead_id?: int, origem?: string} */
+    /** @var array{empresa_id?: int, prospecting_search_id?: int, lead_id?: int, origem?: string, propagate_budget_denial?: bool} */
     private array $context = [];
 
     private ?string $reservation = null;
@@ -117,6 +117,11 @@ class UsageMeter
         } finally {
             $this->context = $previous;
         }
+    }
+
+    public function propagatesBudgetDenial(): bool
+    {
+        return $this->context['propagate_budget_denial'] ?? false;
     }
 
     /** One Messages API response, thinking included in output_tokens. */

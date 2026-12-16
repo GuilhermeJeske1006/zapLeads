@@ -761,7 +761,11 @@ PROMPT;
         try {
             return app(UsageMeter::class)->paid($bound,
                 fn () => $this->sendBudgeted($tier, $system, $prompt, $maxTokens, $effort, $schema, $tools));
-        } catch (\App\Services\Costs\BudgetExceeded) {
+        } catch (\App\Services\Costs\BudgetExceeded $e) {
+            if (app(UsageMeter::class)->propagatesBudgetDenial()) {
+                throw $e;
+            }
+
             return null;
         }
     }

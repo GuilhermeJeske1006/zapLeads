@@ -12,8 +12,10 @@ use App\Models\Tool;
 use App\Models\ToolRun;
 use App\Models\UsageRecord;
 use App\Services\AIService;
+use App\Services\Costs\BudgetExceeded;
 use App\Services\Costs\UsageMeter;
 use App\Services\Knowledge\KnowledgeService;
+use App\Services\Operations\AuditLogger;
 use App\Services\Operations\KillSwitchService;
 use App\Services\Operations\UsageLedgerService;
 use App\Services\Prospecting\CommercialContext;
@@ -29,9 +31,8 @@ use InvalidArgumentException;
  * Answers a contact who is NOT a prospect (the caller already checked ReplyPlaybook) with the
  * empresa's published "atendimento" agent. Prospect conversations keep the legacy flow.
  *
- * Without the global flag, the empresa's flag or a published agent, it is the legacy bot exactly
- * (AIService::gerarMensagem). If the agent fails, the legacy bot answers instead. Only the text is
- * produced here: sending stays with AutoRespondJob, so nothing goes out twice.
+ * Feature flags select the legacy bot or the published agent. Temporary agent failures may use
+ * the legacy bot while operational limits allow it. AutoRespondJob owns sending and handoff.
  */
 class AgentEngine
 {
@@ -134,21 +135,42 @@ RULES;
     }
 
     /**
-     * @return array{mensagem: string, handoff: bool, engine: 'legacy'|'agent'}
+     * @return array{mensagem: string, handoff: bool, engine: 'legacy'|'agent'|'blocked'}
      */
     public function reply(Conversation $conversation, string $incomingText, ?int $messageId = null): array
     {
+        try {
+            return app(UsageMeter::class)->within(
+                ['propagate_budget_denial' => true],
+                fn () => $this->replyWithBudget($conversation, $incomingText, $messageId),
+            );
+        } catch (BudgetExceeded) {
+            return $this->blocked($conversation, 'daily_budget_denied');
+        }
+    }
+
+    private function replyWithBudget(Conversation $conversation, string $incomingText, ?int $messageId): array
+    {
         $empresa = $conversation->empresa;
-        $agent = $this->enabledFor($empresa) ? $this->agentFor($conversation) : null;
+        if ($reason = $this->blockedReason($empresa, UsageRecord::METRIC_LEGACY_REPLY)) {
+            return $this->blocked($conversation, $reason);
+        }
+
+        $enabled = (bool) config('agents.engine_enabled') && (bool) $empresa?->agent_engine_ativo;
+        $agent = $enabled ? $this->agentFor($conversation) : null;
         $version = $agent?->publishedVersion();
 
         if (!$version) {
+            if ($enabled && $conversation->agent_id && Agent::whereKey($conversation->agent_id)
+                ->where('empresa_id', $empresa->id)->where('tipo', Agent::TIPO_ATENDIMENTO)->where('ativo', false)->exists()) {
+                return $this->blocked($conversation, 'assigned_agent_inactive');
+            }
+
             return $this->legacy($conversation, $incomingText);
         }
 
-        $quotaCheck = app(UsageLedgerService::class)->checkQuota($empresa, UsageRecord::METRIC_AGENT_RUN);
-        if (!$quotaCheck['allowed']) {
-            return $this->legacy($conversation, $incomingText);
+        if ($reason = $this->blockedReason($empresa, UsageRecord::METRIC_AGENT_RUN)) {
+            return $this->blocked($conversation, $reason);
         }
 
         $correlationId = (string) Str::uuid();
@@ -167,25 +189,19 @@ RULES;
         $started = hrtime(true);
         $elapsed = fn () => (int) ((hrtime(true) - $started) / 1_000_000);
 
-        $runCostUsd = 0.0;
-        try {
-            $tracked = app(UsageMeter::class)->trackCost(
-                fn () => $this->ask($conversation, $agent, $run, $version->config, $incomingText, $started)
-            );
-            $answer = $tracked['result'];
-            $runCostUsd = $tracked['anthropic_usd'];
-        } catch (\Throwable $e) {
-            Log::warning('Agent run failed, legacy bot answers', ['agent_run_id' => $run->id, 'error' => $e->getMessage()]);
-            $run->update(['status' => 'fallback', 'erro' => mb_substr($e->getMessage(), 0, 300), 'latencia_ms' => $elapsed(), 'custo_usd' => $runCostUsd]);
+        $tracked = app(UsageMeter::class)->trackCost(function () use ($conversation, $agent, $run, $version, $incomingText, $started) {
+            try {
+                return $this->ask($conversation, $agent, $run, $version->config, $incomingText, $started);
+            } catch (BudgetExceeded) {
+                return ['mensagem' => '', 'handoff' => true, 'erro' => 'daily_budget_denied', 'status' => 'failed'];
+            } catch (\Throwable $e) {
+                Log::warning('Agent run failed', ['agent_run_id' => $run->id, 'exception' => $e::class]);
 
-            return $this->legacy($conversation, $incomingText);
-        }
-
-        if ($answer === null) {
-            $run->update(['status' => 'fallback', 'erro' => 'no_answer', 'latencia_ms' => $elapsed(), 'custo_usd' => $runCostUsd]);
-
-            return $this->legacy($conversation, $incomingText);
-        }
+                return ['mensagem' => '', 'handoff' => false, 'erro' => 'agent_error'];
+            }
+        });
+        $answer = $tracked['result'] ?? ['mensagem' => '', 'handoff' => false, 'erro' => 'no_answer'];
+        $runCostUsd = $tracked['anthropic_usd'];
 
         // Out of steps or time, too long with no one to hand over to: the contact still gets an answer.
         $silent = $answer['mensagem'] === '' && !$answer['handoff'];
@@ -210,8 +226,12 @@ RULES;
             metadata: ['status' => $runStatus, 'handoff' => $answer['handoff']],
         );
 
+        if (($answer['erro'] ?? null) === 'daily_budget_denied') {
+            return $this->blocked($conversation, 'daily_budget_denied', $run);
+        }
+
         return $silent
-            ? $this->legacy($conversation, $incomingText)
+            ? $this->legacy($conversation, $incomingText, $run)
             : ['mensagem' => $answer['mensagem'], 'handoff' => $answer['handoff'], 'engine' => 'agent'];
     }
 
@@ -376,10 +396,46 @@ RULES;
         return app(AgentRouter::class)->agentFor($conversation, Agent::TIPO_ATENDIMENTO);
     }
 
-    /** @return array{mensagem: string, handoff: bool, engine: 'legacy'} */
-    private function legacy(Conversation $conversation, string $incomingText): array
+    private function blockedReason(?Empresa $empresa, string $metric): ?string
     {
-        return ['mensagem' => $this->ai->gerarMensagem($conversation, $incomingText), 'handoff' => false, 'engine' => 'legacy'];
+        if (app(KillSwitchService::class)->isHalted($empresa, KillSwitchService::SCOPE_AGENT_ENGINE)) {
+            return 'agent_kill_switch';
+        }
+
+        return $empresa ? app(UsageLedgerService::class)->checkQuota($empresa, $metric)['reason'] : null;
+    }
+
+    private function blocked(Conversation $conversation, string $reason, ?AgentRun $run = null): array
+    {
+        app(AuditLogger::class)->record(
+            'agent.reply_blocked', empresa: $conversation->empresa, targetType: 'conversation',
+            targetId: $conversation->id, context: ['reason' => $reason], correlationId: $run?->correlation_id,
+        );
+
+        return ['mensagem' => 'Vou encaminhar sua mensagem para nossa equipe.', 'handoff' => true, 'engine' => 'blocked'];
+    }
+
+    private function legacy(Conversation $conversation, string $incomingText, ?AgentRun $run = null): array
+    {
+        if ($run && ($reason = $this->blockedReason($conversation->empresa, UsageRecord::METRIC_AGENT_RUN))) {
+            return $this->blocked($conversation, $reason, $run);
+        }
+
+        $tracked = app(UsageMeter::class)->trackCost(fn () => $this->ai->gerarMensagem($conversation, $incomingText));
+        if ($conversation->empresa && ($run || $tracked['anthropic_usd'] > 0)) {
+            $correlationId = $run?->correlation_id ?? (string) Str::uuid();
+            app(UsageLedgerService::class)->record(
+                empresa: $conversation->empresa,
+                idempotencyKey: "legacy_reply:{$correlationId}",
+                metric: UsageRecord::METRIC_LEGACY_REPLY,
+                quantity: 1,
+                unitCostUsd: $tracked['anthropic_usd'],
+                correlationId: $correlationId,
+                metadata: ['fallback_reason' => $run?->erro],
+            );
+        }
+
+        return ['mensagem' => $tracked['result'], 'handoff' => false, 'engine' => 'legacy'];
     }
 
     /**

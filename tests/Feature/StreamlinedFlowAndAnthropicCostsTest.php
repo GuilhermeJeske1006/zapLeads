@@ -117,12 +117,12 @@ class StreamlinedFlowAndAnthropicCostsTest extends TestCase
         $record = UsageRecord::where('empresa_id', $empresa->id)->where('metric', UsageRecord::METRIC_AGENT_RUN)->sole();
         $this->assertEqualsWithDelta(0.002, (float) $record->total_cost_usd, 1e-6);
 
-        // Second run must now be blocked by monthly_cost_usd_limit and fall back safely to legacy.
-        $this->fakeClaude([
-            'Fallback legado após atingir teto mensal.',
-        ]);
+        // The recorded cost blocks the next reply before either model is called.
         $second = app(AgentEngine::class)->reply($conversation, 'Ainda tem vaga?');
-        $this->assertSame('legacy', $second['engine']);
+        $this->assertSame('blocked', $second['engine']);
+        $this->assertTrue($second['handoff']);
+        $this->assertDatabaseCount('agent_runs', 1);
+        $this->assertDatabaseMissing('usage_records', ['metric' => UsageRecord::METRIC_LEGACY_REPLY]);
     }
 
     public function test_quick_mode_creates_company_in_one_click_and_normalizes_uppercase_owner_email(): void

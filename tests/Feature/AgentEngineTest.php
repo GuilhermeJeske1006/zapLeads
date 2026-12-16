@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use Anthropic\Client as AnthropicClient;
 use App\Jobs\AutoRespondJob;
+use App\Livewire\Chat\ChatPanel;
 use App\Models\Agent;
 use App\Models\AgentRun;
 use App\Models\AgentVersion;
@@ -12,11 +13,14 @@ use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Models\Produto;
+use App\Models\TenantQuota;
+use App\Models\UsageRecord;
 use App\Models\User;
 use App\Models\WhatsAppChannel;
 use App\Services\Agents\AgentConfig;
 use App\Services\Agents\AgentEngine;
 use App\Services\Agents\AgentService;
+use App\Services\Operations\KillSwitchService;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -25,6 +29,7 @@ use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
+use Livewire\Livewire;
 use LogicException;
 use Tests\TestCase;
 
@@ -60,6 +65,96 @@ class AgentEngineTest extends TestCase
         $this->assertCount(2, $this->sent);
         $this->assertStringNotContainsString('Instruções customizadas de suporte.', $this->sentBody(0)['system']);
         $this->assertStringNotContainsString('Instruções customizadas de suporte.', $this->sentBody(1)['system']);
+    }
+
+    public function test_exhausted_monthly_cost_quota_blocks_legacy_ai_even_with_the_engine_off(): void
+    {
+        config(['agents.engine_enabled' => false]);
+        $this->fakeClaude([$this->answer('Resposta legada')]);
+        [$empresa, $conversation] = $this->customerConversation();
+        TenantQuota::create(['empresa_id' => $empresa->id, 'monthly_cost_usd_limit' => 0]);
+
+        $answer = app(AgentEngine::class)->reply($conversation, 'Oi');
+
+        $this->assertCount(0, $this->sent);
+        $this->assertTrue($answer['handoff']);
+        $this->assertDatabaseHas('audit_logs', ['empresa_id' => $empresa->id, 'action' => 'agent.reply_blocked']);
+    }
+
+    public function test_suspending_agent_runtime_blocks_legacy_ai(): void
+    {
+        config(['agents.engine_enabled' => true]);
+        $this->fakeClaude([$this->answer('Resposta legada')]);
+        [$empresa, $conversation] = $this->customerConversation(['agent_engine_ativo' => true]);
+        app(KillSwitchService::class)->haltTenant($empresa, 'Suspensão de teste');
+
+        $answer = app(AgentEngine::class)->reply($conversation, 'Oi');
+
+        $this->assertCount(0, $this->sent);
+        $this->assertTrue($answer['handoff']);
+    }
+
+    public function test_daily_budget_denial_does_not_try_a_second_model(): void
+    {
+        config(['agents.engine_enabled' => true]);
+        $this->fakeClaude([]);
+        [$empresa, $conversation] = $this->customerConversation([
+            'agent_engine_ativo' => true,
+            'piloto_ativo' => true,
+            'piloto_atendimento_dia_usd' => 0,
+        ]);
+        $service = app(AgentService::class);
+        $agent = $service->create($empresa, 'Atendimento', ['instrucoes' => 'Atenda com clareza.']);
+        $service->publish($agent);
+
+        $answer = app(AgentEngine::class)->reply($conversation, 'Oi');
+
+        $this->assertCount(0, $this->sent);
+        $this->assertSame('blocked', $answer['engine']);
+        $this->assertTrue($answer['handoff']);
+        $this->assertSame('daily_budget_denied', AgentRun::sole()->erro);
+        $this->assertDatabaseCount('api_usages', 0);
+        $this->assertDatabaseMissing('usage_records', ['metric' => UsageRecord::METRIC_LEGACY_REPLY]);
+    }
+
+    public function test_sandbox_webhook_reaches_chat_panel_and_duplicate_jobs_send_once(): void
+    {
+        config(['agents.engine_enabled' => true]);
+        $this->fakeWuzapi();
+        $this->fakeClaude([$this->answer(['mensagem' => 'Retorno do agente sandbox.', 'precisa_humano' => false])]);
+        [$empresa, $conversation] = $this->customerConversation(['agent_engine_ativo' => true]);
+        $channel = $conversation->whatsappChannel;
+        $channel->update(['webhook_hmac_key' => 'hmac-key']);
+        $service = app(AgentService::class);
+        $agent = $service->create($empresa, 'Atendimento', ['instrucoes' => 'Atenda com clareza.']);
+        $service->publish($agent);
+
+        $sender = ltrim($conversation->telefone, '+') . '@s.whatsapp.net';
+        $body = json_encode(['userID' => $channel->provider_account_id, 'type' => 'Message', 'event' => [
+            'Info' => [
+                'ID' => '3EB0AGENCY', 'Chat' => $sender, 'Sender' => $sender,
+                'IsFromMe' => false, 'IsGroup' => false, 'PushName' => 'Cliente Sandbox', 'Timestamp' => now()->toIso8601String(),
+            ],
+            'Message' => ['conversation' => 'Pergunta do sandbox'],
+        ]], JSON_THROW_ON_ERROR);
+        for ($delivery = 0; $delivery < 2; $delivery++) {
+            $this->call('POST', '/webhook/wuzapi', server: [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_X_HMAC_SIGNATURE' => hash_hmac('sha256', $body, 'hmac-key'),
+            ], content: $body)->assertSuccessful();
+        }
+
+        $inbound = $conversation->messages()->where('sender', 'lead')->sole();
+        AutoRespondJob::dispatchSync($conversation->fresh(), $inbound->message, $inbound->id);
+
+        $this->assertSame($agent->id, $conversation->fresh()->agent_id);
+        $this->assertSame($agent->id, AgentRun::sole()->agent_id);
+        $this->assertSame(1, $this->sentTextCount());
+        $this->assertCount(1, $this->sent);
+        Livewire::actingAs($empresa->user)->test(ChatPanel::class)
+            ->call('selectConversation', $conversation->id)
+            ->assertSee('Pergunta do sandbox')
+            ->assertSee('Retorno do agente sandbox.');
     }
 
     public function test_configured_agent_answers_non_prospect_uses_config_and_records_run(): void
@@ -236,6 +331,10 @@ class AgentEngineTest extends TestCase
         $this->assertCount(1, $sentMessages);
         $this->assertSame('Resposta de fallback legado', $sentMessages[0]->message);
         $this->assertSame(1, $this->sentTextCount());
+        $fallbackUsage = UsageRecord::where('metric', UsageRecord::METRIC_LEGACY_REPLY)->sole();
+        $this->assertSame($run->correlation_id, $fallbackUsage->correlation_id);
+        $this->assertSame('no_answer', $fallbackUsage->metadata['fallback_reason']);
+        $this->assertGreaterThan(0, $fallbackUsage->total_cost_usd);
     }
 
     public function test_handoff_pauses_bot_after_sending_handover_message(): void

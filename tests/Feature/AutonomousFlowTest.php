@@ -49,6 +49,7 @@ class AutonomousFlowTest extends TestCase
         File::makeDirectory($this->dir);
         config([
             'places.provider' => 'overture', 'places.database' => "{$this->dir}/places.sqlite", 'places.ufs' => ['SC'],
+            'places.release' => '2026-11-18.0',
             'services.anthropic.key' => 'test', 'services.cnpj.providers' => [], 'services.enrichment.web_research' => false,
             'twilio.lookup_enabled' => false, 'broadcasting.default' => 'null',
         ]);

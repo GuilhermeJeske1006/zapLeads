@@ -69,6 +69,20 @@ class AgentRouterTest extends TestCase
         $this->assertSame($first->id, $conversation->fresh()->agent_id);
     }
 
+    public function test_two_routing_attempts_return_the_binding_that_was_persisted_first(): void
+    {
+        $first = $this->bot('Primeiro');
+        $this->bot('Segundo');
+        $conversation = $this->conversation();
+        $stale = $conversation->fresh();
+        $router = app(AgentRouter::class);
+
+        $this->assertSame($first->id, $router->agentFor($conversation, Agent::TIPO_ATENDIMENTO)->id);
+        $this->assertSame($first->id, $router->agentFor($stale, Agent::TIPO_ATENDIMENTO)->id);
+        $this->assertSame($first->id, $stale->agent_id);
+        $this->assertSame($first->id, $conversation->fresh()->agent_id);
+    }
+
     public function test_new_conversations_are_spread_over_the_bots_by_load(): void
     {
         $a = $this->bot('A');

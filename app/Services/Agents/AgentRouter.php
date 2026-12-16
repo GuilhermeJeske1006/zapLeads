@@ -38,9 +38,9 @@ class AgentRouter
         }
 
         $chosen = $this->sameLeadAgent($conversation, $eligible) ?? $this->leastLoaded($conversation, $eligible);
-        $this->bind($conversation, $chosen);
+        $winnerId = $this->bind($conversation, $chosen);
 
-        return $chosen;
+        return $winnerId === $chosen->id ? $chosen : $this->eligible((int) $conversation->empresa_id, $tipo)->firstWhere('id', $winnerId);
     }
 
     /** @return Collection<int, Agent> active agents of the kind with a live version, oldest first. */
@@ -86,7 +86,7 @@ class AgentRouter
     }
 
     /** Compare-and-set: two jobs deciding at once leave one binding, and both use it. */
-    private function bind(Conversation $conversation, Agent $agent): void
+    private function bind(Conversation $conversation, Agent $agent): ?int
     {
         $previous = $conversation->agent_id;
         $query = Conversation::whereKey($conversation->id);
@@ -94,9 +94,10 @@ class AgentRouter
 
         if ($query->update(['agent_id' => $agent->id]) === 0) {
             // Someone bound it first: use theirs.
-            $conversation->agent_id = Conversation::whereKey($conversation->id)->value('agent_id');
+            $winnerId = Conversation::whereKey($conversation->id)->value('agent_id');
+            $conversation->forceFill(['agent_id' => $winnerId])->syncOriginalAttribute('agent_id');
 
-            return;
+            return $winnerId === null ? null : (int) $winnerId;
         }
 
         if ($previous !== null) {
@@ -106,5 +107,7 @@ class AgentRouter
             ]);
         }
         $conversation->forceFill(['agent_id' => $agent->id])->syncOriginalAttribute('agent_id');
+
+        return $agent->id;
     }
 }
