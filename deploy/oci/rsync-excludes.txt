@@ -1,0 +1,15 @@
+.git/
+node_modules/
+vendor/
+.env*
+/storage/app/
+/storage/logs/
+/storage/framework/*/*
+/public/build/
+/public/hot
+/public/storage
+/database/*.sqlite
+/deploy/oci/.secrets/
+/deploy/oci/backups/
+/graphify-out/
+.DS_Store

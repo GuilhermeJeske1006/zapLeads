@@ -7,13 +7,14 @@
 #   deploy/oci/deploy.sh <host> all       # setup + code + data
 #   deploy/oci/deploy.sh <host> receita   # monthly on a small VM: swap in deploy/oci/backups/receita.dump
 #   deploy/oci/deploy.sh <host> places    # monthly on a small VM: send storage/app/places/places.sqlite
+#   deploy/oci/deploy.sh <host> autodeploy  # once: the VM deploys every push to main by itself (autodeploy.sh)
 #
 # <host> is user@ip, or a bare ip for ubuntu@ip (OCI). Hostinger: root@<ip>.
 # The .env comes from deploy/oci/.secrets/production.env (make-env.py). SSH key: ~/.ssh/zapleads_oci
 # (override with SSH_KEY). The images are built on the VM itself (arm64 or x86_64), nothing goes to a registry.
 set -euo pipefail
 
-TARGET=${1:?usage: deploy.sh <user@ip|ip> setup|code|data|all|receita|places}
+TARGET=${1:?usage: deploy.sh <user@ip|ip> setup|code|data|all|receita|places|autodeploy}
 STEP=${2:-code}
 case "$TARGET" in
     *@*) REMOTE=$TARGET ;;
@@ -31,26 +32,8 @@ DC='docker compose -f deploy/oci/docker-compose.yml --env-file /opt/zapleads/.en
 
 log() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
-# Sizing from the VM's RAM: Postgres memory, Redis cap, php-fpm children, queue workers.
-#   < 6 GB  (Hostinger KVM 1, 4 GB):  pg 512MB,  fpm 6,  workers 2+1
-#   < 12 GB (Hostinger KVM 2, OCI 2/12): pg 1GB, fpm 10, workers 3+1
-#   more    (OCI A1 4/24):            pg RAM/6,  fpm 12/24, workers 4+2 / 6+2
-# worker-receita only runs where the .env imports the Receita here (RECEITA_AUTO_IMPORT=true).
-SIZING='mem_mb=$(awk "/MemTotal/{printf \"%d\", \$2/1024}" /proc/meminfo);
-if [ "$mem_mb" -lt 6000 ]; then
-    export PG_SHARED_BUFFERS=512MB PG_EFFECTIVE_CACHE=1536MB PG_WORK_MEM=8MB PG_MAINTENANCE_MEM=256MB REDIS_MAXMEMORY=256mb;
-    export FPM_MAX_CHILDREN=6 FPM_START_SERVERS=2 FPM_MIN_SPARE=1 FPM_MAX_SPARE=3 WORKERS_DEFAULT=2 WORKERS_ENRICHMENT=1;
-elif [ "$mem_mb" -lt 12000 ]; then
-    export PG_SHARED_BUFFERS=1GB PG_EFFECTIVE_CACHE=4GB PG_WORK_MEM=16MB PG_MAINTENANCE_MEM=512MB REDIS_MAXMEMORY=512mb;
-    export FPM_MAX_CHILDREN=10 FPM_START_SERVERS=3 FPM_MIN_SPARE=2 FPM_MAX_SPARE=5 WORKERS_DEFAULT=3 WORKERS_ENRICHMENT=1;
-else
-    mem_gb=$(( mem_mb / 1024 ));
-    export PG_SHARED_BUFFERS="$(( mem_gb / 6 ))GB" PG_EFFECTIVE_CACHE="$(( mem_gb / 2 ))GB" PG_WORK_MEM=32MB PG_MAINTENANCE_MEM=1GB REDIS_MAXMEMORY=1gb;
-    export FPM_MAX_CHILDREN=$(( mem_gb >= 20 ? 24 : 12 )) FPM_START_SERVERS=4 FPM_MIN_SPARE=2 FPM_MAX_SPARE=8;
-    export WORKERS_DEFAULT=$(( mem_gb >= 20 ? 6 : 4 )) WORKERS_ENRICHMENT=2;
-fi;
-if grep -qE "^RECEITA_AUTO_IMPORT=\"?true" /opt/zapleads/.env; then export WORKERS_RECEITA=1; else export WORKERS_RECEITA=0; fi;
-echo "RAM ${mem_mb}MB: pg ${PG_SHARED_BUFFERS}/${PG_EFFECTIVE_CACHE}, redis ${REDIS_MAXMEMORY}, fpm ${FPM_MAX_CHILDREN}, workers ${WORKERS_DEFAULT}+${WORKERS_ENRICHMENT}+${WORKERS_RECEITA}";'
+# Sizing from the VM's RAM (Postgres, Redis, php-fpm, workers): deploy/oci/sizing.sh, run on the VM.
+SIZING='. deploy/oci/sizing.sh;'
 
 setup() {
     log "setup: packages, firewall, swap, cron"
@@ -76,18 +59,13 @@ code() {
     fi
     echo "$rev" > "$src/REVISION"
     log "sync code ($rev)"
-    "${RSYNC[@]}" --delete \
-        --exclude=.git/ --exclude=node_modules/ --exclude=vendor/ --exclude='.env*' \
-        --exclude=/storage/app/ --exclude=/storage/logs/ --exclude='/storage/framework/*/*' \
-        --exclude=/public/build/ --exclude=/public/hot --exclude=/public/storage \
-        --exclude='/database/*.sqlite' --exclude=/deploy/oci/.secrets/ --exclude=/deploy/oci/backups/ \
-        --exclude=/graphify-out/ --exclude=.DS_Store \
-        "$src/" "$REMOTE:/opt/zapleads/app/"
+    "${RSYNC[@]}" --delete --exclude-from="$HERE/rsync-excludes.txt" "$src/" "$REMOTE:/opt/zapleads/app/"
     if [ "$src" = "$ROOT" ]; then rm -f "$ROOT/REVISION"; else rm -rf "$src"; fi
     "${SSH[@]}" 'umask 077; cat > /opt/zapleads/.env.next && mv /opt/zapleads/.env.next /opt/zapleads/.env' < "$ENV_LOCAL"
 
     log "build + up"
-    "${SSH[@]}" "set -e; cd /opt/zapleads/app; $SIZING
+    # Same lock as autodeploy.sh: a push arriving meanwhile waits for this build.
+    "${SSH[@]}" "set -e; cd /opt/zapleads/app; exec 9>/opt/zapleads/.deploy.lock; flock 9; $SIZING
         $DC build --pull
         $DC up -d --remove-orphans
         $DC exec -T app php artisan migrate --force
@@ -191,6 +169,56 @@ places() {
         echo 'places copy replaced'"
 }
 
+# The VM polls GitHub every minute and deploys the branch when it moves (deploy/oci/autodeploy.sh,
+# systemd timer zapleads-autodeploy). It starts from what GitHub has now: only the next push deploys.
+# Public repo: plain https. Private: REPO_URL=git@github.com:... plus a read-only deploy key on the VM.
+autodeploy() {
+    local repo branch=${BRANCH:-main} sudo=""
+    repo=${REPO_URL:-$(git -C "$ROOT" remote get-url origin)}
+    [ "$REMOTE_USER" = root ] || sudo="sudo"
+    log "autodeploy: $repo ($branch), checked every minute"
+    "${SSH[@]}" "$sudo bash -s -- '$repo' '$branch' '$REMOTE_USER'" <<'REMOTE'
+set -euo pipefail
+repo=$1 branch=$2 user=$3
+printf 'REPO_URL=%s\nBRANCH=%s\n' "$repo" "$branch" > /opt/zapleads/autodeploy.conf
+if [ ! -f /opt/zapleads/.autodeploy-sha ]; then
+    rm -rf /opt/zapleads/repo.git
+    git clone --quiet --bare "$repo" /opt/zapleads/repo.git
+    git --git-dir=/opt/zapleads/repo.git rev-parse "refs/heads/$branch" > /opt/zapleads/.autodeploy-sha
+fi
+touch /opt/zapleads/autodeploy.log
+chown -R "$user:$user" /opt/zapleads/repo.git /opt/zapleads/autodeploy.conf /opt/zapleads/.autodeploy-sha /opt/zapleads/autodeploy.log
+
+cat > /etc/systemd/system/zapleads-autodeploy.service <<UNIT
+[Unit]
+Description=ZapLeads: deploy $branch when it moves on GitHub
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=$user
+ExecStart=/bin/bash /opt/zapleads/app/deploy/oci/autodeploy.sh
+TimeoutStartSec=3600
+Nice=5
+UNIT
+cat > /etc/systemd/system/zapleads-autodeploy.timer <<UNIT
+[Unit]
+Description=ZapLeads: check GitHub for a new $branch every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now zapleads-autodeploy.timer
+echo "waiting for pushes after $(cut -c1-7 /opt/zapleads/.autodeploy-sha) on $branch"
+REMOTE
+}
+
 case "$STEP" in
     setup) setup ;;
     code) code ;;
@@ -198,6 +226,7 @@ case "$STEP" in
     all) setup; code; data ;;
     receita) receita ;;
     places) places ;;
+    autodeploy) autodeploy ;;
     *) echo "unknown step: $STEP"; exit 2 ;;
 esac
 log "done: https://$(grep -E '^APP_DOMAIN=' "$ENV_LOCAL" | cut -d= -f2)"

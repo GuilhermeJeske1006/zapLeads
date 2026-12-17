@@ -32,6 +32,7 @@ Só o Caddy publica portas (80/443). A fila continua `database` (o painel de ope
 - `oci-launch.sh` — roda no **Cloud Shell** da OCI: cria VCN/subnet/regras (22, 80, 443 tcp, 443 udp) e tenta criar o VM até ter capacidade (4 OCPU/24 GB, senão 2/12). Log em `~/zl-launch.log`.
 - `cloud-init.sh` — preparo do Ubuntu 22.04/24.04 (Docker, firewall, swap 4 GB, cron de backup). Executado por `deploy.sh setup`. Usa o Docker que já vier na imagem.
 - `make-env.py` — gera `.secrets/production.env` a partir do `.env` local (mantém `APP_KEY` e chaves de integração, gera senhas de banco/Redis/Reverb). `--no-imports`: VM pequeno, imports mensais rodam nesta máquina.
+- `autodeploy.sh` — roda no VM pelo timer: deploy de cada push na `main`. `sizing.sh` e `rsync-excludes.txt` são compartilhados com o `deploy.sh`.
 - `deploy.sh` — `setup`, `code` (sincroniza, builda no VM, sobe, migra), `data` (restaura dumps e arquivos, uma vez só), `receita` e `places` (copias mensais geradas nesta máquina).
 - `sqlite-to-pgsql.php` — copia o SQLite local para um Postgres já migrado.
 - `backup.sh` — dump diário 03:10 (`zapleads`, `wuzapi` + arquivos), 14 dias em `/opt/zapleads/backups`.
@@ -86,6 +87,24 @@ deploy/oci/deploy.sh <ip> code
 ```
 
 Builda as imagens no próprio VM (arm64 ou x86_64, sem registry), recria os containers e roda `migrate --force`. Num VM de 1 vCPU o build leva uns 10–15 min. Vai o código commitado (HEAD, registrado em `/opt/zapleads/app/REVISION`); alterações sem commit ficam de fora, a menos que se use `DEPLOY_WORKTREE=1`. Assets Vite levam `REVERB_APP_KEY` e `APP_DOMAIN` no build: mudou o domínio, rode `code` de novo.
+
+## Deploy automático a cada push
+
+```bash
+deploy/oci/deploy.sh root@<ip> autodeploy     # uma vez
+```
+
+O VM confere o GitHub a cada minuto (timer `zapleads-autodeploy`) e, quando a `main` muda, faz o mesmo
+que `deploy.sh code`: copia o commit, builda, sobe e migra. Começa do que já está no GitHub: só o próximo
+push dispara. Um commit que falhou não é tentado de novo até o próximo push. O `.env` continua indo só
+por `deploy.sh code` (o servidor não tem os segredos no GitHub). Repositório privado: deploy key
+somente leitura no GitHub e `REPO_URL=git@github.com:...`.
+
+```bash
+ssh root@<ip> tail -f /opt/zapleads/autodeploy.log     # deploys e falhas
+ssh root@<ip> systemctl list-timers zapleads-autodeploy
+ssh root@<ip> systemctl disable --now zapleads-autodeploy.timer   # desligar
+```
 
 ## Receita e Places mensais (VM com `--no-imports`)
 
