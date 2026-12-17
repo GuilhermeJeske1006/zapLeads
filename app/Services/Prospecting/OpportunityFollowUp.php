@@ -62,8 +62,13 @@ class OpportunityFollowUp
             $since = $proposal ? $lead->milestones()->where('stage', 'proposta')->value('reached_at') : $conversation?->last_inbound_at;
             $due = \Carbon\Carbon::parse($since ?? $lead->updated_at)->addHours(config($proposal
                 ? 'prospecting.proposal_follow_up_hours' : 'prospecting.human_response_hours'));
+            $kind = $proposal ? 'proposal_follow_up' : 'qualify_interest';
+            $bot = $this->botMayFollowUp($lead, $conversation);
+            // A new reply changes the key: the old take-up is cancelled, never sent after the answer.
+            $key = 'lead:'.$lead->id.':'.$lead->status.($bot ? ':'.$conversation->last_inbound_at?->timestamp : '');
 
-            return $this->action($proposal ? 'proposal_follow_up' : 'qualify_interest', $due, 'human', 'lead:'.$lead->id.':'.$lead->status);
+            return $this->action($kind, $due, $bot ? 'bot' : 'human', $key)
+                + ($bot ? ['payload' => ['conversation_id' => $conversation->id, 'last_inbound_at' => $conversation->last_inbound_at?->toIso8601String()]] : []);
         }
         $draft = $lead->outreachDrafts()->whereIn('status', OutreachDraft::PENDING)->latest('id')->first();
         if ($draft) {
@@ -90,13 +95,18 @@ class OpportunityFollowUp
         $empresa->leads()->whereIn('source', ['internet', 'manual'])->eachById(function (Lead $lead) use ($empresa) {
             DB::transaction(function () use ($lead, $empresa) {
                 $lead = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
+                // States that change with time alone (no answer after a take-up) are stored here too.
+                app(LeadJourney::class)->touch($lead->id);
                 $next = $this->next($lead);
                 OpportunityTask::where('empresa_id', $empresa->id)->where('lead_id', $lead->id)->where('status', 'open')
                     ->where('source_key', '!=', $next['key'])->update(['status' => 'cancelled', 'completed_at' => now()]);
-                if ($next['owner'] === 'human') {
+                $botTask = $next['owner'] === 'bot' && in_array($next['kind'], NextActionRunner::KINDS, true);
+                if ($next['owner'] === 'human' || $botTask) {
                     $task = OpportunityTask::firstOrCreate(['empresa_id' => $empresa->id, 'source_key' => $next['key']], [
                         'lead_id' => $lead->id, 'kind' => $next['kind'], 'assigned_to' => $empresa->user_id,
                         'due_at' => $next['due_at'] ?? now(),
+                        'dono' => $botTask ? OpportunityTask::DONO_BOT : OpportunityTask::DONO_HUMANO,
+                        'payload' => $next['payload'] ?? null,
                     ]);
                     // A changed source can become relevant again; explicit completion remains respected.
                     if ($task->status === 'cancelled') {
@@ -105,6 +115,27 @@ class OpportunityFollowUp
                 }
             });
         });
+    }
+
+    /**
+     * The bot may take a quiet conversation up itself: it answered last, it is still in charge, the
+     * number is a commercial one that can send and the contact's permission holds. Anything else is
+     * an exception for a person.
+     */
+    private function botMayFollowUp(Lead $lead, ?\App\Models\Conversation $conversation): bool
+    {
+        if (!$conversation?->last_inbound_at || !$conversation->botMayReply() || !$lead->empresa?->bot_ativo) {
+            return false;
+        }
+        $channel = $conversation->whatsappChannel;
+        if (!$channel || $channel->isOfficial() || !$channel->canSend() || $channel->isUnlinked()) {
+            return false;
+        }
+        if ($conversation->messages()->latest('id')->value('sender') !== 'user') {
+            return false;
+        }
+
+        return !app(ContactPermissionService::class)->blocks($lead->empresa_id, (string) $conversation->telefone_e164);
     }
 
     private function action(string $kind, ?CarbonInterface $due, string $owner, string $key): array

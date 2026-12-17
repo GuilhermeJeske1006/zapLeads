@@ -13,4 +13,7 @@ return [
     'default_meeting_auto_close_hours' => (int) env('OPERATIONS_DEFAULT_MEETING_AUTO_CLOSE_HOURS', 4),
     'owner_whatsapp_alert_cooldown_minutes' => (int) env('OPERATIONS_OWNER_WA_COOLDOWN_MIN', 60),
     'draft_auto_approve_retry_minutes' => 5,
+    // An active channel with no webhook in this long is reported as a warning (never as unhealthy:
+    // a quiet number is not a broken one).
+    'webhook_stale_hours' => (int) env('OPERATIONS_WEBHOOK_STALE_HOURS', 48),
 ];

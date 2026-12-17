@@ -2,6 +2,7 @@
 
 namespace App\Services\Agenda;
 
+use App\Jobs\SyncMeetingToCalendarJob;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
@@ -55,7 +56,9 @@ class MeetingService
         }
 
         // Read external calendars before taking database locks.
-        $sellers = $empresa->sellers()->active()->exists() ? $this->inTurn($empresa, $start, $current) : [null];
+        $sellers = $empresa->sellers()->active()->exists()
+            ? $this->inTurn($empresa, $start, $current)
+            : ($this->availability->ownCalendarFree($empresa, $start) ? [null] : []);
         $availabilityFields = array_flip(['timezone', 'agenda_dias', 'agenda_inicio', 'agenda_fim',
             'agenda_duracao', 'agenda_antecedencia_horas', 'agenda_horizonte_dias']);
 
@@ -119,7 +122,9 @@ class MeetingService
 
         if ($created) {
             $lead->refresh();
+            $this->sync($meeting);
             if ($replaced) {
+                $this->sync($replaced);
                 $this->tellSeller($replaced);
             }
             $this->tellSeller($meeting);
@@ -148,6 +153,7 @@ class MeetingService
 
         $meeting->update(['status' => Meeting::CANCELLED, 'slot_key' => null, 'cancelled_by_owner' => !$notify]);
 
+        $this->sync($meeting);
         $this->tellSeller($meeting);
 
         $lead = $meeting->lead;
@@ -170,12 +176,30 @@ class MeetingService
             ->each(fn (Meeting $meeting) => $this->cancel($meeting, $notify));
     }
 
-    /** The owner says how it went. */
+    /** The owner says how it went: a no-show is only ever recorded by a person. */
     public function close(Meeting $meeting, string $status): void
     {
         if ($meeting->status === Meeting::SCHEDULED && in_array($status, [Meeting::DONE, Meeting::NO_SHOW], true)) {
-            $meeting->update(['status' => $status, 'slot_key' => null]);
+            $meeting->update([
+                'status' => $status,
+                'slot_key' => null,
+                'resultado' => $status === Meeting::DONE ? Meeting::RESULT_HELD : Meeting::RESULT_NO_SHOW,
+            ]);
         }
+    }
+
+    /** The meeting goes to (or leaves) the connected Google calendar, through the queue. */
+    private function sync(Meeting $meeting): void
+    {
+        if (SyncMeetingToCalendarJob::target($meeting) === null) {
+            return;
+        }
+        if ($meeting->status === Meeting::SCHEDULED) {
+            $meeting->update(['sync_status' => Meeting::SYNC_PENDING]);
+        } elseif ($meeting->externo_evento_id === null && $meeting->sync_status === null) {
+            return;
+        }
+        SyncMeetingToCalendarJob::dispatch($meeting->id)->afterCommit();
     }
 
     /**

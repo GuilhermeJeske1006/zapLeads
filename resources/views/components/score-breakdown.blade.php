@@ -20,7 +20,7 @@
 
     @if ($parts)
         <div class="space-y-2">
-            @foreach (\App\Services\Scoring\LeadScoringService::WEIGHTS as $part => $weight)
+            @foreach (\App\Services\Scoring\LeadScoringService::weights() as $part => $weight)
                 @php $value = $parts[$part] ?? null; @endphp
                 <div>
                     <div class="flex items-baseline justify-between text-xs">

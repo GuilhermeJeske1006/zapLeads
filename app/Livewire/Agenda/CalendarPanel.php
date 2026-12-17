@@ -86,6 +86,8 @@ class CalendarPanel extends Component
                     'end' => $meeting->ends_at->setTimezone($timezone)->format('H:i'),
                     'past' => $meeting->ends_at->isPast(),
                     'status' => $meeting->status,
+                    'sync' => $meeting->sync_status,
+                    'conference' => $meeting->conferencia_url,
                 ])->all();
         };
 

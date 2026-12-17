@@ -392,5 +392,20 @@
     "Ativação e pausa de toda a operação": "Activación y pausa de toda la operación",
     "Ativar operação liga prospecção, atendimento e agenda. O modo autônomo também habilita envios automáticos e supervisão.": "Activar la operación inicia prospección, atención y agenda. El modo autónomo también habilita envíos automáticos y supervisión.",
     "Abrir sistema": "Abrir sistema",
-    "Abrir prévia local": "Abrir vista previa local"
+    "Abrir prévia local": "Abrir vista previa local",
+    "Documento de preço precisa de data de validade.": "Un documento de precios necesita fecha de validez.",
+    "A validade precisa ser uma data futura.": "La validez debe ser una fecha futura.",
+    "Preços": "Precios",
+    "Geral": "General",
+    "Revisado em :data": "Revisado el :data",
+    "Vencido em :data — fora das respostas": "Vencido el :data — fuera de las respuestas",
+    "Válido até :data": "Válido hasta :data",
+    "Preços (o agente só cita preço deste tipo, dentro da validade)": "Precios (el agente solo cita precios de este tipo, dentro de la validez)",
+    "Válido até": "Válido hasta",
+    "Responsável": "Responsable",
+    "Agente executa": "El agente ejecuta",
+    "Pede aprovação": "Pide aprobación",
+    "Proibida ao agente": "Prohibida al agente",
+    "O agente pode": "El agente puede",
+    "Estorno, desconto, cobrança, pagamento, contrato, fiscal e acesso administrativo são sempre proibidos ao agente.": "Reembolso, descuento, cobro, pago, contrato, fiscal y acceso administrativo están siempre prohibidos al agente."
 }

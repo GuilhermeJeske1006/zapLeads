@@ -13,6 +13,10 @@ final class SenderIdentity
     public function name(Empresa $empresa, ?WhatsAppChannel $channel = null): string
     {
         $channel ??= $empresa->defaultChannel();
+        // The assistant named for this number (Lia, Caio) speaks as itself.
+        if ($channel && (int) $channel->empresa_id === (int) $empresa->id && trim((string) $channel->assistente_nome) !== '') {
+            return trim($channel->assistente_nome);
+        }
         if ($channel && (int) $channel->empresa_id === (int) $empresa->id) {
             if ($channel->canSend()) {
                 // Cache misses too, so an unavailable name doesn't cause a request per message.

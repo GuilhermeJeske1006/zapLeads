@@ -86,8 +86,19 @@ class KnowledgeService
         return $base->refresh();
     }
 
-    public function ingest(KnowledgeBase $base, string $titulo, string $content, ?string $sourceRef = null): Document
+    /**
+     * @param array{tipo?: string, valido_ate?: ?\DateTimeInterface, responsavel?: ?string} $meta
+     */
+    public function ingest(KnowledgeBase $base, string $titulo, string $content, ?string $sourceRef = null, array $meta = []): Document
     {
+        $tipo = $meta['tipo'] ?? Document::TIPO_GERAL;
+        if (!in_array($tipo, Document::TIPOS, true)) {
+            throw new InvalidArgumentException('Tipo de documento inválido.');
+        }
+        // A price without an end date would be quoted forever.
+        if ($tipo === Document::TIPO_PRECO && empty($meta['valido_ate'])) {
+            throw new InvalidArgumentException('Documento de preço precisa de data de validade.');
+        }
         $titulo = trim($titulo);
         $cleanContent = trim(preg_replace("/\r\n?/", "\n", $content) ?? '');
         if ($titulo === '' || mb_strlen($titulo) > 150) {
@@ -97,11 +108,15 @@ class KnowledgeService
             throw new InvalidArgumentException('Conteúdo do documento não pode estar vazio.');
         }
 
-        return DB::transaction(function () use ($base, $titulo, $cleanContent, $sourceRef) {
+        return DB::transaction(function () use ($base, $titulo, $cleanContent, $sourceRef, $tipo, $meta) {
             $doc = Document::create([
                 'empresa_id' => $base->empresa_id,
                 'knowledge_base_id' => $base->id,
                 'titulo' => $titulo,
+                'tipo' => $tipo,
+                'revisado_em' => now(),
+                'valido_ate' => $meta['valido_ate'] ?? null,
+                'responsavel' => isset($meta['responsavel']) ? (mb_substr(trim((string) $meta['responsavel']), 0, 100) ?: null) : null,
                 'source_ref' => $sourceRef ? mb_substr(trim($sourceRef), 0, 255) : Str::slug($titulo),
                 'content' => $cleanContent,
                 'content_hash' => hash('sha256', $cleanContent),
@@ -127,6 +142,7 @@ class KnowledgeService
                 }
                 $document->update(['content' => $clean, 'content_hash' => hash('sha256', $clean)]);
             }
+            $document->update(['revisado_em' => now()]);
 
             return $this->indexChunks($document->refresh());
         });
@@ -138,6 +154,19 @@ class KnowledgeService
             $document->chunks()->delete();
             $document->update(['status' => Document::STATUS_DELETED, 'indexed_at' => null]);
         });
+    }
+
+    /**
+     * The empresa's valid price documents (tipo "preco", within their validity), newest first: the
+     * only place a price may be quoted from.
+     *
+     * @return \Illuminate\Support\Collection<int, Document>
+     */
+    public function validPrices(Empresa $empresa): \Illuminate\Support\Collection
+    {
+        return Document::where('documents.empresa_id', $empresa->id)->where('tipo', Document::TIPO_PRECO)
+            ->whereHas('knowledgeBase', fn ($q) => $q->where('ativo', true))
+            ->current()->latest('revisado_em')->get();
     }
 
     /** Removes chunks and marks documents past expires_at as deleted. */
@@ -194,8 +223,7 @@ class KnowledgeService
             ->join('documents', 'documents.id', '=', 'document_chunks.document_id')
             ->where('document_chunks.empresa_id', $empresa->id)
             ->whereIn('document_chunks.knowledge_base_id', $allowedBaseIds)
-            ->where('documents.status', Document::STATUS_INDEXED)
-            ->where(fn ($q) => $q->whereNull('documents.expires_at')->orWhere('documents.expires_at', '>', now()))
+            ->where(fn ($q) => Document::whereCurrentOn($q))
             ->select([
                 'document_chunks.document_id',
                 'document_chunks.knowledge_base_id',

@@ -359,10 +359,10 @@ class ToolExecutorTest extends TestCase
 
         $integration = $hub->createIntegration($empresaA, ['nome' => 'Financeiro', 'base_url' => 'https://erp.cliente.example']);
         $tool = $hub->registerTool($empresaA, [
-            'name' => 'estornar_pedido',
-            'description' => 'Estorna pagamento',
+            'name' => 'reenviar_pedido',
+            'description' => 'Reenvia o pedido ao cliente',
             'integration_id' => $integration->id,
-            'operation' => ['method' => 'POST', 'path' => '/refunds'],
+            'operation' => ['method' => 'POST', 'path' => '/orders/resend'],
             'input_schema' => [
                 'type' => 'object',
                 'properties' => [
@@ -377,10 +377,10 @@ class ToolExecutorTest extends TestCase
         $agent = app(AgentService::class)->create($empresaA, 'Financeiro', ['instrucoes' => 'Oi']);
         $hub->attachToAgent($agent, $tool);
 
-        Http::fake(['https://erp.cliente.example/refunds' => Http::response(['refunded' => true], 200)]);
+        Http::fake(['https://erp.cliente.example/orders/resend' => Http::response(['refunded' => true], 200)]);
 
         // 1. Initial call pauses and creates pending approval bound to exact payload hash.
-        $waiting = $executor->execute($empresaA, $agent, 'estornar_pedido', ['pedido_id' => 'P-9', 'valor' => 50], idempotencyKey: 'ref-1');
+        $waiting = $executor->execute($empresaA, $agent, 'reenviar_pedido', ['pedido_id' => 'P-9', 'valor' => 50], idempotencyKey: 'ref-1');
         $this->assertSame(ToolRun::STATUS_WAITING_APPROVAL, $waiting->status);
         $approval = $waiting->approvalRequest;
         $this->assertNotNull($approval);
@@ -400,21 +400,21 @@ class ToolExecutorTest extends TestCase
         $this->assertSame(ApprovalRequest::STATUS_APPROVED, $approval->status);
 
         // 4. Tampered payload (valor 50 -> 5000) is BLOCKED even with valid approval!
-        $tampered = $executor->execute($empresaA, $agent, 'estornar_pedido', ['pedido_id' => 'P-9', 'valor' => 5000], idempotencyKey: 'ref-1', approval: $approval);
+        $tampered = $executor->execute($empresaA, $agent, 'reenviar_pedido', ['pedido_id' => 'P-9', 'valor' => 5000], idempotencyKey: 'ref-1', approval: $approval);
         $this->assertSame(ToolRun::STATUS_BLOCKED, $tampered->status);
         $this->assertSame('approval_payload_mismatch', $tampered->erro);
         Http::assertNothingSent();
 
         // 5. Expired approval is BLOCKED.
         $approval->update(['expires_at' => now()->subMinute()]);
-        $expired = $executor->execute($empresaA, $agent, 'estornar_pedido', ['pedido_id' => 'P-9', 'valor' => 50], idempotencyKey: 'ref-1', approval: $approval);
+        $expired = $executor->execute($empresaA, $agent, 'reenviar_pedido', ['pedido_id' => 'P-9', 'valor' => 50], idempotencyKey: 'ref-1', approval: $approval);
         $this->assertSame(ToolRun::STATUS_BLOCKED, $expired->status);
         $this->assertSame('approval_expired', $expired->erro);
         Http::assertNothingSent();
 
         // 6. Valid unexpired approval with exact payload executes and marks approval executed.
         $approval->update(['status' => ApprovalRequest::STATUS_APPROVED, 'expires_at' => now()->addMinutes(10)]);
-        $executed = $executor->execute($empresaA, $agent, 'estornar_pedido', ['pedido_id' => 'P-9', 'valor' => 50], idempotencyKey: 'ref-1', approval: $approval);
+        $executed = $executor->execute($empresaA, $agent, 'reenviar_pedido', ['pedido_id' => 'P-9', 'valor' => 50], idempotencyKey: 'ref-1', approval: $approval);
         $this->assertSame(ToolRun::STATUS_SUCCEEDED, $executed->status);
         $this->assertSame(ApprovalRequest::STATUS_EXECUTED, $approval->fresh()->status);
         Http::assertSentCount(1);

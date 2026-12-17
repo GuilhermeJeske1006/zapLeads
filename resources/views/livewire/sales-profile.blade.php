@@ -10,6 +10,7 @@
         ['model' => 'provasSociais','label' => 'sales_provas','hint' => 'sales_provas_hint','rows' => 3, 'placeholder' => 'sales_provas_placeholder'],
         ['model' => 'ofertaDeEntrada','label' => 'sales_oferta_entrada', 'hint' => 'sales_oferta_entrada_hint', 'rows' => 0, 'placeholder' => 'sales_oferta_entrada_placeholder'],
         ['model' => 'segmentosExcluidos', 'label' => 'sales_excluidos','hint' => 'sales_excluidos_hint','rows' => 0, 'placeholder' => 'sales_excluidos_placeholder'],
+        ['model' => 'linksPermitidos', 'label' => 'sales_links','hint' => 'sales_links_hint','rows' => 3, 'placeholder' => 'sales_links_placeholder'],
     ];
 @endphp
 
@@ -37,7 +38,7 @@
                 @if ($field['rows'] > 0)
                     <textarea id="sales-{{ $field['model'] }}" wire:model="{{ $field['model'] }}" rows="{{ $field['rows'] }}"
                               placeholder="{{ __('messages.' . $field['placeholder']) }}"
-                              class="{{ $input }} resize-none"></textarea>
+                              class="{{ $input }} resize-none" @error($field['model']) aria-invalid="true" aria-describedby="sales-{{ $field['model'] }}-error" @enderror></textarea>
                 @else
                     <input id="sales-{{ $field['model'] }}" type="text" wire:model="{{ $field['model'] }}"
                            placeholder="{{ __('messages.' . $field['placeholder']) }}"

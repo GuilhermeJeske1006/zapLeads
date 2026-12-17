@@ -59,6 +59,7 @@ class Empresa extends Model
         'segmentos_excluidos',
         'contexto_comercial',
         'abordagens_segmento',
+        'links_permitidos',
         'piloto_ativo',
         'piloto_abordagens_dia',
         'piloto_buscas_dia',
@@ -88,20 +89,25 @@ class Empresa extends Model
         'agent_prospecting_ativo',
         'brand_id',
         'modulos_habilitados',
+        'pos_venda_ativo',
     ];
 
     protected $hidden = [
         'anthropic_api_key',
+        'veddi_webhook_secret',
     ];
 
     protected $casts = [
         'ativo' => 'boolean',
         'anthropic_api_key' => 'encrypted',
+        'veddi_webhook_secret' => 'encrypted',
+        'pos_venda_ativo' => 'boolean',
         'prospeccao_envio_automatico' => 'boolean',
         'indicacao_envio_automatico' => 'boolean',
         'provas_sociais' => 'array',
         'contexto_comercial' => 'array',
         'abordagens_segmento' => 'array',
+        'links_permitidos' => 'array',
         'piloto_ativo' => 'boolean',
         'piloto_abordagens_dia' => 'integer',
         'piloto_buscas_dia' => 'integer',

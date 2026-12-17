@@ -17,7 +17,8 @@ class Conversation extends Model
         'empresa_id', 'channel_scope_id', 'whatsapp_channel_id', 'agent_id', 'lead_id', 'telefone', 'telefone_e164', 'provider_user_id', 'nome_contato',
         'last_message', 'last_message_at', 'last_inbound_at', 'unread_count', 'status', 'perfil_nome',
         'papel_contato', 'papel_declarado', 'automation_mode', 'human_requested_at', 'human_taken_at',
-        'silencio_message_id', 'silencio_desde', 'silencio_cutucado_em', 'silencio_avisado_em',
+        'silencio_message_id', 'silencio_desde', 'silencio_cutucado_em', 'silencio_avisado_em', 'etapa_bot',
+        'handoff_case_id',
     ];
 
     protected $casts = [
@@ -53,13 +54,29 @@ class Conversation extends Model
     public function takeOver(): void
     {
         $this->update(['automation_mode' => 'human', 'human_taken_at' => now()]);
+        // The open case is now someone's.
+        if ($this->handoff_case_id) {
+            HandoffCase::whereKey($this->handoff_case_id)->where('status', HandoffCase::ABERTO)->update([
+                'status' => HandoffCase::EM_ATENDIMENTO, 'assumido_em' => now(), 'atendente_id' => auth()->id(),
+            ]);
+        }
     }
 
+    /** Back to the bot: an open case is recorded as handed back (resolved cases stay resolved). */
     public function returnToBot(): void
     {
         if ($this->status !== 'blocked') {
-            $this->update(['automation_mode' => 'bot', 'human_requested_at' => null, 'human_taken_at' => null]);
+            if ($this->handoff_case_id) {
+                HandoffCase::whereKey($this->handoff_case_id)->whereIn('status', HandoffCase::OPEN)
+                    ->update(['status' => HandoffCase::DEVOLVIDO, 'encerrado_em' => now()]);
+            }
+            $this->update(['automation_mode' => 'bot', 'human_requested_at' => null, 'human_taken_at' => null, 'handoff_case_id' => null]);
         }
+    }
+
+    public function handoffCase(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(HandoffCase::class);
     }
 
     protected static function booted(): void

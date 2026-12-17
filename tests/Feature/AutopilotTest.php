@@ -272,6 +272,26 @@ class AutopilotTest extends TestCase
         Queue::assertNotPushed(FindInternetLeadsJob::class);
     }
 
+    public function test_without_authorized_stock_it_neither_searches_nor_approaches(): void
+    {
+        config(['prospecting.require_permission' => true]);
+        foreach (range(1, 4) as $i) {
+            $lead = $this->lead($this->empresa);
+            \App\Models\ContactPermission::where('telefone_e164', $lead->telefone_e164)->delete();
+        }
+
+        $funnel = $this->autopilot()->selectionFunnel($this->empresa);
+        $this->assertSame([4, 0], [$funnel['contactable'], $funnel['authorized']]);
+
+        $this->run_();
+        $this->run_();
+
+        Queue::assertNotPushed(FindInternetLeadsJob::class);
+        $this->assertSame(0, $this->empresa->outreachDrafts()->count());
+        $this->assertSame(1, AutopilotEvent::where('tipo', 'permission_stock_empty')->count());
+        $this->assertSame(4, AutopilotEvent::where('tipo', 'permission_stock_empty')->sole()->dados['total']);
+    }
+
     public function test_command_queues_only_empresas_with_the_autopilot_on(): void
     {
         $this->empresa(['piloto_ativo' => false]);

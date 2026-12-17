@@ -11,7 +11,8 @@ use App\Models\Sequence;
 use App\Models\SequenceEnrollment;
 
 /**
- * The cold cadence after the first message: D2 value, D5 another angle, D10 goodbye, each counted
+ * The cold cadence after the first message: D2 value, D5 another angle, D10 goodbye (off unless
+ * config('prospecting.cadence') turns it on), each counted
  * from when the previous message actually went out. A due step becomes a draft in the review queue
  * like any prospect message (nothing goes out unreviewed). Any reply, opt-out or a lead marked
  * interested, converted or discarded ends it.
@@ -86,6 +87,12 @@ class FollowUpCadence
         if ($enrollment->status !== 'active' || $enrollment->current_step !== $step) {
             return null;
         }
+        // Turned off after it was scheduled: the cadence moves past it.
+        if (!self::enabled($step)) {
+            $this->scheduleAfter($enrollment, $step);
+
+            return null;
+        }
         // Scheduled for an earlier run of the cadence (it starts over for a referred contact).
         if ($enrollment->next_send_at?->isFuture()) {
             return null;
@@ -148,9 +155,16 @@ class FollowUpCadence
         return $step?->objetivo ?? self::STEPS[$draft->etapa]['objetivo'] ?? 'novo_angulo';
     }
 
+    /** A step is on unless config('prospecting.cadence') turns it off (D10 starts off). */
+    public static function enabled(int $ordem): bool
+    {
+        return (bool) config("prospecting.cadence.{$ordem}.ativo", true);
+    }
+
     private function scheduleAfter(SequenceEnrollment $enrollment, int $doneStep): void
     {
-        $next = $enrollment->sequence->steps->firstWhere('ordem', $doneStep + 1);
+        $next = $enrollment->sequence->steps->sortBy('ordem')
+            ->first(fn ($step) => $step->ordem > $doneStep && self::enabled((int) $step->ordem));
 
         if (!$next) {
             $enrollment->update(['status' => 'completed', 'current_step' => $doneStep]);

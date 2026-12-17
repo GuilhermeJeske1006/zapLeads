@@ -66,7 +66,16 @@ RECEITA_MATCH_MIN=70             # CnpjMatcher: name + address score to accept a
 RECEITA_MATCH_GAP=15             #   ... and its lead over another company
 ENRICHMENT_CONTACT_MIN=20        # contact score for a number to be the lead's WhatsApp (config/enrichment.php)
 ENRICHMENT_CONTACT_DIRECT=70     #   ... and to write to it as the owner's (estrategia direto)
-PROSPECTING_REQUIRE_PERMISSION=false # true: prospect only numbers with a recorded permission (revoked always blocks)
+PROSPECTING_REQUIRE_PERMISSION=false # true: prospect only numbers with a recorded permission (revoked always blocks); ignored outside local/testing (always required)
+PROSPECTING_CADENCE_D2=true      # cold follow-up steps; D10 off by default
+PROSPECTING_CADENCE_D5=true
+PROSPECTING_CADENCE_D10=false
+OPTIN_TEXT_VERSION=2026-12-v1    # version of the /autorizar/{slug} text; bump when the text changes
+HANDOFF_PROTOCOL_PREFIX=VED      # handover protocols VED-XXXXXX
+GOOGLE_CALENDAR_CLIENT_ID=       # Google Calendar OAuth (offline access); redirect = /calendario/google/retorno
+GOOGLE_CALENDAR_CLIENT_SECRET=
+GOOGLE_CALENDAR_REDIRECT_URI=
+LEAD_SCORE_VARIANT=v2            # config/scoring.php: v2 (baseline) | necessidade
 BOT_REPLY_DELAY_MIN=8            # seconds the bot waits before answering (random up to _MAX);
 BOT_REPLY_DELAY_MAX=25           #   a burst of messages then gets one answer
 BOT_TYPING_MAX_SECONDS=12        # then "digitando…" by text size, up to this (max 20, 0 = off)
@@ -87,6 +96,10 @@ Pusher: set `BROADCAST_CONNECTION=pusher` + `PUSHER_*` vars for real-time chat.
 | GET | `/piloto` | Autopilot on/off, daily limits, agenda, meetings, activity log |
 | GET | `/simulador` | Prospecting simulator (the real agent, fake WhatsApp); 404 unless `SIMULATOR_ENABLED` |
 | GET | `/agenda/{token}.ics` | Calendar subscription feed (no auth; the 40-char token is the credential) |
+| GET/POST | `/autorizar/{slug}` | Public opt-in: the contact authorizes WhatsApp contact (permission source `landing`, text + version kept) |
+| GET | `/calendario/google/conectar`, `/retorno` | Google Calendar OAuth for the empresa agenda or a seller (`?vendedor=`) |
+| GET | `/atendimento/casos` | Handover cases (protocol, reason, severity; take, resolve, hand back) |
+| POST | `/webhook/veddi/{token}` | Veddi events for the post-sale journey (HMAC `X-Veddi-Signature`, 300 s) |
 | GET | `/loja/{slug}` | Public catalog — captures lead + geo |
 | POST | `/loja/{slug}/lead` | Lead capture endpoint |
 | POST | `/webhook/twilio` | Twilio inbound (no CSRF, no auth; Twilio signature required) |
@@ -174,6 +187,21 @@ app/
 - `AutoRespondJob` answers a burst of messages once and hands over after 15 bot replies in 24h.
 - Silence (`SilenceFollowUp`, `conversations:silence` every minute): a bot reply ending in "?" is watched; unanswered after `empresas.silencio_cutucar_min` (15) the bot asks once if the contact is still there, after `silencio_avisar_min` (60) the owner and active sellers get `ContactWentSilent` by e-mail (0 turns a step off; set in `/piloto`). Anything written afterwards, a booked meeting or a requested callback ends it. At most one nudge per conversation per 24h, only 08–21h (and within the bot's hours).
 
+## Three numbers: roles, journey, handover, post-sale
+
+Plan: `docs/PLANO_TRES_NUMEROS_VEDDI.md` (one official number, two commercial ones with their own assistant).
+
+- Channel role `whatsapp_channels.funcao` (`oficial` | `comercial`): the official number never prospects (`limite_diario_prospeccao` forced 0, `OutboundMessagePolicy` refuses `official_channel`); `assistente_nome` is how the bot presents itself on that number (Lia, Caio). One responsible commercial number per lead (`LeadAssignmentService`, `leads.canal_responsavel_id`): first claim wins, only a recorded transfer changes it.
+- Permission by purpose (`contact_permissions.purpose`: prospecting, marketing, support, operational). Prospecting always needs one outside local/testing; a contact who wrote first gets `support` only (`conversa_iniciada`); revoked always blocks. Opt-out kinds: `stop_marketing` vs `stop_all` (`OptOutDetector`); opt-out doesn't cancel meetings.
+- A send whose outcome is unknown (timeout after the request left) becomes `messages.status = unknown` and is never resent; `messages:reconcile-unknown` (5 min) waits for a status webhook, then flags the draft and opens an incident.
+- Journey `leads.jornada_estado` is derived from facts (`LeadJourney`, `JourneyObserver`), never typed; `journey:run` (every minute, `NextActionRunner`) runs the bot's own next actions under the per-lead lock.
+- Knowledge: prices only from a valid knowledge document of type preço (validity dates); links in replies only to hosts in `empresas.links_permitidos` (`/empresa` → Vendas); first messages still allow no links.
+- Google Calendar (`calendar_connections`, tokens encrypted): busy times from freebusy (5 min cache, fresh read before booking; unreadable calendar offers no slots). Meetings are booked locally after the fresh read; `SyncMeetingToCalendarJob` (outbox, event id = meeting uuid, idempotent, Meet link into `conferencia_url`) creates/deletes the event; a failure shows as `sync_status = falhou` in the agenda and health. A seller's meeting goes to that seller's calendar only. Reminders 24h and 1h (`meeting_reminders`, one per meeting version and kind).
+- Handover (`HandoffCase`, `HandoffService`): every handover opens or reuses one open case per conversation (protocol `VED-XXXXXX`, reason, severity that only rises); support conversations get the protocol (and the official number's link when on another number), prospects don't. `/atendimento/casos` takes, resolves or hands back; `handoff:escalate` (10 min) e-mails the team once per case after 15/60/240 min by severity, 08–20h. No SLA is promised.
+- Tools (`tools.politica`: auto | aprovacao | proibida): money (refund, discount, charge, payment, Pix), contracts, fiscal and admin tools are `proibida` by nature (`Tool::forbiddenByNature`, read-only GETs may read money/contract data); `ToolExecutor` blocks `tool_forbidden` and agents never see them. A tool schema can't take `empresa_id`/`company_id`/`filial_id`…: the tenant comes from the server.
+- Post-sale (spec §8): `veddi:webhook {empresa}` issues the address and secret. Events land in `integration_events` (encrypted payload, one per id), are processed on the queue (`VeddiEventProcessor`) into `veddi_clientes` (restaurant ≠ lead; stage derived from `customer_milestones`, so late events never regress it) and milestones (trial, activation, cancellation, onboarding steps, menu, first real order; test orders ignored, a cancelled first order is taken back). Only contract events carry the customer's contact; order events never feed a phone. `subscription.activated` moves the linked lead to `convertido`; a cancellation opens a case. With `empresas.pos_venda_ativo` (off by default) `PostSaleJourney` sends, from the official number only, a welcome and a first-order note, once each; nothing while a case is open, after opt-out or to a cancelled customer. The official agent gets the customer's facts and `resources/ai/skills/pos-venda-veddi/SKILL.md` (`PostSaleContext`). Veddi sends no trial/subscription events yet (only order.*, catalog, coupon, branch): those are contracts to negotiate. `integration:retry` (15 min) requeues lost events.
+- Metrics: `FunnelReport::outcomes()` adds commercial opt-ins, meetings held / no-show / no result (never mixed), trials, activations, handoffs by reason and cost per held meeting (panel `/piloto` and the digest). `AngleExperiment` runs per segment (`outreach_attempts.segmento` = the lead's ramo) once that segment has a winner. Score weights by variant in `config/scoring.php` (`ai_insights.score_variant`).
+
 ## Voice notes and bot images
 
 - Voice notes: Claude takes no audio, so `AudioTranscriber` sends it to an OpenAI-compatible endpoint (`TRANSCRIPTION_PROVIDER` openai|groq, config/transcription.php, metered). WuzAPI's webhook carries the file as `base64`; it travels only in the encrypted `ProcessInboundMessageJob` payload and is never stored (no playback in the chat). `InboundMessageService::transcribe()` runs before opt-out, referrals and bot; the message stays `type = audio`, its text becomes the transcript and `transcribed_at` is set. An unheard note (`Message::isUnheardAudio()`: failed, no key, over `TRANSCRIPTION_MAX_SECONDS`) is never guessed at: the bot asks once to write, then hands over. Phone numbers from a transcript are never used. `php artisan transcription:compare <files>` compares providers (billed).
@@ -211,7 +239,7 @@ Webhook: `POST /webhook/twilio` — receives inbound messages, fires `NewMessage
 - Prospect outreach never goes out unreviewed: `OutreachService::request()` → `GenerateOutreachDraftJob` → review queue (`Leads/OutreachQueue`) → `approve()` (API, scheduled by `OutreachScheduler`: daily cap per channel, business hours in `empresas.timezone`, 45–120 s gap) or `markAssisted()` (user sends from their own WhatsApp via `wa.me`).
 - A send that gives up (`SendWhatsAppMessageJob::failed`) calls `OutreachService::markUndelivered()`: the draft returns to the queue as `failed` (`send_failed`), its attempt is deleted and a first message's cadence stops. One number gets one first message: `request()` refuses `duplicate_phone` when another lead with the same `telefone_e164` has one pending or sent.
 - Outreach text: `OutreachWriter` writes the first message in three angles (observacao, dor_do_segmento, roteamento) and the follow-ups; every AI message must pass `OutreachMessageValidator` (≤300 chars, no links, ≤1 emoji, no number missing from the data). Template variables come from the reviewed text (`MessageParts`), not from the AI. After the first send, `FollowUpCadence` queues D2/D5/D10 follow-ups into the same review queue; any inbound message, "Ele respondeu" or opt-out ends it.
-- Replies to a prospect follow the skill `resources/ai/skills/conversa-ate-reuniao/SKILL.md` (`ConversationSkill`, adapted from matheusmongarde/garimpo, MIT; edit the file to change how the AI talks). `AIService::conduzirProspeccao()` returns `leitura` (how the contact writes and feels, generated before the message; shown in the simulator, not stored) + message + stage + `reuniao_quando`, validated like outreach (no links, no invented numbers). When the bot sees the contact accept a period, `OutreachService::bookMeeting()` moves the lead to `reuniao` with `leads.reuniao_quando` for the user to confirm the time (no calendar integration). The owner gets `ProspectNeedsYou` by e-mail for a new or changed meeting, and when the bot needs a person (stage `humano`, or a failed/rejected reply; once per conversation per 12h).
+- Replies to a prospect follow the skill `resources/ai/skills/conversa-ate-reuniao/SKILL.md` (`ConversationSkill`, adapted from matheusmongarde/garimpo, MIT; edit the file to change how the AI talks). `AIService::conduzirProspeccao()` returns `leitura` (how the contact writes and feels, generated before the message; shown in the simulator, not stored) + message + stage + `reuniao_quando`, validated like outreach (no links, no invented numbers). When the bot sees the contact accept a period, `OutreachService::bookMeeting()` moves the lead to `reuniao` with `leads.reuniao_quando` for the user to confirm the time (free-text flow without the agenda; with it, see "Three numbers"). The owner gets `ProspectNeedsYou` by e-mail for a new or changed meeting, and when the bot needs a person (stage `humano`, or a failed/rejected reply; once per conversation per 12h).
 - Prospecting roadmap: `docs/PLANO_MELHORIAS_PROSPECCAO.md`.
 
 ## WhatsApp providers (WuzAPI and Meta Cloud API)

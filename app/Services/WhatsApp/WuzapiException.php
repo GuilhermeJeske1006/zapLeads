@@ -48,9 +48,19 @@ class WuzapiException extends RuntimeException
         );
     }
 
-    public static function connection(ConnectionException $e): self
+    public static function connection(ConnectionException $e, string $label = 'WuzAPI'): self
     {
-        return new self('WuzAPI unreachable: ' . $e->getMessage(), 'connection_failed', previous: $e);
+        return new self("{$label} unreachable: " . $e->getMessage(),
+            self::isConnectPhase($e) ? 'connection_refused' : 'connection_failed', previous: $e);
+    }
+
+    /**
+     * The request never reached the server (DNS, refused, connect timeout): repeating it is safe.
+     * Anything else (a read timeout, a dropped answer) may have been carried out.
+     */
+    public static function isConnectPhase(\Throwable $e): bool
+    {
+        return (bool) preg_match('/cURL error (6|7)\b|Could not resolve|Failed to connect|Connection refused|Connection timed out after|Resolving timed out/i', $e->getMessage());
     }
 
     public static function notConfigured(string $what): self
@@ -61,6 +71,17 @@ class WuzapiException extends RuntimeException
     /** Retrying the same call later may work. */
     public function isTransient(): bool
     {
-        return in_array($this->errorCode, ['connection_failed', 'server_unavailable'], true);
+        return in_array($this->errorCode, ['connection_refused', 'connection_failed', 'server_unavailable'], true);
+    }
+
+    /**
+     * The call may have been carried out though no answer says so: a send must not be repeated.
+     * A server error that names its reason ("no session") is a refusal, not a doubt.
+     */
+    public function isAmbiguous(): bool
+    {
+        return $this->errorCode === 'connection_failed'
+            || (in_array($this->status, [500, 502, 504], true)
+                && in_array($this->errorCode, ['request_failed', 'server_unavailable', (string) $this->status], true));
     }
 }

@@ -25,7 +25,27 @@ use Illuminate\Support\Facades\Cache;
  */
 class LeadScoringService
 {
+    /** Baseline (variant "v2"); config/scoring.php may pick another variant. */
     public const WEIGHTS = ['fit' => 0.40, 'contatabilidade' => 0.25, 'dor' => 0.20, 'proximidade' => 0.15];
+
+    public static function variant(): string
+    {
+        $variant = (string) config('scoring.variant', 'v2');
+
+        return is_array(config("scoring.variants.{$variant}")) ? $variant : 'v2';
+    }
+
+    /** @return array<string, float> weights of the active variant, summing to 1 (else the baseline) */
+    public static function weights(): array
+    {
+        $weights = config('scoring.variants.' . self::variant());
+        if (!is_array($weights) || array_keys($weights) !== array_keys(self::WEIGHTS)
+            || abs(array_sum($weights) - 1.0) > 0.001) {
+            return self::WEIGHTS;
+        }
+
+        return array_map('floatval', $weights);
+    }
 
     /** Prospect leads. Catalog leads ("internal") already showed interest and keep LeadService's distance score. */
     public const SOURCES = ['internet', 'manual'];
@@ -120,13 +140,14 @@ class LeadScoringService
         ];
 
         $total = 0.0;
-        foreach (self::WEIGHTS as $part => $weight) {
+        foreach (self::weights() as $part => $weight) {
             $total += $weight * ($parts[$part] ?? 0);
         }
 
         $lead->lead_score = (int) round($total);
         $lead->ai_insights = array_merge($insights, [
             'score_policy_version' => '2026-12-11',
+            'score_variant' => self::variant(),
             'score_breakdown' => $parts + ['contatabilidade_estimada' => $lead->contact_confidence === null],
         ]);
     }

@@ -92,11 +92,14 @@ class VeddiHardeningAndCapabilitiesTest extends TestCase
         $conversation->refresh();
         $this->assertSame('awaiting_human', $conversation->automation_mode);
         $this->assertSame(1, $this->sentTextCount());
+        // The committed case's protocol follows the workflow's own handover text.
+        $case = \App\Models\HandoffCase::sole();
+        $this->assertSame(['operacao_parada', 'alta', $case->id], [$case->motivo, $case->gravidade, $conversation->handoff_case_id]);
         $this->assertDatabaseHas('messages', [
             'conversation_id' => $conversation->id,
             'sender' => 'user',
             'automation_purpose' => 'handover',
-            'message' => 'Recebi seu alerta com prioridade. Nossa equipe já foi acionada para te atender por aqui.',
+            'message' => "Recebi seu alerta com prioridade. Nossa equipe já foi acionada para te atender por aqui.\n\nRegistrei o contexto no protocolo {$case->protocolo}.",
         ]);
         Notification::assertSentTo($empresa->user, ProspectNeedsYou::class);
     }

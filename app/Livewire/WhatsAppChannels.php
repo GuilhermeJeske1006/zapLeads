@@ -35,6 +35,10 @@ class WhatsAppChannels extends Component
     public ?int $editingId = null;
 
     public string $nome = '';
+    /** oficial (front desk, never prospects) or comercial (prospecting agent). */
+    public string $funcao = WhatsAppChannel::FUNCAO_COMERCIAL;
+    /** The assistant's name on this number ("Lia", "Caio"); empty = the company's sender identity. */
+    public string $assistenteNome = '';
     public ?int $agentId = null;
     public string $handoffWhatsapp = '';
     public int $limiteDiario = 30;
@@ -62,6 +66,8 @@ class WhatsAppChannels extends Component
     {
         return [
             'nome'         => 'required|string|max:100',
+            'funcao'       => ['required', Rule::in(WhatsAppChannel::FUNCOES)],
+            'assistenteNome' => 'nullable|string|max:40',
             'limiteDiario' => 'required|integer|min:1|max:1000',
             'isDefault'    => 'boolean',
             'pairingPhone' => $this->usePairingCode && !$this->editingId ? 'required|string|max:32' : 'nullable',
@@ -89,6 +95,8 @@ class WhatsAppChannels extends Component
             'cloudPhoneNumberId' => ['required', 'string', 'max:80', 'regex:/^\d+$/'],
             'cloudAccessToken'   => 'required|string|max:500',
             'cloudNumero'        => 'required|string|max:32',
+            'funcao'             => ['required', Rule::in(WhatsAppChannel::FUNCOES)],
+            'assistenteNome'     => 'nullable|string|max:40',
             'limiteDiario'       => 'required|integer|min:1|max:1000',
             'isDefault'          => 'boolean',
         ] + $this->routingValidationRules());
@@ -112,6 +120,8 @@ class WhatsAppChannels extends Component
             'provider_account_id'      => $this->cloudPhoneNumberId,
             'provider_token'           => trim($this->cloudAccessToken),
             'nome'                     => trim($this->nome),
+            'funcao'                   => $this->funcao,
+            'assistente_nome'          => $this->assistenteNomeValue(),
             'handoff_whatsapp'         => $handoffWhatsapp,
             'status'                   => 'ready',
             'ativo'                    => true,
@@ -177,6 +187,7 @@ class WhatsAppChannels extends Component
             $this->flashFailure($e);
             return;
         }
+        $channel->update(['funcao' => $this->funcao, 'assistente_nome' => $this->assistenteNomeValue()]);
 
         $this->resetForm();
         $this->linkingId = $channel->id;
@@ -307,7 +318,9 @@ class WhatsAppChannels extends Component
         $this->resetForm();
         $this->editingId = $channel->id;
         $this->nome = $channel->nome;
-        $this->limiteDiario = $channel->limite_diario_prospeccao;
+        $this->funcao = $channel->funcao ?: WhatsAppChannel::FUNCAO_COMERCIAL;
+        $this->assistenteNome = (string) ($channel->assistente_nome ?? '');
+        $this->limiteDiario = max(1, (int) $channel->limite_diario_prospeccao);
         $this->isDefault = $channel->is_default;
         $this->agentId = $channel->agent_id;
         $this->handoffWhatsapp = (string) ($channel->handoff_whatsapp ?? '');
@@ -332,6 +345,8 @@ class WhatsAppChannels extends Component
                 'agent_id'                 => $this->agentId,
                 'handoff_whatsapp'         => $handoffWhatsapp,
                 'nome'                     => trim($this->nome),
+                'funcao'                   => $this->funcao,
+                'assistente_nome'          => $this->assistenteNomeValue(),
                 'limite_diario_prospeccao' => $this->limiteDiario,
                 'is_default'               => $this->isDefault,
             ]);
@@ -483,6 +498,13 @@ class WhatsAppChannels extends Component
         return $canonical;
     }
 
+    private function assistenteNomeValue(): ?string
+    {
+        $nome = trim(preg_replace('/\s+/u', ' ', $this->assistenteNome) ?? '');
+
+        return $nome === '' ? null : $nome;
+    }
+
     private function resetForm(): void
     {
         $this->agentId = null;
@@ -491,6 +513,8 @@ class WhatsAppChannels extends Component
         $this->showCloudForm = false;
         $this->editingId = null;
         $this->nome = '';
+        $this->funcao = WhatsAppChannel::FUNCAO_COMERCIAL;
+        $this->assistenteNome = '';
         $this->limiteDiario = 30;
         $this->isDefault = false;
         $this->usePairingCode = false;

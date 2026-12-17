@@ -239,7 +239,7 @@ class WhatsAppServiceTenantTest extends TestCase
 
     public function test_server_down_returns_when_to_retry(): void
     {
-        $this->fakeWuzapi(['wuzapi.test/chat/send/text' => Http::response('Bad Gateway', 502)]);
+        $this->fakeWuzapi(['wuzapi.test/chat/send/text' => Http::response('Service Unavailable', 503)]);
         $empresa = $this->empresa();
         $channel = $this->channel($empresa);
 
@@ -247,6 +247,19 @@ class WhatsAppServiceTenantTest extends TestCase
 
         $this->assertSame('server_unavailable', $result['code']);
         $this->assertSame(WhatsAppService::RETRY_AFTER_DEFAULT, $result['retry_after']);
+        $this->assertFalse($result['ambiguous']);
+    }
+
+    public function test_a_gateway_error_after_sending_is_ambiguous_and_not_retried(): void
+    {
+        $this->fakeWuzapi(['wuzapi.test/chat/send/text' => Http::response('Bad Gateway', 502)]);
+        $empresa = $this->empresa();
+        $channel = $this->channel($empresa);
+
+        $result = $this->service()->sendTextMessage('(47) 99280-1006', 'Oi', $empresa->id, $channel);
+
+        $this->assertTrue($result['ambiguous']);
+        $this->assertNull($result['retry_after']);
     }
 
     public function test_unreachable_api_is_retried_later(): void
@@ -257,7 +270,7 @@ class WhatsAppServiceTenantTest extends TestCase
 
         $result = $this->service()->sendTextMessage('(47) 99280-1006', 'Oi', $empresa->id, $channel);
 
-        $this->assertSame('connection_failed', $result['code']);
+        $this->assertSame('connection_refused', $result['code']);
         $this->assertSame(WhatsAppService::RETRY_AFTER_DEFAULT, $result['retry_after']);
     }
 

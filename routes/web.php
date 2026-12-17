@@ -40,6 +40,11 @@ Route::get('/agenda/{token}.ics', AgendaFeedController::class)
 Route::get('/loja/{slug}', [PublicCatalogoController::class, 'show'])->name('catalogo.show');
 Route::post('/loja/{slug}/lead', [PublicCatalogoController::class, 'capturarLead'])->name('catalogo.lead');
 
+// Opt-in page: the contact authorizes being approached on WhatsApp (permission source "landing")
+Route::get('/autorizar/{slug}', [\App\Http\Controllers\OptInController::class, 'show'])->name('optin.show');
+Route::post('/autorizar/{slug}', [\App\Http\Controllers\OptInController::class, 'store'])
+    ->middleware('throttle:10,1')->name('optin.store');
+
 // Webhook (no CSRF, no auth — Twilio signature required)
 Route::post('/webhook/twilio', [WebhookController::class, 'twilio'])
     ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
@@ -58,6 +63,12 @@ Route::get('/webhook/whatsapp-cloud', [WebhookController::class, 'whatsappCloudV
 Route::post('/webhook/whatsapp-cloud', [WebhookController::class, 'whatsappCloud'])
     ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
     ->name('webhook.whatsapp_cloud');
+
+// Veddi events for the post-sale journey (no CSRF, no auth — HMAC X-Veddi-Signature per empresa token)
+Route::post('/webhook/veddi/{token}', \App\Http\Controllers\VeddiWebhookController::class)
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
+    ->middleware('throttle:120,1')
+    ->name('webhook.veddi');
 
 // Breeze auth routes
 require __DIR__ . '/auth.php';
@@ -108,6 +119,9 @@ Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(
 
         return view('agenda.index');
     })->name('agenda.index');
+    Route::get('/atendimento/casos', fn () => view('handoff.index'))->name('handoff.index');
+    Route::get('/calendario/google/conectar', [\App\Http\Controllers\GoogleCalendarController::class, 'connect'])->name('agenda.google.connect');
+    Route::get('/calendario/google/retorno', [\App\Http\Controllers\GoogleCalendarController::class, 'callback'])->name('agenda.google.callback');
 
     Route::post('/tenant/switch', TenantSwitchController::class)->name('tenant.switch');
 

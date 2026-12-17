@@ -151,7 +151,10 @@ class ChannelHealthTest extends TestCase
         app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, $lead->telefone_e164, 'written_request', 'Autorização explícita do destinatário fictício.');
         Conversation::create(['empresa_id' => $this->empresa->id, 'telefone' => $lead->telefone, 'whatsapp_channel_id' => $this->channel->id, 'last_inbound_at' => now()]);
         $draft = OutreachDraft::create(['empresa_id' => $this->empresa->id, 'lead_id' => $lead->id, 'texto_final' => 'Oi! Tudo bem por aí?', 'status' => 'draft']);
-        $approved = OutreachDraft::create(['empresa_id' => $this->empresa->id, 'lead_id' => $lead->id, 'texto_final' => 'Oi!', 'status' => 'approved', 'scheduled_for' => now()]);
+        // One first message per number in the queue: the scheduled one is another lead's.
+        $other = Lead::create(['empresa_id' => $this->empresa->id, 'nome' => 'Studio Bella 2', 'telefone' => '+55 47 99280-1007']);
+        app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, $other->telefone_e164, 'written_request', 'Autorização explícita do destinatário fictício.');
+        $approved = OutreachDraft::create(['empresa_id' => $this->empresa->id, 'lead_id' => $other->id, 'texto_final' => 'Oi!', 'status' => 'approved', 'scheduled_for' => now()]);
 
         app(ChannelHealthService::class)->pause($this->channel, 'quality_low');
 

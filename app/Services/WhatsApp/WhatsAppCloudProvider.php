@@ -128,7 +128,7 @@ class WhatsAppCloudProvider implements WhatsAppProvider
         try {
             $response = $this->client($channel)->get($url);
         } catch (ConnectionException $e) {
-            throw new WuzapiException('WhatsApp Cloud API connection error: ' . $e->getMessage(), 'connection_error', 0, $e);
+            throw WuzapiException::connection($e, 'WhatsApp Cloud API');
         }
 
         if (!$response->successful() || $response->body() === '' || strlen($response->body()) > $maxBytes) {
@@ -326,7 +326,7 @@ class WhatsAppCloudProvider implements WhatsAppProvider
                 ->attach('file', $bytes, $parts[1] === 'image/png' ? 'image.png' : 'image.jpg', ['Content-Type' => $parts[1]])
                 ->post($this->endpoint($channel, '/media'), ['messaging_product' => 'whatsapp', 'type' => $parts[1]]);
         } catch (ConnectionException $e) {
-            throw new WuzapiException('WhatsApp Cloud API connection error: ' . $e->getMessage(), 'connection_error', 0, $e);
+            throw WuzapiException::connection($e, 'WhatsApp Cloud API');
         }
 
         $id = (string) $response->json('id');
@@ -376,7 +376,7 @@ class WhatsAppCloudProvider implements WhatsAppProvider
                 ? $client->get($url, $payload)
                 : $client->post($url, $payload);
         } catch (ConnectionException $e) {
-            throw new WuzapiException('WhatsApp Cloud API connection error: ' . $e->getMessage(), 'connection_error', 0, $e);
+            throw WuzapiException::connection($e, 'WhatsApp Cloud API');
         }
 
         $json = $response->json();

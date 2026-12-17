@@ -28,17 +28,29 @@ class LeadDossier extends Component
 
     public string $permissionSource = 'written_request';
     public string $permissionEvidence = '';
+    /** @var list<string> */
+    public array $permissionPurposes = ['prospecting'];
+    public string $permissionText = '';
+    public string $permissionTextVersion = '';
     public string $interestEvidence = '';
     /** @var array<string, mixed> */
     public array $customFieldValues = [];
 
     public function registrarPermissao(): void
     {
-        $this->validate(['permissionSource' => 'required|in:form,written_request,recorded_permission', 'permissionEvidence' => 'required|string|min:10|max:2000']);
+        $this->validate([
+            'permissionSource' => ['required', \Illuminate\Validation\Rule::in(\App\Models\ContactPermission::MANUAL_SOURCES)],
+            'permissionEvidence' => 'required|string|min:10|max:2000',
+            'permissionPurposes' => 'required|array|min:1',
+            'permissionPurposes.*' => [\Illuminate\Validation\Rule::in(\App\Models\ContactPermission::COMMERCIAL_PURPOSES)],
+            'permissionText' => 'nullable|string|max:4000',
+            'permissionTextVersion' => 'nullable|string|max:30',
+        ]);
         $lead = $this->lead();
         app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, $lead->telefone_e164 ?? '',
-            $this->permissionSource, $this->permissionEvidence, auth()->id());
-        $this->permissionEvidence = '';
+            $this->permissionSource, $this->permissionEvidence, auth()->id(), purposes: $this->permissionPurposes,
+            terms: ['texto_aceito' => $this->permissionText, 'versao_texto' => $this->permissionTextVersion]);
+        $this->reset('permissionEvidence', 'permissionText', 'permissionTextVersion');
         $this->dispatch('lead-updated');
         $this->dispatch('toast', type: 'success', message: __('prospecting.permission_saved'));
     }
@@ -46,7 +58,7 @@ class LeadDossier extends Component
     public function revogarPermissao(): void
     {
         $lead = $this->lead();
-        app(\App\Services\Prospecting\ContactPermissionService::class)->revoke($this->empresa->id, $lead->telefone_e164 ?? '');
+        app(\App\Services\Prospecting\ContactPermissionService::class)->revoke($this->empresa->id, $lead->telefone_e164 ?? '', \App\Models\ContactPermission::COMMERCIAL_PURPOSES);
         $this->dispatch('lead-updated');
         $this->dispatch('toast', type: 'success', message: __('prospecting.permission_revoked'));
     }

@@ -33,6 +33,7 @@ class OutreachDraft extends Model
         'sequence_enrollment_id',
         'indicacao',
         'manual',
+        'primeiro_contato_chave',
     ];
 
     protected $attributes = [
@@ -49,6 +50,27 @@ class OutreachDraft extends Model
         'scheduled_for' => 'datetime',
         'sent_at'       => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // One cold first message per number in the queue at a time, held by the database: two workers
+        // can't both queue one. Sending, skipping or failing frees the key; a number already reached
+        // is refused by OutreachService (duplicate_phone) under the empresa lock.
+        static::saving(function (OutreachDraft $draft) {
+            $holds = $draft->etapa === 0 && !$draft->indicacao && in_array($draft->status, self::PENDING, true);
+            if (!$holds) {
+                $draft->primeiro_contato_chave = null;
+            } elseif ($draft->primeiro_contato_chave === null) {
+                $phone = $draft->lead?->telefone_e164;
+                $draft->primeiro_contato_chave = $phone ? self::firstContactKey((int) $draft->empresa_id, $phone) : null;
+            }
+        });
+    }
+
+    public static function firstContactKey(int $empresaId, string $phone): string
+    {
+        return $empresaId.':'.$phone;
+    }
 
     public function empresa(): BelongsTo
     {

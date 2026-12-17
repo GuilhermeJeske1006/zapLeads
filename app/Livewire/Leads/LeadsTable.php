@@ -222,7 +222,13 @@ class LeadsTable extends Component
             return;
         }
 
-        $channels = $this->empresa->whatsappChannels()->sendable()->get();
+        $channels = $this->empresa->whatsappChannels()->prospecting()->get();
+
+        // A lead with a responsible number keeps it: no picker.
+        if ($lead->canal_responsavel_id) {
+            $this->pedirAbordagem($lead, null);
+            return;
+        }
 
         if ($channels->count() > 1) {
             $this->pendingLeadId = $leadId;
@@ -242,7 +248,7 @@ class LeadsTable extends Component
             return;
         }
 
-        $channel = $this->empresa->whatsappChannels()->sendable()->find($this->selectedChannelId);
+        $channel = $this->empresa->whatsappChannels()->prospecting()->find($this->selectedChannelId);
         $lead = $this->empresa->leads()->find($this->pendingLeadId);
         if (!$channel || !$lead) {
             return;

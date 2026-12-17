@@ -267,6 +267,8 @@
                                         <span class="text-xs text-gray-500 leading-none">✓✓</span>
                                     @elseif ($msg->status === 'read')
                                         <span class="text-xs text-blue-400 leading-none font-medium">✓✓</span>
+                                    @elseif ($msg->status === 'unknown')
+                                        <span class="text-xs text-yellow-400" title="{{ __('autonomy.message_unknown_hint') }}">{{ __('autonomy.message_unknown') }}</span>
                                     @elseif ($msg->status === 'failed')
                                         <svg class="w-3.5 h-3.5 text-red-400" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                             <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>

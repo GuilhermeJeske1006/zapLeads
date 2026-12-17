@@ -298,7 +298,7 @@ TASK;
         $times = array_values(array_filter([...($playbook['slots'] ?? []), $playbook['booked'] ?? null]));
         $violations = fn (array $reply) => ($reply['etapa'] ?? null) === 'automatica'
             ? []
-            : OutreachMessageValidator::violations(AvailabilityService::withoutTimes(trim((string) ($reply['mensagem'] ?? '')), $times), $sources, false);
+            : OutreachMessageValidator::violations(AvailabilityService::withoutTimes(trim((string) ($reply['mensagem'] ?? '')), $times), $sources, false, $playbook['links'] ?? []);
 
         $reply = $ask([]);
         if ($reply !== null && ($broken = $violations($reply))) {

@@ -40,6 +40,9 @@ class KnowledgeManager extends Component
     public string $docFonte = '';
     public string $docConteudo = '';
     public $docArquivo = null;
+    public string $docTipo = Document::TIPO_GERAL;
+    public string $docValidoAte = '';
+    public string $docResponsavel = '';
 
     // Search test
     public string $consultaTeste = '';
@@ -195,12 +198,29 @@ class KnowledgeManager extends Component
             }
         }
 
+        $this->validate([
+            'docTipo' => ['required', \Illuminate\Validation\Rule::in(Document::TIPOS)],
+            'docValidoAte' => [$this->docTipo === Document::TIPO_PRECO ? 'required' : 'nullable', 'date', 'after:today'],
+            'docResponsavel' => ['nullable', 'string', 'max:100'],
+        ], [
+            'docValidoAte.required' => __('Documento de preço precisa de data de validade.'),
+            'docValidoAte.after' => __('A validade precisa ser uma data futura.'),
+        ]);
+
         try {
             $doc = app(KnowledgeService::class)->ingest(
                 $base,
                 $titulo,
                 $conteudo,
                 $fonte !== '' ? $fonte : null,
+                [
+                    'tipo' => $this->docTipo,
+                    // Valid through the whole chosen day, in the empresa's timezone.
+                    'valido_ate' => $this->docValidoAte !== ''
+                        ? \Illuminate\Support\Carbon::parse($this->docValidoAte, $this->empresa->timezone ?: config('app.timezone'))->endOfDay()
+                        : null,
+                    'responsavel' => trim($this->docResponsavel) ?: null,
+                ],
             );
         } catch (InvalidArgumentException $e) {
             $this->addError('docTitulo', $e->getMessage());
@@ -208,7 +228,7 @@ class KnowledgeManager extends Component
             return;
         }
 
-        $this->reset('docTitulo', 'docFonte', 'docConteudo', 'docArquivo');
+        $this->reset('docTitulo', 'docFonte', 'docConteudo', 'docArquivo', 'docTipo', 'docValidoAte', 'docResponsavel');
         $this->feedback = "Documento '{$doc->titulo}' indexado ({$doc->chunks()->count()} chunks).";
     }
 

@@ -62,6 +62,8 @@ class IntegrationsManager extends Component
     public string $toolHttpPath = '/';
     public string $toolInternalAction = 'search_contacts';
     public string $toolRisk = Tool::RISK_READ_ONLY;
+
+    public string $toolPolitica = Tool::POLITICA_AUTO;
     public string $toolInputSchemaJson = '{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}';
 
     // Attachment form
@@ -353,6 +355,7 @@ class IntegrationsManager extends Component
         $this->toolHttpPath = (string) ($operation['path'] ?? '/');
         $this->toolInternalAction = (string) ($operation['action'] ?? 'search_contacts');
         $this->toolRisk = (string) $tool->risk;
+        $this->toolPolitica = (string) ($tool->politica ?: Tool::POLITICA_AUTO);
         $this->toolInputSchemaJson = (string) json_encode($tool->input_schema ?? ['type' => 'object'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
         $this->resetErrorBag();
     }
@@ -360,7 +363,7 @@ class IntegrationsManager extends Component
     public function cancelToolEdit(): void
     {
         $this->reset('responseMapping', 'toolMapping', 'sampleInput', 'samplePreview', 'editingToolId', 'toolName', 'toolDescription', 'toolHandlerType', 'toolIntegrationId', 'toolHttpMethod',
-            'toolHttpPath', 'toolInternalAction', 'toolRisk', 'toolInputSchemaJson', 'aiToolDraft');
+            'toolHttpPath', 'toolInternalAction', 'toolRisk', 'toolPolitica', 'toolInputSchemaJson', 'aiToolDraft');
         $this->resetErrorBag();
     }
 
@@ -512,6 +515,7 @@ class IntegrationsManager extends Component
                     'operation' => $operation,
                     'input_schema' => $schema,
                     'risk' => $this->toolRisk,
+                    'politica' => $this->toolPolitica,
                     'timeout_seconds' => $tool->timeout_seconds,
                 ]);
             } catch (InvalidArgumentException $e) {
@@ -543,6 +547,7 @@ class IntegrationsManager extends Component
                 'input_schema' => $schema,
                 'risk' => $this->aiToolDraft && $this->reviewedToolRisk() === Tool::RISK_WRITE_CRITICAL
                     ? Tool::RISK_WRITE_CRITICAL : $this->toolRisk,
+                'politica' => $this->toolPolitica,
                 'ativo' => !$this->aiToolDraft,
             ]);
         } catch (InvalidArgumentException $e) {

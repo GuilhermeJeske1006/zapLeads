@@ -60,6 +60,12 @@
                                 @if ($event['seller'])<p class="mt-1 break-words text-gray-400">{{ $event['seller'] }}</p>@endif
                                 @if ($event['phone'])<p class="mt-1 break-all text-gray-400">{{ $event['phone'] }}</p>@endif
                                 <p class="mt-1 text-gray-400">{{ __('calendar.status_'.$event['status']) }}</p>
+                                @if (($event['sync'] ?? null) && $event['status'] === 'scheduled')
+                                    <p class="mt-1 {{ $event['sync'] === 'falhou' ? 'text-red-300' : 'text-gray-400' }}">{{ __('calendar.sync_'.$event['sync']) }}</p>
+                                @endif
+                                @if ($event['conference'] ?? null)
+                                    <a href="{{ $event['conference'] }}" target="_blank" rel="noopener noreferrer" class="mt-1 inline-flex min-h-11 items-center text-green-300 underline">{{ __('calendar.join_call') }}</a>
+                                @endif
                                 @if (!$simulation && $event['status'] === 'scheduled')
                                     <div class="mt-2 flex flex-wrap gap-1">
                                         @if ($event['past'])

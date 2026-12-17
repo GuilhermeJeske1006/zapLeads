@@ -107,10 +107,33 @@ class FunnelReport
             $metrics[$key] = LeadMilestone::where('empresa_id', $empresaId)->where('stage', $stage)
                 ->when($since, fn ($q) => $q->where('reached_at', '>=', $since))->count();
         }
+        // Opt-ins recorded for commercial contact (form, landing, CTWA...), not the support-only ones.
+        $metrics['opt_ins'] = \App\Models\ContactPermission::where('empresa_id', $empresaId)
+            ->whereIn('purpose', \App\Models\ContactPermission::COMMERCIAL_PURPOSES)
+            ->when($since, fn ($q) => $q->where('granted_at', '>=', $since))
+            ->distinct()->count('telefone_e164');
+        // Meetings by recorded result: "no result" is neither held nor a no-show.
+        $meetings = \App\Models\Meeting::where('empresa_id', $empresaId)->where('starts_at', '<', now())
+            ->when($since, fn ($q) => $q->where('starts_at', '>=', $since))
+            ->groupBy('resultado')->selectRaw('resultado, count(*) as total')->pluck('total', 'resultado');
+        $metrics['meetings_held'] = (int) ($meetings[\App\Models\Meeting::RESULT_HELD] ?? 0);
+        $metrics['no_show'] = (int) ($meetings[\App\Models\Meeting::RESULT_NO_SHOW] ?? 0);
+        $metrics['meetings_unknown'] = (int) ($meetings[\App\Models\Meeting::RESULT_UNKNOWN] ?? 0);
+        // Post-sale facts confirmed by Veddi events.
+        foreach (['trials' => \App\Models\CustomerMilestone::TRIAL, 'activated' => \App\Models\CustomerMilestone::ACTIVATED] as $key => $marco) {
+            $metrics[$key] = \App\Models\CustomerMilestone::where('empresa_id', $empresaId)->where('marco', $marco)
+                ->when($since, fn ($q) => $q->where('occurred_at', '>=', $since))->count();
+        }
+        $handoffs = \App\Models\HandoffCase::where('empresa_id', $empresaId)
+            ->when($since, fn ($q) => $q->where('created_at', '>=', $since))
+            ->groupBy('motivo')->selectRaw('motivo, count(*) as total')->orderByDesc('total')->pluck('total', 'motivo');
+        $metrics['handoffs'] = $handoffs->isEmpty() ? 0 : $handoffs
+            ->map(fn ($count, $motivo) => __('handoff.motivo_' . $motivo) . ' ' . $count)->take(4)->implode(' · ');
         $metrics['overdue'] = OpportunityTask::where('empresa_id', $empresaId)->where('status', 'open')->where('due_at', '<', now())->count();
         $cost = (float) ApiUsage::where('empresa_id', $empresaId)
             ->when($since, fn ($q) => $q->where('created_at', '>=', $since))->sum('custo_usd');
         $metrics['cost_per_attended'] = $metrics['attended'] ? 'US$ '.number_format($cost / $metrics['attended'], 4) : '—';
+        $metrics['cost_per_held'] = $metrics['meetings_held'] ? 'US$ '.number_format($cost / $metrics['meetings_held'], 4) : '—';
 
         return $metrics;
     }

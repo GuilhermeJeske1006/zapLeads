@@ -19,6 +19,7 @@ use App\Notifications\ProspectNeedsYou;
 use App\Services\Agenda\MeetingService;
 use App\Services\Costs\UsageMeter;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -150,14 +151,19 @@ class OutreachService
             throw new OutreachException('duplicate_phone');
         }
 
-        $draft = OutreachDraft::create([
-            'empresa_id'          => $empresa->id,
-            'lead_id'             => $lead->id,
-            'whatsapp_channel_id' => $channel?->id,
-            'status'              => 'generating',
-            'indicacao'           => $indicacao,
-            'manual'              => $manual,
-        ]);
+        try {
+            $draft = OutreachDraft::create([
+                'empresa_id'          => $empresa->id,
+                'lead_id'             => $lead->id,
+                'whatsapp_channel_id' => $channel?->id,
+                'status'              => 'generating',
+                'indicacao'           => $indicacao,
+                'manual'              => $manual,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            // Another worker queued a first message to this number in the meantime (primeiro_contato_chave).
+            throw new OutreachException('duplicate_phone');
+        }
 
         if (!$channel && ($assigned = $this->writingChannel($draft))) {
             $draft->update(['whatsapp_channel_id' => $assigned->id]);
@@ -451,13 +457,18 @@ class OutreachService
 
         $isManual = $manual || (bool) $draft->manual;
 
-        if ($draft->erro === 'generation_failed' || trim((string) $draft->texto_final) === '') {
-            $draft->update(['status' => 'generating', 'erro' => null, 'manual' => $isManual]);
-            GenerateOutreachDraftJob::dispatch($draft->id);
-            return;
+        $regenerate = $draft->erro === 'generation_failed' || trim((string) $draft->texto_final) === '';
+        try {
+            $draft->update($regenerate
+                ? ['status' => 'generating', 'erro' => null, 'manual' => $isManual]
+                : ['status' => 'draft', 'erro' => null, 'scheduled_for' => null, 'manual' => $isManual]);
+            if ($regenerate) {
+                GenerateOutreachDraftJob::dispatch($draft->id);
+            }
+        } catch (UniqueConstraintViolationException) {
+            // Another lead with this number got its first message meanwhile.
+            OutreachDraft::whereKey($draft->id)->update(['status' => 'failed', 'erro' => 'duplicate_phone', 'primeiro_contato_chave' => null]);
         }
-
-        $draft->update(['status' => 'draft', 'erro' => null, 'scheduled_for' => null, 'manual' => $isManual]);
     }
 
     /** An inbound message from the number credits the last attempt to reach it, ends the cold cadence and moves the lead to "respondeu". */
@@ -519,16 +530,19 @@ class OutreachService
     }
 
     /** The bot can't carry this conversation on: the owner is notified by email and WhatsApp (when enabled). */
-    public function askForHuman(Conversation $conversation, Lead $lead, ?string $reason = null): void
+    public function askForHuman(Conversation $conversation, Lead $lead, ?string $reason = null, string $motivo = 'pedido_humano'): ?\App\Models\HandoffCase
     {
         $conversation->requestHuman();
+        $case = app(\App\Services\Handoff\HandoffService::class)->open($conversation, $motivo, $reason, $lead);
         if (Cache::add("prospect_needs_human:{$conversation->id}", true, now()->addHours(self::HUMAN_ALERT_HOURS))) {
             $this->tellOwner($lead, ProspectNeedsYou::HUMAN, $conversation->id);
         }
 
         if ($empresa = $conversation->empresa ?? $lead->empresa) {
-            app(\App\Services\Autopilot\OwnerWhatsAppNotifier::class)->notifyHumanNeeded($empresa, $conversation, $lead, $reason);
+            app(\App\Services\Autopilot\OwnerWhatsAppNotifier::class)->notifyHumanNeeded($empresa, $conversation, $lead, $case ? trim("{$case->protocolo} {$reason}") : $reason);
         }
+
+        return $case;
     }
 
     private function tellOwner(Lead $lead, string $motivo, ?int $conversationId = null): void
@@ -548,7 +562,7 @@ class OutreachService
     {
         try {
             $this->assertReachableByApi($draft->lead, $manual || (bool) $draft->manual);
-            $channel = $this->channelFor($draft);
+            $channel = $this->channelFor($draft, claim: false);
             $this->assertLinked($channel);
             $template = $this->templateFor($draft, $channel);
         } catch (OutreachException $e) {
@@ -571,33 +585,33 @@ class OutreachService
     }
 
     /**
-     * The contact keeps hearing from the number they already talk to; otherwise the draft's
-     * channel or a balanced allocation across available numbers. Only active channels of the empresa, and not while
-     * prospecting is paused on it (quality dropped): another number would not help that contact.
+     * The lead's responsible commercial number (LeadAssignmentService), the only one that writes to
+     * it. A lead without one gets the number the contact already talks to, else the draft's, else a
+     * balanced allocation across the commercial numbers, and that one becomes responsible ($claim).
+     * The official number never prospects, and a responsible number that is down or paused delays
+     * the draft: another number would not help that contact.
      *
      * @throws OutreachException
      */
-    private function channelFor(OutreachDraft $draft): WhatsAppChannel
+    private function channelFor(OutreachDraft $draft, bool $claim = true): WhatsAppChannel
     {
-        $candidates = [
-            $this->conversationOf($draft)?->whatsappChannel,
-            $draft->whatsappChannel,
-        ];
+        $assignments = app(LeadAssignmentService::class);
+        $lead = $draft->lead;
 
-        foreach ($candidates as $channel) {
-            if ($channel && $channel->canSend() && (int) $channel->empresa_id === (int) $draft->empresa_id) {
-                if ($channel->isProspectingPaused()) {
-                    throw new OutreachException('channel_paused');
-                }
+        if ($responsible = $assignments->current($lead)) {
+            return $this->usableForProspecting($responsible);
+        }
 
-                $this->assertLinked($channel);
+        foreach ([$this->conversationOf($draft)?->whatsappChannel, $draft->whatsappChannel] as $channel) {
+            if ($channel && (int) $channel->empresa_id === (int) $draft->empresa_id && $channel->canSend()) {
+                $this->usableForProspecting($channel);
 
-                return $channel;
+                return $claim ? $this->usableForProspecting($assignments->claim($lead, $channel)) : $channel;
             }
         }
 
         // Prefer a free day, then balance pending and reserved work by each number's daily capacity.
-        $channels = $draft->empresa->whatsappChannels()->sendable()->orderBy('id')->get();
+        $channels = $draft->empresa->whatsappChannels()->prospecting()->orderBy('id')->get();
         $available = $channels->reject(fn (WhatsAppChannel $channel) =>
             $channel->isUnlinked() || $channel->isProspectingPaused()
         );
@@ -615,7 +629,7 @@ class OutreachService
         })->first();
 
         if ($channel) {
-            return $channel;
+            return $claim ? $this->usableForProspecting($assignments->claim($lead, $channel)) : $channel;
         }
         if ($channels->isNotEmpty() && $channels->every->isUnlinked()) {
             throw new OutreachException('channel_disconnected');
@@ -625,6 +639,23 @@ class OutreachService
         }
 
         throw new OutreachException('no_channel');
+    }
+
+    /** @throws OutreachException */
+    private function usableForProspecting(WhatsAppChannel $channel): WhatsAppChannel
+    {
+        if ($channel->isOfficial()) {
+            throw new OutreachException('official_channel');
+        }
+        if (!$channel->canSend()) {
+            throw new OutreachException('channel_unavailable');
+        }
+        if ($channel->isProspectingPaused()) {
+            throw new OutreachException('channel_paused');
+        }
+        $this->assertLinked($channel);
+
+        return $channel;
     }
 
     /**
@@ -690,6 +721,7 @@ class OutreachService
             'mensagem'             => $mensagem,
             'variante'             => $draft->variante_escolhida,
             'etapa'                => $draft->etapa,
+            'segmento'             => AngleExperiment::segmentOf($draft->lead),
         ]);
     }
 
@@ -705,7 +737,8 @@ class OutreachService
 
         $angulo = count($written['variantes']) === 1
             ? $written['variantes'][0]['angulo']
-            : $this->experiment->suggest($draft->empresa_id, array_column($written['variantes'], 'angulo'), !empty($draft->lead->ai_insights['gancho']));
+            : $this->experiment->suggest($draft->empresa_id, array_column($written['variantes'], 'angulo'), !empty($draft->lead->ai_insights['gancho']),
+                AngleExperiment::segmentOf($draft->lead));
 
         return [
             'variantes'          => $written['variantes'],

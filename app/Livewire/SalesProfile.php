@@ -6,6 +6,7 @@ use App\Livewire\Concerns\UsesAiBriefing;
 use App\Models\Empresa;
 use App\Services\Prospecting\ApproachProfile;
 use App\Services\Prospecting\CommercialContext;
+use App\Services\Prospecting\OutreachMessageValidator;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -18,6 +19,7 @@ class SalesProfile extends Component
     use UsesAiBriefing;
 
     private const MAX_PROVAS = 10;
+    private const MAX_LINKS = 10;
 
     public string $feedback = '';
 
@@ -34,6 +36,8 @@ class SalesProfile extends Component
     public string $provasSociais = '';
     public string $ofertaDeEntrada = '';
     public string $segmentosExcluidos = '';
+    /** One address per line: the only links the bot may send in a reply (signup, help, docs). */
+    public string $linksPermitidos = '';
     public array $contextoComercial = [];
     /** @var list<array{segmentos: string, foco?: string, exemplos?: string}> */
     public array $abordagensSegmento = [];
@@ -49,6 +53,7 @@ class SalesProfile extends Component
         $this->provasSociais = implode("\n", $this->empresa->provas_sociais ?? []);
         $this->ofertaDeEntrada = (string) $this->empresa->oferta_de_entrada;
         $this->segmentosExcluidos = (string) $this->empresa->segmentos_excluidos;
+        $this->linksPermitidos = implode("\n", $this->empresa->links_permitidos ?? []);
         $this->contextoComercial = array_replace(
             array_fill_keys(array_keys(CommercialContext::FIELDS), ''),
             CommercialContext::data($this->empresa),
@@ -81,6 +86,7 @@ class SalesProfile extends Component
             'provasSociais'      => 'nullable|string|max:3000',
             'ofertaDeEntrada'    => 'nullable|string|max:255',
             'segmentosExcluidos' => 'nullable|string|max:500',
+            'linksPermitidos'    => 'nullable|string|max:2000',
             'abordagensSegmento' => 'array|max:' . ApproachProfile::MAX_OVERRIDES,
             'abordagensSegmento.*.segmentos' => 'nullable|string|max:200',
             'abordagensSegmento.*.foco' => 'nullable|string|max:500',
@@ -101,6 +107,24 @@ class SalesProfile extends Component
             return;
         }
 
+        $links = [];
+        foreach (preg_split('/\R/', $this->linksPermitidos) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            if (mb_strlen($line) > 200 || preg_match('/\s/', $line) || OutreachMessageValidator::hosts([$line]) === []) {
+                $this->addError('linksPermitidos', __('messages.sales_links_invalid', ['link' => mb_substr($line, 0, 60)]));
+                return;
+            }
+            $links[] = str_contains($line, '://') ? $line : "https://{$line}";
+        }
+        $links = array_values(array_unique($links));
+        if (count($links) > self::MAX_LINKS) {
+            $this->addError('linksPermitidos', __('messages.sales_links_max', ['max' => self::MAX_LINKS]));
+            return;
+        }
+
         $this->empresa->update([
             'nome_vendedor'        => self::nullable($this->nomeVendedor),
             'descricao_empresa'    => self::nullable($this->descricaoEmpresa),
@@ -113,7 +137,9 @@ class SalesProfile extends Component
             'segmentos_excluidos'  => self::nullable($this->segmentosExcluidos),
             'contexto_comercial'   => CommercialContext::normalize($this->contextoComercial) ?: null,
             'abordagens_segmento'  => ApproachProfile::normalize($this->abordagensSegmento) ?: null,
+            'links_permitidos'     => $links ?: null,
         ]);
+        $this->linksPermitidos = implode("\n", $links);
 
         $this->abordagensSegmento = ApproachProfile::normalize($this->abordagensSegmento);
 

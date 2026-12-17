@@ -223,7 +223,7 @@ class IntegrationHub
     public function updateTool(Tool $tool, array $spec): Tool
     {
         $this->assertNoPendingApprovals($tool->empresa_id, [$tool->id]);
-        $tool->update($this->toolAttributes($tool->empresa, $spec));
+        $tool->update($this->toolAttributes($tool->empresa, $spec + ['politica' => $tool->politica]));
 
         return $tool->refresh();
     }
@@ -254,6 +254,17 @@ class IntegrationHub
             throw new InvalidArgumentException('input_schema deve ser um JSON Schema com type=object.');
         }
         $schema['additionalProperties'] = false;
+        // The tenant (empresa, filial, cliente) comes from the server, never from the model.
+        foreach (array_keys(is_array($schema['properties'] ?? null) ? $schema['properties'] : []) as $property) {
+            if (preg_match('/^(empresa|company|tenant|filial|branch|account|conta)_?(id|uuid)$/i', (string) $property)) {
+                throw new InvalidArgumentException("O campo {$property} identifica a empresa e não pode vir do agente.");
+            }
+        }
+
+        $politica = (string) ($spec['politica'] ?? Tool::POLITICA_AUTO);
+        if (!in_array($politica, Tool::POLITICAS, true)) {
+            throw new InvalidArgumentException("politica inválida: {$politica}");
+        }
 
         $operation = is_array($spec['operation'] ?? null) ? $spec['operation'] : [];
         $integrationId = null;
@@ -319,6 +330,7 @@ class IntegrationHub
             'input_schema' => $schema,
             'risk' => $risk,
             'requires_approval' => $requiresApproval,
+            'politica' => $politica,
             'timeout_seconds' => $timeout,
         ];
     }

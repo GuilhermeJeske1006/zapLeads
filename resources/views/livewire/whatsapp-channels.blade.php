@@ -103,12 +103,29 @@
                         @error('nome') <p id="channel-name-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                     <div>
+                        <label for="channel-role" class="ui-label">{{ __('autonomy.channel_role') }}</label>
+                        <select id="channel-role" wire:model.live="funcao" class="ui-control" aria-describedby="channel-role-hint">
+                            <option value="comercial">{{ __('autonomy.channel_role_comercial') }}</option>
+                            <option value="oficial">{{ __('autonomy.channel_role_oficial') }}</option>
+                        </select>
+                        <p id="channel-role-hint" class="text-xs text-gray-400 mt-1">{{ __('autonomy.channel_role_hint') }}</p>
+                    </div>
+                    <div>
+                        <label for="channel-assistant" class="ui-label">{{ __('autonomy.assistant_name') }}</label>
+                        <input id="channel-assistant" wire:model="assistenteNome" type="text" maxlength="40" placeholder="{{ __('autonomy.assistant_name_placeholder') }}"
+                            class="ui-control" aria-describedby="channel-assistant-hint @error('assistenteNome') channel-assistant-error @enderror" @error('assistenteNome') aria-invalid="true" @enderror>
+                        <p id="channel-assistant-hint" class="text-xs text-gray-400 mt-1">{{ __('autonomy.assistant_name_hint') }}</p>
+                        @error('assistenteNome') <p id="channel-assistant-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                    </div>
+                    @if ($funcao !== 'oficial')
+                    <div>
                         <label for="channel-daily-limit" class="ui-label">{{ __('messages.daily_prospecting_limit') }}</label>
                         <input id="channel-daily-limit" wire:model="limiteDiario" type="number" min="1" max="1000"
                             class="ui-control" @error('limiteDiario') aria-invalid="true" aria-describedby="channel-daily-limit-error" @enderror>
                         <p class="text-xs text-gray-400 mt-1">{{ __('messages.daily_prospecting_limit_hint') }}</p>
                         @error('limiteDiario') <p id="channel-daily-limit-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
+                    @endif
                 </div>
 
                 <label class="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
@@ -193,10 +210,27 @@
                         @error('cloudPhoneNumberId') <p id="cloud-phone-id-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                     <div>
+                        <label for="cloud-role" class="ui-label">{{ __('autonomy.channel_role') }}</label>
+                        <select id="cloud-role" wire:model.live="funcao" class="ui-control" aria-describedby="cloud-role-hint">
+                            <option value="comercial">{{ __('autonomy.channel_role_comercial') }}</option>
+                            <option value="oficial">{{ __('autonomy.channel_role_oficial') }}</option>
+                        </select>
+                        <p id="cloud-role-hint" class="text-xs text-gray-400 mt-1">{{ __('autonomy.channel_role_hint') }}</p>
+                    </div>
+                    <div>
+                        <label for="cloud-assistant" class="ui-label">{{ __('autonomy.assistant_name') }}</label>
+                        <input id="cloud-assistant" wire:model="assistenteNome" type="text" maxlength="40" placeholder="{{ __('autonomy.assistant_name_placeholder') }}"
+                            class="ui-control" aria-describedby="cloud-assistant-hint @error('assistenteNome') cloud-assistant-error @enderror" @error('assistenteNome') aria-invalid="true" @enderror>
+                        <p id="cloud-assistant-hint" class="text-xs text-gray-400 mt-1">{{ __('autonomy.assistant_name_hint') }}</p>
+                        @error('assistenteNome') <p id="cloud-assistant-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                    </div>
+                    @if ($funcao !== 'oficial')
+                    <div>
                         <label for="cloud-limit" class="ui-label">{{ __('messages.daily_prospecting_limit') }}</label>
                         <input id="cloud-limit" wire:model="limiteDiario" type="number" min="1" max="1000"
                             class="ui-control">
                     </div>
+                    @endif
                     <div class="sm:col-span-2">
                         <label for="cloud-token" class="ui-label">{{ __('Access Token permanente (armazenado criptografado)') }}</label>
                         <input id="cloud-token" wire:model="cloudAccessToken" type="password" placeholder="EAA..."
@@ -286,6 +320,7 @@
                             <tr class="hover:bg-gray-800/30 align-top">
                                 <td>
                                     <span class="font-medium text-white">{{ $channel->nome }}</span>
+                                    <span class="block text-xs {{ $channel->isOfficial() ? 'text-blue-300' : 'text-gray-400' }}">{{ __('autonomy.channel_role_' . ($channel->funcao ?: 'comercial')) }}@if ($channel->assistente_nome) · {{ $channel->assistente_nome }}@endif</span>
                                     @if ($channel->agent)
                                         <span class="block text-xs text-gray-400">{{ $channel->agent->nome }}</span>
                                     @endif
@@ -302,10 +337,16 @@
                                     @else
                                         <span class="italic">{{ __('messages.whatsapp_number_pending') }}</span>
                                     @endif
-                                    <span class="block text-gray-400">{{ __('messages.daily_limit_short', ['limit' => $channel->limite_diario_prospeccao]) }}</span>
+                                    @unless ($channel->isOfficial())
+                                        <span class="block text-gray-400">{{ __('messages.daily_limit_short', ['limit' => $channel->limite_diario_prospeccao]) }}</span>
+                                    @endunless
                                     @if ($channel->saude_verificada_em || $channel->limite_mensagens)
                                         <span class="block text-xs text-gray-400">{{ __('Limite do provedor') }} · {{ $channel->limite_mensagens ?: __('Não informado') }}</span>
                                         <span class="block text-xs text-gray-400">{{ __('Última verificação') }} · {{ $channel->saude_verificada_em?->format('d/m/Y H:i') ?? '—' }}</span>
+                                    @endif
+                                    @if ($channel->ativo && !$legacy)
+                                        @php $webhookStale = !$channel->ultimo_webhook_em || $channel->ultimo_webhook_em->lt(now()->subHours((int) config('operations.webhook_stale_hours', 48))); @endphp
+                                        <span class="block text-xs {{ $webhookStale ? 'text-amber-300' : 'text-gray-400' }}">{{ __('autonomy.last_webhook') }} · {{ $channel->ultimo_webhook_em?->format('d/m/Y H:i') ?? __('autonomy.last_webhook_never') }}</span>
                                     @endif
                                 </td>
                                 <td>

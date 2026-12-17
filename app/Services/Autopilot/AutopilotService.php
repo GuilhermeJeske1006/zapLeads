@@ -2,6 +2,7 @@
 
 namespace App\Services\Autopilot;
 
+use App\Services\Prospecting\ContactPermissionService;
 use App\Jobs\FindInternetLeadsJob;
 use App\Services\Agency\ProjectDeployment;
 use App\Services\Operations\KillSwitchService;
@@ -55,7 +56,8 @@ class AutopilotService
      */
     public function blockers(Empresa $empresa): array
     {
-        $channels = $empresa->whatsappChannels()->sendable()->get()
+        // Only commercial numbers prospect: the official one never counts as capacity.
+        $channels = $empresa->whatsappChannels()->prospecting()->get()
             ->reject(fn ($channel) => $channel->isUnlinked());
 
         return array_keys(array_filter([
@@ -153,11 +155,13 @@ class AutopilotService
      *
      * @return Collection<int, Lead>
      */
-    public function candidates(Empresa $empresa): Collection
+    public function candidates(Empresa $empresa, bool $authorizedOnly = true): Collection
     {
         $query = $this->prospects($empresa);
-        foreach ($this->filters() as $filter) {
-            $query->where($filter);
+        foreach ($this->filters() as $step => $filter) {
+            if ($authorizedOnly || $step !== 'authorized') {
+                $query->where($filter);
+            }
         }
 
         return $query->orderByDesc('lead_score')
@@ -228,14 +232,16 @@ class AutopilotService
                     ->orWhere('enriched_at', '>=', now()->subDays(config('prospecting.contact_valid_days')))
                     ->orWhereHas('contacts', fn ($contacts) => $contacts->whereColumn('lead_contacts.valor_e164', 'leads.telefone_e164')
                         ->where('verificado_em', '>=', now()->subDays(config('prospecting.contact_valid_days')))))
-                // Same rule as ContactPermissionService::blocks().
+                // Still being looked up: the number may change.
+                ->where(fn ($q) => $q->whereNull('enrichment_status')->orWhereNotIn('enrichment_status', ['pending', 'running'])),
+
+            // Same rule as ContactPermissionService::blocks() for prospecting.
+            'authorized' => fn ($query) => $query
                 ->where(fn ($q) => $q->whereExists(fn ($p) => $this->permissionRows($p)
                     ->where('granted_at', '<=', now())->whereNull('revoked_at')
                     ->where(fn ($valid) => $valid->whereNull('expires_at')->orWhere('expires_at', '>', now())))
-                    ->when(!config('prospecting.require_permission'), fn ($rule) => $rule
-                        ->orWhereNotExists(fn ($p) => $this->permissionRows($p)->whereNotNull('revoked_at'))))
-                // Still being looked up: the number may change.
-                ->where(fn ($q) => $q->whereNull('enrichment_status')->orWhereNotIn('enrichment_status', ['pending', 'running'])),
+                    ->when(!ContactPermissionService::required(), fn ($rule) => $rule
+                        ->orWhereNotExists(fn ($p) => $this->permissionRows($p)->whereNotNull('revoked_at')))),
         ];
     }
 
@@ -263,7 +269,7 @@ class AutopilotService
             return;
         }
 
-        $channels = $empresa->whatsappChannels()->sendable()->get()
+        $channels = $empresa->whatsappChannels()->prospecting()->get()
             ->reject(fn ($channel) => $channel->isUnlinked() || $channel->isProspectingPaused());
         $dailyTarget = min($empresa->piloto_abordagens_dia, $channels->sum('limite_diario_prospeccao'));
         $available = $channels->sum(fn ($channel) => max(0,
@@ -304,10 +310,23 @@ class AutopilotService
         }
     }
 
-    /** Searches for more when the stock of leads to approach is below one day of messages. */
+    /**
+     * Searches for more when the stock of leads to approach is below one day of messages. A search
+     * only finds numbers nobody authorized: with a day of those already waiting, it would add
+     * nothing approachable, so the round stops and the panel says why.
+     */
     private function replenish(Empresa $empresa): void
     {
-        if ($this->candidates($empresa)->count() >= $empresa->piloto_abordagens_dia || $this->isBusySearching($empresa)) {
+        $authorized = $this->candidates($empresa)->count();
+        if ($authorized >= $empresa->piloto_abordagens_dia || $this->isBusySearching($empresa)) {
+            return;
+        }
+
+        $waiting = $this->candidates($empresa, authorizedOnly: false)->count();
+        if ($waiting >= $empresa->piloto_abordagens_dia) {
+            if ($authorized === 0) {
+                AutopilotEvent::recordOnce($empresa, 'permission_stock_empty', ['total' => $waiting], 24);
+            }
             return;
         }
 

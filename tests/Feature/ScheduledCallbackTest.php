@@ -108,7 +108,7 @@ class ScheduledCallbackTest extends TestCase
     public function test_referral_with_future_time_is_not_approached_before_the_agreed_time(): void
     {
         app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, '+5547996918841', 'written_request', 'Destinatário fictício autorizou previamente o contato.');
-        $this->mock(OptOutDetector::class)->shouldReceive('isOptOut')->andReturn(false);
+        $this->mock(OptOutDetector::class)->shouldReceive('kind')->andReturn(null);
         $inbound = app(InboundMessageService::class);
         $source = $inbound->store($this->conversation->whatsappChannel, $this->conversation->telefone_e164,
             'Fale amanhã às 14h com João, WhatsApp 47 99691-8841.', 'callback-inbound', 'Equipe');

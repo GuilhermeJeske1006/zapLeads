@@ -112,13 +112,44 @@ class MeetingTest extends TestCase
         app(OutreachService::class)->setStatus($discarded, 'descartado');
         $this->assertSame('descartado', $discarded->fresh()->status);
 
-        $optout = $this->prospect();
-        $this->meetings()->book($optout, '2026-12-03 15:00');
-        $conversation = $this->conversation($optout);
-        app(InboundMessageService::class)->process($this->inbound($conversation, 'SAIR'));
-
         $this->assertSame(0, Meeting::scheduled()->count());
         $this->assertContains('2026-12-03 15:00', $this->slots());
+    }
+
+    public function test_no_interest_keeps_the_booked_meeting_and_its_conversation(): void
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+        $lead = $this->prospect();
+        $meeting = $this->meetings()->book($lead, '2026-12-03 15:00');
+        $conversation = $this->conversation($lead);
+        app(\App\Services\Prospecting\ContactPermissionService::class)->grant($this->empresa, $lead->telefone_e164, 'written_request',
+            'Pediu por escrito para receber contato.', purposes: ['prospecting', 'marketing']);
+
+        app(InboundMessageService::class)->process($this->inbound($conversation, 'Não tenho interesse'));
+
+        $this->assertSame(Meeting::SCHEDULED, $meeting->fresh()->status);
+        $this->assertNull($lead->fresh()->opted_out_at);
+        $this->assertNotSame('blocked', $conversation->fresh()->status);
+        $this->assertFalse(app(\App\Services\Prospecting\ContactPermissionService::class)->allows($this->empresa->id, $lead->telefone_e164));
+        $this->assertStringContainsString('continua marcada', $conversation->messages()->where('sender', 'user')->latest('id')->value('message'));
+        \Illuminate\Support\Facades\Notification::assertNotSentTo($this->empresa->user, \App\Notifications\ProspectNeedsYou::class,
+            fn ($n) => $n->motivo === \App\Notifications\ProspectNeedsYou::OPT_OUT_MEETING);
+    }
+
+    public function test_stop_all_blocks_keeps_the_meeting_and_tells_the_owner(): void
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+        $lead = $this->prospect();
+        $meeting = $this->meetings()->book($lead, '2026-12-03 15:00');
+        $conversation = $this->conversation($lead);
+
+        app(InboundMessageService::class)->process($this->inbound($conversation, 'SAIR'));
+
+        $this->assertSame(Meeting::SCHEDULED, $meeting->fresh()->status);
+        $this->assertNotNull($lead->fresh()->opted_out_at);
+        $this->assertSame('blocked', $conversation->fresh()->status);
+        \Illuminate\Support\Facades\Notification::assertSentTo($this->empresa->user, \App\Notifications\ProspectNeedsYou::class,
+            fn ($n) => $n->motivo === \App\Notifications\ProspectNeedsYou::OPT_OUT_MEETING && $n->meetingId === $meeting->id);
     }
 
     public function test_the_prompt_offers_free_times_only_with_the_agenda_on(): void

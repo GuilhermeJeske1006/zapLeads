@@ -31,11 +31,21 @@ class OutreachException extends RuntimeException
         'lead_moved'          => 'messages.outreach_lead_moved',
         'send_failed'         => 'messages.outreach_send_failed',
         'duplicate_phone'     => 'messages.outreach_duplicate_phone',
+        'official_channel'    => 'autonomy.official_channel',
+        'channel_unavailable' => 'autonomy.channel_unavailable',
     ];
+
+    /** The responsible number is down for now: the draft waits for it, it is not a decision on the lead. */
+    public const TRANSIENT = ['channel_unavailable', 'channel_disconnected'];
 
     public function __construct(public readonly string $reason)
     {
         parent::__construct("Outreach blocked: {$reason}");
+    }
+
+    public function isTransient(): bool
+    {
+        return in_array($this->reason, self::TRANSIENT, true);
     }
 
     public function messageKey(): string

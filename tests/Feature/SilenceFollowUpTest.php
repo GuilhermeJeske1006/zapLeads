@@ -32,6 +32,8 @@ class SilenceFollowUpTest extends TestCase
         Queue::fake();
         Notification::fake();
         app()->setLocale('pt_BR');
+        // The general rule; prospect conversations have their own (tests at the end).
+        config(['prospecting.silence_commercial' => true]);
         $this->empresa = $this->empresa(['bot_ativo' => true, 'timezone' => 'America/Sao_Paulo']);
         $channel = $this->channel($this->empresa);
         $lead = $this->lead($this->empresa);
@@ -120,6 +122,37 @@ class SilenceFollowUpTest extends TestCase
 
         $this->assertNotNull($notification->toMail($this->empresa->user)->actionUrl);
         $this->assertNull($notification->toMail(new AnonymousNotifiable)->actionUrl);
+    }
+
+    public function test_a_quiet_prospect_is_neither_chased_nor_reported(): void
+    {
+        config(['prospecting.silence_commercial' => false]);
+        $this->botSays('Faz sentido para vocês?');
+
+        $this->after(16);
+        $this->after(60);
+
+        Queue::assertNotPushed(SendWhatsAppMessageJob::class);
+        Notification::assertNothingSent();
+        $this->assertNull($this->conversation->fresh()->silencio_message_id);
+    }
+
+    public function test_a_prospect_choosing_a_time_gets_one_take_up_and_no_mail(): void
+    {
+        config(['prospecting.silence_commercial' => false, 'prospecting.silence_choosing_time_hours' => 4]);
+        $this->empresa->update(['agenda_ativa' => true]);
+        $this->conversation->update(['etapa_bot' => 'convite']);
+        $this->botSays('Tenho terça às 10h ou quarta às 15h. Qual fica melhor?');
+
+        $this->after(16);
+        $this->after(60);
+        Queue::assertNotPushed(SendWhatsAppMessageJob::class);
+
+        $this->after(4 * 60 - 76);
+        Queue::assertPushed(SendWhatsAppMessageJob::class, 1);
+        $this->after(24 * 60);
+        Queue::assertPushed(SendWhatsAppMessageJob::class, 1);
+        Notification::assertNothingSent();
     }
 
     private function say(string $sender, string $text): Message

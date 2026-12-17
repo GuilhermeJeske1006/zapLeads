@@ -31,6 +31,7 @@ class WebhookController extends Controller
     {
         $channel = $request->attributes->get('wuzapi.channel');
         $payload = (array) $request->attributes->get('wuzapi.payload', []);
+        $channel?->touchWebhook();
 
         $key = WuzapiEventHandler::dedupeKey($channel, $payload);
         if ($key !== null && !Cache::add($key, 1, now()->addWeek())) {
@@ -139,6 +140,7 @@ class WebhookController extends Controller
                 continue;
             }
 
+            $channel->touchWebhook();
             $this->handleStatusCallback($st['provider_message_id'], $st['status'], $st['error_code'], (int) $channel->empresa_id);
         }
 

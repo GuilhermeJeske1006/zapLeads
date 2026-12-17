@@ -73,6 +73,13 @@ class Lead extends Model
         'dono_confirmado_em',
         'reuniao_quando',
         'reuniao_combinada_em',
+        'canal_responsavel_id',
+        'atribuido_em',
+        'jornada_estado',
+        'jornada_motivo',
+        'jornada_desde',
+        'proxima_acao',
+        'proxima_acao_em',
     ];
 
     protected $casts = [
@@ -95,6 +102,9 @@ class Lead extends Model
         'descartado_em' => 'datetime',
         'dono_confirmado_em' => 'datetime',
         'reuniao_combinada_em' => 'datetime',
+        'atribuido_em' => 'datetime',
+        'jornada_desde' => 'datetime',
+        'proxima_acao_em' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -126,6 +136,12 @@ class Lead extends Model
     public function empresa(): BelongsTo
     {
         return $this->belongsTo(Empresa::class);
+    }
+
+    /** The commercial number responsible for this lead (LeadAssignmentService). */
+    public function canalResponsavel(): BelongsTo
+    {
+        return $this->belongsTo(WhatsAppChannel::class, 'canal_responsavel_id');
     }
 
     public function prospectingSearch(): BelongsTo

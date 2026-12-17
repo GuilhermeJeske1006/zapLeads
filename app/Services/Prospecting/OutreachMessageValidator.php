@@ -35,14 +35,18 @@ final class OutreachMessageValidator
      * @param  string  $sources  everything the model was given: the facts it may quote
      * @return list<string>
      */
-    public static function violations(string $message, string $sources, bool $needsQuestion = true): array
+    public static function violations(string $message, string $sources, bool $needsQuestion = true, array $allowedHosts = []): array
     {
         $violations = [];
-        $normalized = self::normalize($message);
 
         if (mb_strlen($message) > self::MAX_LENGTH) {
             $violations[] = 'too_long';
         }
+
+        // A link to one of the empresa's own addresses (agenda, support, docs) is allowed in a reply;
+        // the rest of the rules read the text without it.
+        $message = self::withoutAllowedLinks($message, $allowedHosts);
+        $normalized = self::normalize($message);
 
         if (preg_match(self::LINK, $message)) {
             $violations[] = 'link';
@@ -76,6 +80,52 @@ final class OutreachMessageValidator
         }
 
         return $violations;
+    }
+
+    /**
+     * Domains as the user types them ("agenda.veddi.com.br", "https://veddi.com.br/ajuda"), reduced
+     * to lowercase hosts without "www.". Invalid entries are dropped.
+     *
+     * @return list<string>
+     */
+    public static function hosts(array|string|null $entries): array
+    {
+        $entries = is_array($entries) ? $entries : (preg_split('/[\s,]+/', (string) $entries) ?: []);
+        $hosts = [];
+        foreach ($entries as $entry) {
+            $entry = trim(mb_strtolower((string) $entry));
+            if ($entry === '') {
+                continue;
+            }
+            $host = parse_url(str_contains($entry, '://') ? $entry : "https://{$entry}", PHP_URL_HOST);
+            $host = is_string($host) ? preg_replace('/^www\./', '', $host) : null;
+            if ($host && preg_match('/^[a-z0-9-]+(\.[a-z0-9-]+)+$/', $host)) {
+                $hosts[] = $host;
+            }
+        }
+
+        return array_values(array_unique($hosts));
+    }
+
+    /** Removes links whose host is one of $hosts or below one of them. */
+    private static function withoutAllowedLinks(string $message, array $hosts): string
+    {
+        if ($hosts === []) {
+            return $message;
+        }
+
+        return preg_replace_callback('/(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s]*)?/iu', function (array $m) use ($hosts) {
+            $url = rtrim($m[0], '.,;:!?)');
+            $host = parse_url(preg_match('/^https?:\/\//i', $url) ? $url : "https://{$url}", PHP_URL_HOST);
+            $host = is_string($host) ? preg_replace('/^www\./', '', mb_strtolower($host)) : '';
+            foreach ($hosts as $allowed) {
+                if ($host === $allowed || str_ends_with($host, '.' . $allowed)) {
+                    return mb_substr($m[0], mb_strlen($url));
+                }
+            }
+
+            return $m[0];
+        }, $message) ?? $message;
     }
 
     /** "4,8" and "4.8" are the same number. @return list<string> */

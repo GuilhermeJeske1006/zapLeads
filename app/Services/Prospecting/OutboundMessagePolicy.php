@@ -55,11 +55,32 @@ class OutboundMessagePolicy
             if (!$lead || ($draft && $lead->telefone_e164 !== $phone)) {
                 return 'recipient_mismatch';
             }
+            if ($conversation->whatsappChannel?->isOfficial()) {
+                return 'official_channel';
+            }
             if ($conversation->whatsappChannel?->isProspectingPaused()) {
                 return 'channel_paused';
             }
 
             return app(ContactEligibility::class)->reason($lead, $conversation, manual: $manualProspecting);
+        }
+        if ($purpose === \App\Services\PostSale\PostSaleJourney::PURPOSE) {
+            // Post-sale leaves from the official number only, to a customer still on contract.
+            if (!$conversation->whatsappChannel?->isOfficial()) {
+                return 'not_official_channel';
+            }
+            if (!$conversation->empresa?->pos_venda_ativo) {
+                return 'post_sale_disabled';
+            }
+            if (app(ContactPermissionService::class)->blocks($empresaId, $phone, \App\Models\ContactPermission::PURPOSE_OPERATIONAL)) {
+                return 'permission_required';
+            }
+            if (\App\Models\HandoffCase::open()->where('conversation_id', $conversation->id)->exists()) {
+                return 'handoff_open';
+            }
+            $cliente = \App\Models\VeddiCliente::where('empresa_id', $empresaId)->where('telefone_e164', $phone)->first();
+
+            return !$cliente || $cliente->etapa === \App\Models\VeddiCliente::ETAPA_CANCELADO ? 'customer_cancelled' : null;
         }
         if ($purpose !== 'meeting_reminder' && !$conversation->empresa?->bot_ativo) {
             return 'bot_disabled';
@@ -67,6 +88,18 @@ class OutboundMessagePolicy
         // "Are you still there?" must not follow an answer that arrived while it was queued.
         if ($purpose === 'silence_nudge' && $conversation->messages()->where('sender', 'lead')->where('id', '>', $message->id)->exists()) {
             return 'contact_replied';
+        }
+        if ($purpose === 'journey_follow_up') {
+            // A take-up must not follow an answer that arrived while it was queued, nor leave by the front desk.
+            if ($conversation->messages()->where('sender', 'lead')->where('id', '>', $message->id)->exists()) {
+                return 'contact_replied';
+            }
+            if ($conversation->whatsappChannel?->isOfficial()) {
+                return 'official_channel';
+            }
+            if (app(ContactPermissionService::class)->blocks($empresaId, $phone)) {
+                return 'permission_required';
+            }
         }
         if ($purpose === 'meeting_reminder') {
             $meeting = \App\Models\Meeting::where('empresa_id', $empresaId)->find($message->meeting_id);
@@ -83,9 +116,14 @@ class OutboundMessagePolicy
                 || $callback->due_at?->lt(now()->subHours(config('prospecting.max_callback_lateness_hours')))) {
                 return 'callback_cancelled';
             }
-            if ($phone !== $callback->conversation->telefone_e164
-                && app(ContactPermissionService::class)->blocks($empresaId, $phone)) {
-                return 'permission_required';
+            if ($phone !== $callback->conversation->telefone_e164) {
+                // A callback to another number is a first contact with that person.
+                if ($conversation->whatsappChannel?->isOfficial()) {
+                    return 'official_channel';
+                }
+                if (app(ContactPermissionService::class)->blocks($empresaId, $phone)) {
+                    return 'permission_required';
+                }
             }
         }
 

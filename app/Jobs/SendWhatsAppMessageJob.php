@@ -75,6 +75,14 @@ class SendWhatsAppMessageJob implements ShouldQueue
             default => $whatsApp->sendTextMessage($phone, $this->message->message, $empresaId, $channel, $this->message),
         };
 
+        // It may have gone out: never sent again on its own (messages:reconcile-unknown follows it up).
+        if (!$result['success'] && ($result['ambiguous'] ?? false)) {
+            $this->message->advanceStatus('unknown', $result['code'] ?? 'delivery_unknown');
+            Log::warning('WhatsApp send ambiguous', ['message_id' => $this->message->id, 'code' => $result['code'] ?? null]);
+            $conversation->lead?->markApproached();
+            return;
+        }
+
         if (!$result['success'] && ($result['retry_after'] ?? null) !== null && $this->attempts() < $this->tries) {
             Log::info('WhatsApp send deferred', ['message_id' => $this->message->id, 'code' => $result['code'] ?? null, 'retry_after' => $result['retry_after']]);
             $this->release($result['retry_after']);

@@ -205,8 +205,10 @@ class WhatsAppService
             return ['success' => true, 'data' => $result];
         } catch (\Throwable $e) {
             $code = $e instanceof WuzapiException ? $e->errorCode : null;
-            $retryAfter = $e instanceof WuzapiException && $e->isTransient() ? self::RETRY_AFTER_DEFAULT : null;
-            $ambiguous = !$e instanceof WuzapiException || $e->isTransient() || ($e->status ?? 0) >= 500;
+            // Refused before sending (bad input, a call that never left): a definite failure. Anything
+            // else may have reached WhatsApp: "unknown", never sent again on its own.
+            $ambiguous = $e instanceof WuzapiException ? $e->isAmbiguous() : !$e instanceof \InvalidArgumentException;
+            $retryAfter = $e instanceof WuzapiException && $e->isTransient() && !$ambiguous ? self::RETRY_AFTER_DEFAULT : null;
 
             Log::error('WhatsApp send failed', ['tipo' => $tipo, 'phone' => $to, 'code' => $code, 'error' => $e->getMessage()]);
             $this->log($empresaId, $to, $logText, $tipo, 'outbound', 'failed', ['error' => $e->getMessage(), 'code' => $code]);

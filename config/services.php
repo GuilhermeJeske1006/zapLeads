@@ -57,6 +57,15 @@ return [
         'key' => env('GOOGLE_PLACES_API_KEY'),
     ],
 
+    // Agenda → Google Calendar (OAuth web client; redirect = /calendario/google/retorno).
+    'google_calendar' => [
+        'client_id'     => env('GOOGLE_CALENDAR_CLIENT_ID'),
+        'client_secret' => env('GOOGLE_CALENDAR_CLIENT_SECRET'),
+        'redirect'      => env('GOOGLE_CALENDAR_REDIRECT_URI'),
+        // Busy times read from Google are reused this long (always read again when booking).
+        'freebusy_minutes' => (int) env('GOOGLE_CALENDAR_FREEBUSY_MINUTES', 5),
+    ],
+
     'enrichment' => [
         'top_n'                 => (int) env('ENRICHMENT_TOP_N', 30),        // leads enriched per search, best fit first
         'paid_min_score'        => (int) env('ENRICHMENT_PAID_MIN_SCORE', 70), // fit needed for paid steps (web search, Lookup)

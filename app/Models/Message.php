@@ -30,6 +30,7 @@ class Message extends Model
         'request_failed'     => 'messages.error_send_failed',
         'server_unavailable' => 'messages.error_server_unavailable',
         'connection_failed'  => 'messages.error_server_unavailable',
+        'connection_refused' => 'messages.error_server_unavailable',
         '63016'              => 'messages.error_63016',
         '131047'             => 'messages.error_63016',
         '63024'              => 'messages.error_63024',
@@ -37,7 +38,12 @@ class Message extends Model
     ];
 
     /** Delivery only moves forward; "failed" is ranked below everything, so a late "sent" still wins. */
-    private const STATUS_RANK = ['failed' => -1, 'sending' => 0, 'sent' => 1, 'delivered' => 2, 'read' => 3];
+    /**
+     * "unknown": the send may have reached WhatsApp but no answer says so (a timeout after the
+     * request left). It is never sent again on its own; a status webhook settles it, otherwise
+     * messages:reconcile-unknown hands it to a person.
+     */
+    private const STATUS_RANK = ['failed' => -1, 'sending' => 0, 'unknown' => 1, 'sent' => 2, 'delivered' => 3, 'read' => 4];
 
     public function conversation(): BelongsTo
     {

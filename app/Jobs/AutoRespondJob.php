@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\Empresa;
+use App\Models\HandoffCase;
 use App\Models\Message;
 use App\Services\Agency\ProjectDeployment;
 use App\Services\Agents\AgentEngine;
@@ -18,9 +19,11 @@ use App\Services\Workflows\WorkflowEngine;
 use App\Services\Agenda\AvailabilityService;
 use App\Services\Agenda\MeetingService;
 use App\Services\AIService;
+use App\Services\Handoff\HandoffService;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Prospecting\CallbackService;
 use App\Services\Prospecting\ContactRoleReader;
+use App\Services\Prospecting\ConversationSkill;
 use App\Services\Prospecting\ReferralService;
 use App\Services\Prospecting\ReplyPlaybook;
 use App\Services\WhatsApp\ContactTypingTracker;
@@ -228,9 +231,9 @@ class AutoRespondJob implements ShouldQueue
             ->count();
         if ($sentToday >= self::DAILY_LIMIT) {
             if ($playbook) {
-                $outreach->askForHuman($this->conversation, $playbook['lead']);
+                $outreach->askForHuman($this->conversation, $playbook['lead'], 'Limite diário de respostas automáticas atingido.', 'erro_repetido');
             } else {
-                $this->escalateNonProspectToHuman($empresa, $outreach, 'Limite diário de respostas automáticas atingido.');
+                $this->escalateNonProspectToHuman($empresa, $outreach, 'Limite diário de respostas automáticas atingido.', 'erro_repetido');
             }
             return;
         }
@@ -248,9 +251,9 @@ class AutoRespondJob implements ShouldQueue
         if ($unheard && $this->conversation->messages()->where('automation_purpose', self::AUDIO_NOT_HEARD)
             ->where('created_at', '>', now()->subDay())->exists()) {
             if ($playbook) {
-                $outreach->askForHuman($this->conversation, $playbook['lead']);
+                $outreach->askForHuman($this->conversation, $playbook['lead'], 'Áudios recebidos não puderam ser transcritos.', 'erro_repetido');
             } else {
-                $this->escalateNonProspectToHuman($empresa, $outreach, 'Áudios recebidos não puderam ser transcritos.');
+                $this->escalateNonProspectToHuman($empresa, $outreach, 'Áudios recebidos não puderam ser transcritos.', 'erro_repetido');
             }
             return;
         }
@@ -273,12 +276,16 @@ class AutoRespondJob implements ShouldQueue
                 return;
             }
             if ($reply === null || app(ReplyExecutionPolicy::class)->haltReason($this->conversation->empresa)) {
-                $outreach->askForHuman($this->conversation, $playbook['lead']);
+                $outreach->askForHuman($this->conversation, $playbook['lead'], 'A resposta automática não pôde ser gerada.', 'erro_repetido');
 
                 return;
             }
             $aiResponse = $reply['mensagem'] ?? '';
             $lead = $playbook['lead'];
+            // The journey reads it: "convite" with the agenda on means the contact is choosing a time.
+            if (in_array($reply['etapa'] ?? null, ConversationSkill::STAGES, true)) {
+                $this->conversation->update(['etapa_bot' => $reply['etapa']]);
+            }
             // What the contact said of themselves moves the role from the next reply on.
             if ($reply) {
                 ContactRoleReader::declare($this->conversation, $lead, $reply['papel_declarado'] ?? null);
@@ -306,7 +313,7 @@ class AutoRespondJob implements ShouldQueue
                 } elseif (!$meeting) {
                     // Nothing to offer: don't confirm what isn't booked.
                     $aiResponse = __('messages.meeting_time_unavailable', [], $locale);
-                    $outreach->askForHuman($this->conversation, $lead);
+                    $outreach->askForHuman($this->conversation, $lead, 'Sem horário livre para marcar a reunião aceita.', 'outro');
                     $handingOver = true;
                 } elseif ($aiResponse === '') {
                     // Booked, but the AI's text broke a rule: the contact still gets the confirmation.
@@ -321,7 +328,7 @@ class AutoRespondJob implements ShouldQueue
                 // With the agenda on, "agreed" without a bookable time must not read as confirmed.
                 if ($playbook['agenda']) {
                     $aiResponse = __('messages.meeting_time_unavailable', [], $empresa->locale ?: 'pt_BR');
-                    $outreach->askForHuman($this->conversation, $lead);
+                    $outreach->askForHuman($this->conversation, $lead, 'Reunião aceita sem horário marcável.', 'outro');
                     $handingOver = true;
                 }
             }
@@ -340,7 +347,16 @@ class AutoRespondJob implements ShouldQueue
                     || (($playbook['gatekeeper'] ?? false) && !$this->replyPromisesHuman($aiResponse))
                 );
             if ($unanswered || (!$callbackRequest && !$suppressSoftHandover && ($reply['etapa'] ?? null) === 'humano')) {
-                $outreach->askForHuman($this->conversation, $lead);
+                $outreach->askForHuman(
+                    $this->conversation,
+                    $lead,
+                    $unanswered ? 'A resposta automática falhou ou foi recusada pela revisão.' : null,
+                    match (true) {
+                        $unanswered => 'erro_repetido',
+                        $contactAskedHuman => 'pedido_humano',
+                        default => 'duvida_sem_fonte',
+                    },
+                );
                 $handingOver = true;
             }
         } else {
@@ -353,7 +369,8 @@ class AutoRespondJob implements ShouldQueue
                 $this->messageId,
             );
             if ($workflowResult['handoff']) {
-                $this->escalateNonProspectToHuman($empresa, $outreach, $workflowResult['handoff_motivo'] ?: 'Triagem automática encaminhou para humano.');
+                $handoffCase = $this->escalateNonProspectToHuman($empresa, $outreach, $workflowResult['handoff_motivo'] ?: 'Triagem automática encaminhou para humano.',
+                    HandoffCase::classify(($workflowResult['handoff_motivo'] ?? '') . ' ' . $this->incomingText));
                 $handoffMsg = trim((string) ($workflowResult['handoff_message'] ?? ''));
                 if ($handoffMsg === '') {
                     return;
@@ -365,7 +382,8 @@ class AutoRespondJob implements ShouldQueue
                 $answer = app(AgentEngine::class)->reply($this->conversation, $this->incomingText, $this->messageId);
                 $aiResponse = $answer['mensagem'];
                 if ($answer['handoff']) {
-                    $this->escalateNonProspectToHuman($empresa, $outreach, 'Agente de atendimento solicitou intervenção humana.');
+                    $handoffCase = $this->escalateNonProspectToHuman($empresa, $outreach, 'Agente de atendimento solicitou intervenção humana.',
+                        $this->contactRequestedHuman($this->incomingText) ? 'pedido_humano' : 'duvida_sem_fonte');
                     $handingOver = true;
                 }
                 if ($answer['engine'] === 'blocked') {
@@ -389,6 +407,11 @@ class AutoRespondJob implements ShouldQueue
 
         if ($replyTo !== null && $this->conversation->messages()->where('sender', 'lead')->where('id', '>', $replyTo)->exists()) {
             return;
+        }
+
+        // Support handovers tell the protocol (only one that was committed) and the official number.
+        if ($handingOver && !$playbook && ($handoffCase ?? null) !== null) {
+            $aiResponse = rtrim($aiResponse) . "\n\n" . app(HandoffService::class)->contactLine($handoffCase, $this->conversation);
         }
 
         $image = $material && !$handingOver && !$callbackReplaced ? $material : null;
@@ -462,15 +485,17 @@ class AutoRespondJob implements ShouldQueue
         );
     }
 
-    private function escalateNonProspectToHuman(Empresa $empresa, OutreachService $outreach, string $motivo): void
+    private function escalateNonProspectToHuman(Empresa $empresa, OutreachService $outreach, string $motivo, string $caso = 'outro'): ?HandoffCase
     {
         $lead = $this->conversation->lead;
         if ($lead) {
-            $outreach->askForHuman($this->conversation, $lead, $motivo);
-            return;
+            return $outreach->askForHuman($this->conversation, $lead, $motivo, $caso);
         }
 
         $this->conversation->requestHuman();
-        app(OwnerWhatsAppNotifier::class)->notifyHumanNeeded($empresa, $this->conversation, null, $motivo);
+        $case = app(HandoffService::class)->open($this->conversation, $caso, $motivo);
+        app(OwnerWhatsAppNotifier::class)->notifyHumanNeeded($empresa, $this->conversation, null, $case ? "{$case->protocolo} {$motivo}" : $motivo);
+
+        return $case;
     }
 }

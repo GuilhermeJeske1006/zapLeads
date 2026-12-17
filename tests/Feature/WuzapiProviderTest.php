@@ -90,9 +90,24 @@ class WuzapiProviderTest extends TestCase
             $this->provider()->getAccount($this->channel);
             $this->fail('Expected a WuzapiException');
         } catch (WuzapiException $e) {
-            $this->assertSame('connection_failed', $e->errorCode);
+            $this->assertSame('connection_refused', $e->errorCode);
             $this->assertTrue($e->isTransient());
+            $this->assertFalse($e->isAmbiguous());
         }
+    }
+
+    public function test_a_read_timeout_is_not_repeated_and_is_ambiguous(): void
+    {
+        $this->fakeWuzapi(['wuzapi.test/*' => Http::failedConnection('cURL error 28: Operation timed out after 20001 milliseconds with 0 bytes received')]);
+
+        try {
+            $this->provider()->getAccount($this->channel);
+            $this->fail('Expected a WuzapiException');
+        } catch (WuzapiException $e) {
+            $this->assertSame('connection_failed', $e->errorCode);
+            $this->assertTrue($e->isAmbiguous());
+        }
+        Http::assertSentCount(1);
     }
 
     public function test_without_server_or_admin_token_nothing_is_called(): void

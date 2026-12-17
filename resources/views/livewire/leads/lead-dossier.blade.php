@@ -76,6 +76,9 @@
                         <div><dt class="inline">{{ __('prospecting.contact') }}:</dt> <dd class="inline">{{ $quality['contact_confidence'] ?? '—' }}</dd></div>
                         <div><dt class="inline">{{ __('prospecting.interest') }}:</dt> <dd class="inline">{{ __('prospecting.'.$quality['interest']) }}</dd></div>
                         <div><dt class="inline">{{ __('prospecting.next_action') }}:</dt> <dd class="inline">{{ __('prospecting.action_'.$nextAction['kind']) }}</dd></div>
+                        @if ($lead->jornada_estado)
+                            <div><dt class="inline">{{ __('autonomy.journey') }}:</dt> <dd class="inline">{{ __('autonomy.journey_'.$lead->jornada_estado) }}@if ($lead->jornada_desde) <span class="text-gray-400">· {{ __('autonomy.journey_since', ['data' => $lead->jornada_desde->setTimezone($empresa->timezone ?: config('app.timezone'))->format('d/m H:i')]) }}</span>@endif</dd></div>
+                        @endif
                     </dl>
                     @if ($quality['reason'])
                         <p class="text-xs text-yellow-300">{{ __(\App\Services\Prospecting\OutreachException::messageKeyFor($quality['reason'])) }}</p>
@@ -90,23 +93,57 @@
                     @endif
                 </section>
 
+                @php $permissions = app(\App\Services\Prospecting\ContactPermissionService::class)->summary($empresa->id, $lead->telefone_e164); @endphp
                 <details class="bg-gray-800/60 rounded-xl p-4 space-y-3">
                     <summary class="cursor-pointer text-sm font-semibold text-white">{{ __('prospecting.permission_title') }}</summary>
                     <p class="text-xs text-gray-400">{{ __('prospecting.permission_help') }}</p>
+                    <dl class="text-xs text-gray-300 space-y-1" aria-label="{{ __('autonomy.permission_by_purpose') }}">
+                        @foreach (\App\Models\ContactPermission::PURPOSES as $purpose)
+                            @php $permission = $permissions[$purpose] ?? null; @endphp
+                            <div>
+                                <dt class="inline font-medium">{{ __('autonomy.purpose_'.$purpose) }}:</dt>
+                                <dd class="inline">
+                                    @if (!$permission)
+                                        {{ __('autonomy.permission_none') }}
+                                    @elseif ($permission->isActive())
+                                        <span class="text-emerald-300">{{ __('autonomy.permission_granted') }}</span>
+                                        · {{ __('autonomy.source_'.$permission->source) }} · {{ __('autonomy.base_'.($permission->base_legal ?? 'consentimento')) }} · {{ $permission->granted_at?->format('d/m/Y') }}
+                                        @if ($permission->versao_texto) · {{ __('autonomy.text_version', ['versao' => $permission->versao_texto]) }} @endif
+                                    @else
+                                        <span class="text-red-300">{{ __('autonomy.permission_revoked_on', ['data' => $permission->revoked_at?->format('d/m/Y') ?? '—']) }}</span>
+                                    @endif
+                                </dd>
+                            </div>
+                        @endforeach
+                    </dl>
                     @if ($hasPermission)
-                        <p class="text-sm text-emerald-300">{{ __('prospecting.permission_active') }}</p>
                         <button type="button" wire:click="revogarPermissao" wire:confirm="{{ __('prospecting.permission_revoke') }}?" class="text-sm text-red-300 underline">{{ __('prospecting.permission_revoke') }}</button>
                     @else
                         <form wire:submit="registrarPermissao" class="space-y-2">
                             <label for="permission-source" class="ui-label">{{ __('prospecting.permission_source') }}</label>
-                            <select id="permission-source" wire:model="permissionSource" class="ui-control">
-                                @foreach (['form', 'written_request', 'recorded_permission'] as $source)
-                                    <option value="{{ $source }}">{{ __('prospecting.source_'.$source) }}</option>
+                            <select id="permission-source" wire:model.live="permissionSource" class="ui-control">
+                                @foreach (\App\Models\ContactPermission::MANUAL_SOURCES as $source)
+                                    <option value="{{ $source }}">{{ __('autonomy.source_'.$source) }}</option>
                                 @endforeach
                             </select>
+                            <fieldset class="space-y-1">
+                                <legend class="ui-label">{{ __('autonomy.permission_purposes') }}</legend>
+                                @foreach (\App\Models\ContactPermission::COMMERCIAL_PURPOSES as $purpose)
+                                    <label class="flex items-center gap-2 text-sm text-gray-300">
+                                        <input type="checkbox" wire:model="permissionPurposes" value="{{ $purpose }}">
+                                        {{ __('autonomy.purpose_'.$purpose) }}
+                                    </label>
+                                @endforeach
+                            </fieldset>
                             <label for="permission-evidence" class="ui-label">{{ __('prospecting.permission_evidence') }}</label>
                             <textarea id="permission-evidence" wire:model="permissionEvidence" maxlength="2000" required class="ui-control" @error('permissionEvidence') aria-invalid="true" aria-describedby="permission-evidence-error" @enderror></textarea>
                             @error('permissionEvidence') <p id="permission-evidence-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                            @if (in_array($permissionSource, \App\Models\ContactPermission::SOURCES_WITH_TEXT, true))
+                                <label for="permission-text" class="ui-label">{{ __('autonomy.permission_text') }}</label>
+                                <textarea id="permission-text" wire:model="permissionText" maxlength="4000" required class="ui-control"></textarea>
+                                <label for="permission-version" class="ui-label">{{ __('autonomy.permission_text_version') }}</label>
+                                <input id="permission-version" type="text" wire:model="permissionTextVersion" maxlength="30" required class="ui-control">
+                            @endif
                             <button type="submit" class="text-sm text-emerald-300 underline" wire:loading.attr="disabled">{{ __('prospecting.permission_save') }}</button>
                         </form>
                     @endif

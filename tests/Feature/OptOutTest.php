@@ -88,6 +88,15 @@ class OptOutTest extends TestCase
         $this->assertFalse($this->detector()->isOptOut('Cancelar assinatura'));
     }
 
+    public function test_kinds_separate_no_interest_from_stop_everything(): void
+    {
+        $this->assertSame(OptOutDetector::STOP_MARKETING, $this->detector()->kind('Não tenho interesse'));
+        $this->assertSame(OptOutDetector::STOP_MARKETING, $this->detector()->kind('não quero'));
+        $this->assertSame(OptOutDetector::STOP_ALL, $this->detector()->kind('SAIR'));
+        $this->assertSame(OptOutDetector::STOP_ALL, $this->detector()->kind('não me mande'));
+        $this->assertNull($this->detector()->kind('quero sim'));
+    }
+
     private function classifierAnswers(?string $intent, int $times): void
     {
         $this->mock(AIService::class, fn (MockInterface $ai) => $ai

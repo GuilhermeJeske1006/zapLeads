@@ -72,6 +72,11 @@ class ToolExecutor
             return $this->recordBlocked($empresa, $agent, null, $toolName, $payloadHash, $redactedInput, $conversation, $agentRun, 'tool_not_found');
         }
 
+        // 2b. Money, contracts, fiscal and admin tools never run from an agent, with or without approval.
+        if ($tool->isForbidden()) {
+            return $this->recordBlocked($empresa, $agent, $tool, $toolName, $payloadHash, $redactedInput, $conversation, $agentRun, 'tool_forbidden');
+        }
+
         if ($tool->isWrite() && !app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_TOOLS)) {
             return $this->recordBlocked($empresa, $agent, $tool, $toolName, $payloadHash, $redactedInput, $conversation, $agentRun, 'project_operation_blocked');
         }

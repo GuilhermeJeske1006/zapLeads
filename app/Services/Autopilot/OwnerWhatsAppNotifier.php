@@ -161,7 +161,7 @@ class OwnerWhatsAppNotifier
     {
         $locale = $empresa->locale ?: 'pt_BR';
         $lines = [__('operations.wa_digest_header', ['empresa' => $empresa->nome], $locale)];
-        foreach (['sent', 'meetings', 'interested', 'humans', 'incidents', 'cost'] as $key) {
+        foreach (['sent', 'meetings', 'meetings_held', 'interested', 'handoffs', 'humans', 'incidents', 'cost'] as $key) {
             if (array_key_exists($key, $metrics)) {
                 $lines[] = '• ' . __('operations.metric_' . $key, [], $locale) . ': ' . $metrics[$key];
             }

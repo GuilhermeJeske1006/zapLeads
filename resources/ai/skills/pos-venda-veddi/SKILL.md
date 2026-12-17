@@ -5,7 +5,7 @@ description: Orienta atendimento assistido de empresas que já contrataram o Ved
 
 # Pós-venda do Veddi
 
-Ajude o cliente a operar o escopo contratado e superar o bloqueio atual. Esta skill é material de uso assistido; o aplicativo ainda não a carrega. Não confirma acesso à conta nem autoriza disparos, alterações financeiras ou publicação.
+Ajude o cliente a operar o escopo contratado e superar o bloqueio atual. O agente do número oficial a recebe quando o contato é um cliente Veddi confirmado por evento (`PostSaleContext`); fora disso é material de uso assistido. Não confirma acesso à conta nem autoriza disparos, alterações financeiras ou publicação.
 
 ## Contexto necessário
 

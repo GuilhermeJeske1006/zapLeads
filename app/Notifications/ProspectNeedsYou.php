@@ -29,6 +29,9 @@ class ProspectNeedsYou extends Notification implements ShouldQueue
 
     public const CANCELLED = 'cancelled';
 
+    /** The contact asked for no more messages with a meeting still booked: the owner decides. */
+    public const OPT_OUT_MEETING = 'opt_out_meeting';
+
     public function __construct(
         public readonly Lead $lead,
         public readonly string $motivo,

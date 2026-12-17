@@ -15,14 +15,37 @@ class WhatsAppChannel extends Model
     public const PROVIDER_TWILIO = 'twilio'; // legacy rows from before WuzAPI; they no longer send
     public const PROVIDER_CLOUD = 'whatsapp_cloud'; // official Meta WhatsApp Cloud API (opt-in adapter)
 
+    /** Front desk, after-sales and people: never sends cold prospecting, whatever its limit says. */
+    public const FUNCAO_OFICIAL = 'oficial';
+    /** Runs a prospecting agent: first messages, follow-ups, scheduling. */
+    public const FUNCAO_COMERCIAL = 'comercial';
+    public const FUNCOES = [self::FUNCAO_OFICIAL, self::FUNCAO_COMERCIAL];
+
     protected $fillable = [
         'empresa_id', 'agent_id', 'provider', 'provider_account_id', 'provider_token', 'webhook_hmac_key',
         'status', 'disconnect_reason', 'last_connected_at',
-        'profile_name',
+        'profile_name', 'funcao', 'ultimo_webhook_em', 'assistente_nome',
         'nome', 'numero', 'handoff_whatsapp', 'is_default', 'ativo', 'limite_diario_prospeccao',
         'qualidade', 'limite_mensagens', 'sender_status', 'saude_verificada_em',
         'prospeccao_pausada_em', 'pausa_motivo', 'prospeccao_retomada_em',
     ];
+
+    protected $attributes = [
+        'funcao' => self::FUNCAO_COMERCIAL,
+    ];
+
+    protected static function booted(): void
+    {
+        // The official number has no prospecting capacity in the database, not only on the screen.
+        static::saving(function (WhatsAppChannel $channel) {
+            if (!in_array($channel->funcao, self::FUNCOES, true)) {
+                $channel->funcao = self::FUNCAO_COMERCIAL;
+            }
+            if ($channel->funcao === self::FUNCAO_OFICIAL) {
+                $channel->limite_diario_prospeccao = 0;
+            }
+        });
+    }
 
     /** Credentials of the WuzAPI instance: never in arrays, JSON or Livewire payloads. */
     protected $hidden = ['provider_token', 'webhook_hmac_key'];
@@ -37,6 +60,7 @@ class WhatsAppChannel extends Model
         'saude_verificada_em'      => 'datetime',
         'prospeccao_pausada_em'    => 'datetime',
         'prospeccao_retomada_em'   => 'datetime',
+        'ultimo_webhook_em'        => 'datetime',
     ];
 
     public function scopeSendable(Builder $query): void
@@ -45,6 +69,34 @@ class WhatsAppChannel extends Model
             ->whereIn('provider', [self::PROVIDER_WUZAPI, self::PROVIDER_CLOUD])
             ->whereNotNull('provider_account_id')
             ->whereNotNull('provider_token');
+    }
+
+    /** Sendable commercial numbers: the only ones cold prospecting may leave from. */
+    public function scopeProspecting(Builder $query): void
+    {
+        $query->sendable()->where('funcao', self::FUNCAO_COMERCIAL);
+    }
+
+    /** A webhook from this number arrived: health reads how recent the last one is (written once a minute at most). */
+    public function touchWebhook(): void
+    {
+        if ($this->ultimo_webhook_em?->gt(now()->subMinute())) {
+            return;
+        }
+
+        $this->ultimo_webhook_em = now();
+        static::whereKey($this->id)->update(['ultimo_webhook_em' => $this->ultimo_webhook_em]);
+    }
+
+    public function isOfficial(): bool
+    {
+        return $this->funcao === self::FUNCAO_OFICIAL;
+    }
+
+    /** May send cold prospecting right now: commercial, sendable, linked and not paused. */
+    public function mayProspect(): bool
+    {
+        return !$this->isOfficial() && $this->canSend() && !$this->isUnlinked() && !$this->isProspectingPaused();
     }
 
     /** Active and with a sendable provider (WuzAPI or official WhatsApp Cloud API). */

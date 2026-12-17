@@ -96,6 +96,18 @@
                             <div>
                                 <p class="text-sm font-medium text-white">{{ $doc->titulo }}</p>
                                 <p class="text-gray-400">Origem: {{ $doc->source_ref }} · {{ $docStatus[$doc->status] ?? $doc->status }}</p>
+                                <p class="text-gray-400">
+                                    {{ $doc->tipo === \App\Models\Document::TIPO_PRECO ? __('Preços') : __('Geral') }}
+                                    @if ($doc->revisado_em) · {{ __('Revisado em :data', ['data' => $doc->revisado_em->format('d/m/Y')]) }} @endif
+                                    @if ($doc->responsavel) · {{ $doc->responsavel }} @endif
+                                    @if ($doc->valido_ate)
+                                        · @if ($doc->valido_ate->isPast())
+                                            <span class="ui-badge ui-badge-red">{{ __('Vencido em :data — fora das respostas', ['data' => $doc->valido_ate->format('d/m/Y')]) }}</span>
+                                        @else
+                                            {{ __('Válido até :data', ['data' => $doc->valido_ate->format('d/m/Y')]) }}
+                                        @endif
+                                    @endif
+                                </p>
                             </div>
                             @if ($canAdmin)
                                 <div class="flex gap-2">
@@ -123,6 +135,25 @@
                             </div>
                         </div>
                         @error('docTitulo') <p id="doc-titulo-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <div>
+                                <label for="doc-tipo" class="ui-label">{{ __('Tipo') }}</label>
+                                <select id="doc-tipo" wire:model.live="docTipo" class="{{ $input }}">
+                                    <option value="geral">{{ __('Geral') }}</option>
+                                    <option value="preco">{{ __('Preços (o agente só cita preço deste tipo, dentro da validade)') }}</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="doc-valido-ate" class="ui-label">{{ __('Válido até') }}{{ $docTipo === 'preco' ? ' *' : '' }}</label>
+                                <input id="doc-valido-ate" type="date" wire:model="docValidoAte" class="{{ $input }}" @error('docValidoAte') aria-invalid="true" aria-describedby="doc-valido-ate-error" @enderror>
+                                @error('docValidoAte') <p id="doc-valido-ate-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                            </div>
+                            <div>
+                                <label for="doc-responsavel" class="ui-label">{{ __('Responsável') }}</label>
+                                <input id="doc-responsavel" type="text" maxlength="100" wire:model="docResponsavel" class="{{ $input }}" @error('docResponsavel') aria-invalid="true" aria-describedby="doc-responsavel-error" @enderror>
+                                @error('docResponsavel') <p id="doc-responsavel-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                            </div>
+                        </div>
                         <div>
                             <label for="doc-arquivo" class="ui-label">{{ __('Arquivo opcional (.txt, .md, .csv, .json até 512 KB)') }}</label>
                             <input id="doc-arquivo" type="file" wire:model="docArquivo" accept=".txt,.md,.csv,.json" class="{{ $input }}" @error('docArquivo') aria-invalid="true" aria-describedby="doc-arquivo-error" @enderror>

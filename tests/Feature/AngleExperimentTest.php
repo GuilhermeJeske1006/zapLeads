@@ -116,7 +116,23 @@ class AngleExperimentTest extends TestCase
         $this->assertSame(['envios' => 5, 'conversoes' => 1, 'taxa_pct' => 20.0], $hint['angulos']['dor_do_segmento']);
     }
 
-    private function attempts(string $angle, int $count, int $replies = 0, int $etapa = 0): void
+    public function test_a_segment_with_its_own_winner_follows_it_and_the_others_follow_the_empresa(): void
+    {
+        $this->attempts('observacao', 30, replies: 25);
+        $this->attempts('dor_do_segmento', 30);
+        $this->attempts('roteamento', 30);
+        $this->attempts('dor_do_segmento', 30, replies: 20, segment: 'Barbearia');
+        $this->attempts('observacao', 30, replies: 1, segment: 'Barbearia');
+        $this->attempts('roteamento', 30, replies: 1, segment: 'Barbearia');
+        $experiment = app(AngleExperiment::class);
+        Lottery::alwaysLose();
+
+        $this->assertSame('dor_do_segmento', $experiment->suggest($this->empresa->id, AIService::ANGULOS, hasHook: true, segment: 'Barbearia'));
+        $this->assertSame('observacao', $experiment->suggest($this->empresa->id, AIService::ANGULOS, hasHook: true, segment: 'Restaurante'));
+        $this->assertSame('observacao', $experiment->suggest($this->empresa->id, AIService::ANGULOS, hasHook: true));
+    }
+
+    private function attempts(string $angle, int $count, int $replies = 0, int $etapa = 0, ?string $segment = null): void
     {
         foreach (range(1, $count) as $i) {
             $lead = Lead::create(['empresa_id' => $this->empresa->id, 'nome' => 'Contato fictício', 'telefone' => '+5547999998888']);
@@ -130,6 +146,7 @@ class AngleExperimentTest extends TestCase
                 'mensagem'     => 'Oi?',
                 'variante'     => $angle,
                 'etapa'        => $etapa,
+                'segmento'     => $segment,
                 'responded_at' => $i <= $replies ? now() : null,
             ]);
             $attempt->forceFill(['created_at' => now()->subDays(8)])->save();

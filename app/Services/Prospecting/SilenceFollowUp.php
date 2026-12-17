@@ -78,9 +78,18 @@ class SilenceFollowUp
         $minutes = (int) $conversation->silencio_desde->diffInMinutes(now());
         $done = 0;
 
-        $nudgeAfter = $empresa->silencio_cutucar_min;
+        // A prospect who goes quiet is not chased nor reported, except while choosing a time.
+        $commercial = !config('prospecting.silence_commercial') && $this->isProspect($conversation);
+        if ($commercial && !$this->choosingTime($conversation)) {
+            $this->stop($conversation);
+
+            return 0;
+        }
+
+        $nudgeAfter = $commercial ? 60 * (int) config('prospecting.silence_choosing_time_hours') : $empresa->silencio_cutucar_min;
+        $nudgeExpires = $commercial ? 12 * 60 : self::NUDGE_EXPIRES_MIN;
         $nudged = $conversation->silencio_cutucado_em?->gt(now()->subHours(self::NUDGE_EVERY_HOURS)) ?? false;
-        $nudgePending = $nudgeAfter > 0 && !$nudged && $minutes < $nudgeAfter + self::NUDGE_EXPIRES_MIN;
+        $nudgePending = $nudgeAfter > 0 && !$nudged && $minutes < $nudgeAfter + $nudgeExpires;
 
         if ($nudgePending && $minutes >= $nudgeAfter && $this->mayNudge($conversation)) {
             $this->nudge($conversation);
@@ -88,7 +97,7 @@ class SilenceFollowUp
             $done++;
         }
 
-        $alertAfter = $empresa->silencio_avisar_min;
+        $alertAfter = $commercial ? 0 : $empresa->silencio_avisar_min;
         $alerted = $conversation->silencio_avisado_em?->gt(now()->subHours(self::ALERT_EVERY_HOURS)) ?? false;
         $alertPending = $alertAfter > 0 && !$alerted && $minutes < $alertAfter + self::ALERT_EXPIRES_MIN;
 
@@ -126,6 +135,19 @@ class SilenceFollowUp
         // They asked to be called later: the silence is expected.
         return !ScheduledCallback::where('conversation_id', $conversation->id)
             ->whereIn('status', ScheduledCallback::ACTIVE)->exists();
+    }
+
+    /** A conversation with a prospect (searched or added by hand) on a commercial number. */
+    private function isProspect(Conversation $conversation): bool
+    {
+        return in_array($conversation->lead?->source, ['internet', 'manual'], true)
+            && !$conversation->whatsappChannel?->isOfficial();
+    }
+
+    /** The bot offered times and is waiting for the contact to pick one. */
+    private function choosingTime(Conversation $conversation): bool
+    {
+        return $conversation->etapa_bot === 'convite' && (bool) $conversation->empresa?->agenda_ativa;
     }
 
     private function mayNudge(Conversation $conversation): bool

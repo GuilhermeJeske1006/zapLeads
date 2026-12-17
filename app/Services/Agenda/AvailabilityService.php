@@ -5,6 +5,7 @@ namespace App\Services\Agenda;
 use App\Models\Empresa;
 use App\Models\Meeting;
 use App\Models\Seller;
+use App\Services\Agenda\Google\GoogleCalendarBusy;
 use Carbon\CarbonImmutable;
 
 /**
@@ -27,6 +28,7 @@ class AvailabilityService
 
     public function __construct(
         private readonly SellerCalendar $calendar,
+        private readonly GoogleCalendarBusy $google,
     ) {}
 
     /** @return list<CarbonImmutable> free start times, soonest first, in the empresa's timezone */
@@ -34,7 +36,13 @@ class AvailabilityService
     {
         $sellers = $empresa->sellers()->active()->get();
         if ($sellers->isEmpty()) {
+            // The empresa's own Google calendar, when connected: unreadable means no time is offered.
+            $external = $this->google->busy($empresa, null, $this->until($empresa));
+            if ($external === null) {
+                return [];
+            }
             $booked = $this->booked($empresa)->map(fn (Meeting $m) => [$m->starts_at->getTimestamp(), $m->ends_at->getTimestamp()])->all();
+            $booked = [...$booked, ...$external];
 
             return $this->openSlots($empresa, fn (int $start, int $end) => !self::overlaps($booked, $start, $end));
         }
@@ -50,6 +58,15 @@ class AvailabilityService
 
             return false;
         });
+    }
+
+    /** Without sellers: the empresa's own connected calendar, read again now, is free at $start. */
+    public function ownCalendarFree(Empresa $empresa, \DateTimeInterface $start): bool
+    {
+        $busy = $this->google->busy($empresa, null, $this->until($empresa), fresh: true);
+        $from = $start->getTimestamp();
+
+        return $busy !== null && !self::overlaps($busy, $from, $from + $this->length($empresa) * 60);
     }
 
     /**
@@ -79,15 +96,17 @@ class AvailabilityService
     private function busyBySeller(Empresa $empresa, \Illuminate\Support\Collection $sellers, bool $fresh = false): array
     {
         $tz = $empresa->timezone ?: config('app.timezone');
-        $until = CarbonImmutable::now($tz)->addDays((int) $empresa->agenda_horizonte_dias + 1)->endOfDay();
+        $until = $this->until($empresa);
         $booked = $this->booked($empresa);
 
         $busy = [];
         foreach ($sellers as $seller) {
             $external = $this->calendar->busy($seller, $tz, $until, $fresh);
-            if ($external === null) {
+            $google = $this->google->busy($empresa, $seller, $until, $fresh);
+            if ($external === null || $google === null) {
                 continue;
             }
+            $external = [...$external, ...$google];
             $own = $booked->filter(fn (Meeting $m) => $m->seller_id === null || $m->seller_id === $seller->id)
                 ->map(fn (Meeting $m) => [$m->starts_at->getTimestamp(), $m->ends_at->getTimestamp()])
                 ->values()->all();
@@ -95,6 +114,11 @@ class AvailabilityService
         }
 
         return $busy;
+    }
+
+    private function until(Empresa $empresa): CarbonImmutable
+    {
+        return CarbonImmutable::now($empresa->timezone ?: config('app.timezone'))->addDays((int) $empresa->agenda_horizonte_dias + 1)->endOfDay();
     }
 
     private function booked(Empresa $empresa): \Illuminate\Support\Collection

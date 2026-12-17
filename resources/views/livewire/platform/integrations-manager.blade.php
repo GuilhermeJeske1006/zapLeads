@@ -5,6 +5,11 @@
         'write_safe' => __('Escrita segura (idempotente)'),
         'write_critical' => __('Escrita crítica (exige aprovação)'),
     ];
+    $policyLabels = [
+        'auto' => __('Agente executa'),
+        'aprovacao' => __('Pede aprovação'),
+        'proibida' => __('Proibida ao agente'),
+    ];
     $approvalLabels = [
         'pending' => 'Pendente',
         'approved' => 'Aprovada',
@@ -225,6 +230,8 @@
                             <div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                                 <span class="text-sm font-medium text-white break-all">{{ $tool->name }}</span>
                                 <span class="text-gray-400">({{ $riskLabels[$tool->risk] ?? $tool->risk }})</span>
+                                @php($toolPolicy = $tool->effectivePolicy())
+                                <span class="ui-badge {{ $toolPolicy === 'proibida' ? 'ui-badge-red' : ($toolPolicy === 'aprovacao' ? 'ui-badge-amber' : 'ui-badge-neutral') }}">{{ $policyLabels[$toolPolicy] }}</span>
                             </div>
                             <p class="text-gray-400 break-words mt-0.5">{{ $tool->description }} · {{ $tool->ativo ? 'Ativa' : 'Pausada' }}</p>
                         </div>
@@ -299,6 +306,15 @@
                                 <option value="write_safe">{{ __('Escrita segura') }}</option>
                                 <option value="write_critical">{{ __('Escrita crítica (aprovação)') }}</option>
                             </select>
+                        </div>
+                        <div>
+                            <label for="tool-policy" class="ui-label">{{ __('O agente pode') }}</label>
+                            <select id="tool-policy" wire:model="toolPolitica" aria-describedby="tool-policy-hint" class="{{ $input }}">
+                                @foreach ($policyLabels as $value => $label)
+                                    <option value="{{ $value }}">{{ $label }}</option>
+                                @endforeach
+                            </select>
+                            <p id="tool-policy-hint" class="text-xs text-gray-400 mt-1">{{ __('Estorno, desconto, cobrança, pagamento, contrato, fiscal e acesso administrativo são sempre proibidos ao agente.') }}</p>
                         </div>
                     </div>
                     @if ($toolHandlerType === 'http')

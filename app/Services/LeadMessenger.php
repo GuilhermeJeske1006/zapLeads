@@ -34,7 +34,7 @@ class LeadMessenger
      */
     public function send(Lead $lead, string $text, ?string $imageUrl = null, ?Conversation $conversation = null, ?\Closure $beforeDispatch = null, string $purpose = 'prospecting'): string
     {
-        if (!in_array($purpose, ['prospecting', 'callback', 'meeting_reminder'], true)) {
+        if (!in_array($purpose, ['prospecting', 'callback', 'meeting_reminder', 'journey_follow_up'], true)) {
             throw new \InvalidArgumentException('Unsupported automatic message purpose');
         }
         if ($lead->empresa()->value('operacao_pausada_at')) {
@@ -50,7 +50,7 @@ class LeadMessenger
         }
 
         $conversation ??= Conversation::where('empresa_id', $lead->empresa_id)->where('telefone_e164', $phone)->latest('last_message_at')->first();
-        if ($reason = app(\App\Services\Prospecting\ContactEligibility::class)->reason($lead, $conversation, $purpose === 'prospecting')) {
+        if ($reason = app(\App\Services\Prospecting\ContactEligibility::class)->reason($lead, $conversation, in_array($purpose, ['prospecting', 'journey_follow_up'], true))) {
             return $reason;
         }
         if ($conversation?->status === 'blocked') {

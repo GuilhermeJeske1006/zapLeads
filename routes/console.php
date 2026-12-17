@@ -16,6 +16,7 @@ Schedule::command('whatsapp:check-channels')->hourly()->withoutOverlapping();
 Schedule::command('autopilot:run')->everyTenMinutes()->withoutOverlapping();
 
 Schedule::command('meetings:remind')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('messages:reconcile-unknown')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('callbacks:send')->everyMinute()->withoutOverlapping();
 Schedule::command('conversations:silence')->everyMinute()->withoutOverlapping();
 Schedule::command('automated-replies:recover')->everyMinute()->withoutOverlapping();
@@ -36,6 +37,9 @@ Schedule::command('leads:purge-discarded')->dailyAt('04:30')->withoutOverlapping
 Schedule::command('operations:heartbeat')->everyMinute()->withoutOverlapping();
 Schedule::command('autopilot:supervise')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('opportunities:reconcile')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('journey:run')->everyMinute()->withoutOverlapping();
+Schedule::command('handoff:escalate')->everyTenMinutes()->withoutOverlapping();
+Schedule::command('integration:retry')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('operations:digest')->hourly()->withoutOverlapping();
 Schedule::command('operations:self-test')->dailyAt('05:15')->withoutOverlapping();
 Schedule::command('operations:prune')->dailyAt('04:45')->withoutOverlapping();

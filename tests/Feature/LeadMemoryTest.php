@@ -153,7 +153,7 @@ class LeadMemoryTest extends TestCase
     {
         config(['prospecting.memoria_ia' => true]);
         Queue::fake([UpdateLeadMemoryJob::class, \App\Jobs\AutoRespondJob::class]);
-        $this->mock(\App\Services\OptOutDetector::class)->shouldReceive('isOptOut')->andReturn(false);
+        $this->mock(\App\Services\OptOutDetector::class)->shouldReceive('kind')->andReturn(null);
         $message = $this->owner->messages()->latest('id')->first();
 
         app(\App\Services\InboundMessageService::class)->process($message);

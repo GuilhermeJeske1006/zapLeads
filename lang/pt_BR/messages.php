@@ -229,6 +229,9 @@ return [
     'outreach_failed' => 'Não foi possível enviar a abordagem.',
     'lead_replied' => 'Ele respondeu',
     'reply_registered' => 'Resposta registrada.',
+    'opt_out_marketing_confirmation' => 'Combinado, não envio mais ofertas. A reunião de :quando continua marcada; se quiser cancelar, é só me avisar.',
+    'prospect_opt_out_meeting_mail_subject' => ':nome pediu para não receber mensagens e tem reunião em :quando',
+    'prospect_opt_out_meeting_mail_line' => ':nome pediu para não receber mais mensagens. A reunião de :quando não foi cancelada e os lembretes não serão enviados. Decida se mantém ou cancela.',
     'opt_out_confirmation' => 'Feito, não vou mais te enviar mensagens. Obrigado!',
 
     // Chat: entrega
@@ -472,6 +475,11 @@ return [
     'sales_excluidos' => 'Segmentos que você não atende',
     'sales_excluidos_placeholder' => 'Ex.: franquias, redes com mais de 5 unidades',
     'sales_excluidos_hint' => 'Leads desses segmentos recebem score baixo e saem das buscas.',
+    'sales_links' => 'Links que o bot pode enviar',
+    'sales_links_placeholder' => "https://app.exemplo.com.br/cadastro\nhttps://exemplo.com.br/ajuda",
+    'sales_links_hint' => 'Um por linha. Só estes endereços (e páginas do mesmo domínio) podem ir nas respostas do bot; a primeira mensagem nunca leva link.',
+    'sales_links_invalid' => 'Endereço inválido: :link',
+    'sales_links_max' => 'No máximo :max links.',
     'sales_saved' => 'Perfil de vendas salvo. Use "Recalcular scores" em Leads para aplicá-lo aos leads que você já tem.',
 
     // Abordagem v2 e cadência
@@ -926,6 +934,7 @@ return [
     'autopilot_funnel_never_approached' => 'Ainda não abordados',
     'autopilot_funnel_identified' => 'Com empresa identificada',
     'autopilot_funnel_contactable' => 'Com contato utilizável',
+    'autopilot_funnel_authorized' => 'Com autorização para prospecção',
     'autopilot_funnel_qualified' => 'Prontos (perfil ideal e WhatsApp provável)',
     'autopilot_funnel_ambiguous' => ':count lead espera você escolher a empresa|:count leads esperam você escolher a empresa',
     'autopilot_stat_review' => 'Aguardando revisão',
@@ -941,6 +950,7 @@ return [
     'autopilot_event_review_full' => 'Fila de revisão cheia (:total). Aprove ou descarte para continuar.',
     'autopilot_event_queued' => ':total abordagem(ns) colocada(s) na fila.',
     'autopilot_event_search' => 'Busca iniciada: :tipo em um raio de :raio km.',
+    'autopilot_event_permission_stock_empty' => ':total lead(s) prontos, nenhum com autorização para prospecção. Sem novas buscas: registre autorizações (página /autorizar, anúncio ou pedido escrito).',
     'autopilot_event_exhausted' => 'Não há empresas novas para os tipos de cliente e raios atuais. Amplie o cliente ideal ou o raio.',
     'meetings_title' => 'Reuniões marcadas',
     'meetings_empty' => 'Nenhuma reunião marcada.',
@@ -976,6 +986,8 @@ return [
     'autopilot_still_scheduled' => ':count mensagem já agendada ainda vai sair. Para impedir, descarte em Prospecção → Revisar.|:count mensagens já agendadas ainda vão sair. Para impedir, descarte em Prospecção → Revisar.',
     'meeting_time_unavailable' => 'Vou confirmar esse horário e já te retorno.',
     'meeting_reminder' => 'Oi! Passando para lembrar da nossa conversa com a :empresa: :quando. Se precisar remarcar, é só avisar por aqui.',
+    'meeting_reminder_soon' => 'Oi! Daqui a pouco, às :hora, é a nossa conversa com a :empresa.',
+    'meeting_reminder_link' => 'Link da chamada: :link',
     'prospect_scheduled_mail_subject' => 'Reunião marcada: :nome',
     'prospect_scheduled_mail_line' => ':nome marcou uma reunião pelo WhatsApp: :quando. O convite para o seu calendário vai em anexo.',
     'prospect_cancelled_mail_subject' => 'Reunião cancelada: :nome',

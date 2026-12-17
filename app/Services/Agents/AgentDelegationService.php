@@ -486,7 +486,9 @@ class AgentDelegationService
             ->where('ativo', true)
             ->whereIn('id', $attachedIds)
             ->whereIn('name', $configured)
-            ->get();
+            ->get()
+            ->reject(fn (Tool $tool) => $tool->isForbidden())
+            ->values();
     }
 
     private function recordBlocked(

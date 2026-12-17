@@ -269,6 +269,7 @@ class WuzapiProvider implements WhatsAppProvider
             ->asJson()
             ->timeout((int) config('services.wuzapi.timeout', 20))
             ->connectTimeout(5)
-            ->retry(3, 200, fn (\Throwable $e) => $e instanceof ConnectionException, throw: false);
+            // Only when the request never left: a send that timed out reading may have gone out.
+            ->retry(3, 200, fn (\Throwable $e) => $e instanceof ConnectionException && WuzapiException::isConnectPhase($e), throw: false);
     }
 }
