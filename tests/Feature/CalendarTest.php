@@ -142,7 +142,7 @@ class CalendarTest extends TestCase
         $this->actingAs($empresa->user);
         Livewire::withQueryParams(['source' => 'simulation'])->test(CalendarPanel::class)
             ->assertSee('Cliente simulado')->assertSee('15:00–15:30')->assertSee('Agenda de teste');
-        $this->assertSame('sqlite', config('database.default'));
+        $this->assertSame(env('DB_CONNECTION', 'sqlite'), config('database.default'));
         $this->assertSame(0, Meeting::count());
         Livewire::test(CalendarPanel::class)->set('source', 'real')->assertDontSee('Cliente simulado');
         Livewire::test(CalendarPanel::class)->set('source', 'simulation')->call('cancel', 1)->assertForbidden();

@@ -29,6 +29,10 @@ Deployed app (no local import): `php artisan receita:publicar` copies the local 
 Places (prospecting search, free): `brew install duckdb` once, then `php artisan places:import` (Overture Maps Places for `PLACES_UFS` into `storage/app/places/places.sqlite`; monthly via the scheduler)
 Master admin: `php artisan make:master-admin`
 
+## Production (Oracle Cloud)
+
+One Always Free Ampere A1 VM runs everything in Docker Compose (`deploy/oci/`, see its README): Caddy (TLS) + php-fpm + Reverb + scheduler + queue workers + Postgres (`zapleads`, `receita`, `wuzapi`) + Redis (cache/session) + WuzAPI. Release: `deploy/oci/deploy.sh <ip> code` (builds on the VM, migrates). Secrets live in the gitignored `deploy/oci/.secrets/production.env` (`make-env.py`). Code must work on Postgres and on a case-sensitive filesystem: SQLite never enforces `string` (255) lengths, and Livewire tags resolve class names by case (`<livewire:whatsapp-channels>` ≠ `WhatsAppChannels`; reference such components by class).
+
 ## Auth
 
 - Laravel Breeze (Blade)

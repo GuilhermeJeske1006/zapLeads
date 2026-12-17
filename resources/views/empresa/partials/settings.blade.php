@@ -95,6 +95,7 @@
         <div id="whatsapp" class="ui-card scroll-mt-6">
             <h2 class="text-lg font-semibold text-white mb-1">{{ __('messages.whatsapp_section_title') }}</h2>
             <p class="text-sm text-gray-400 mb-5">{{ __('messages.whatsapp_section_desc') }}</p>
-            <livewire:whatsapp-channels :empresa-id="$empresa->id" />
+            {{-- By class: the tag name resolves to "WhatsappChannels", which only loads on case-insensitive filesystems. --}}
+            @livewire(\App\Livewire\WhatsAppChannels::class, ['empresaId' => $empresa->id])
         </div>
     </div>

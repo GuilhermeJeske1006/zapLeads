@@ -1,0 +1,207 @@
+# ZapLeads production stack: one OCI Always Free Ampere A1 VM (4 OCPU / 24 GB, arm64).
+#   cd /opt/zapleads/app && docker compose -f deploy/oci/docker-compose.yml --env-file /opt/zapleads/.env up -d
+# deploy/oci/deploy.sh does the whole thing from a developer machine.
+#
+# Only Caddy publishes ports (80/443). Postgres, Redis, Reverb, WuzAPI and php-fpm stay on the
+# internal network: a port published by Docker bypasses the host firewall.
+#
+# Scaling: web/workers are stateless (sessions + cache in Redis, queue in Postgres, files on the
+# "storage" volume). Raise WORKERS_DEFAULT / FPM_MAX_CHILDREN on this VM; to add VMs, move
+# storage/app to object storage and point DB_HOST/REDIS_HOST at this one.
+
+name: zapleads
+
+x-app: &app
+  image: zapleads/app:${IMAGE_TAG:-latest}
+  env_file: ${ENV_FILE:-/opt/zapleads/.env}
+  environment: &app-env
+    DB_CONNECTION: pgsql
+    DB_HOST: postgres
+    DB_PORT: 5432
+    RECEITA_DB_HOST: postgres
+    RECEITA_DB_PORT: 5432
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+    REVERB_HOST: reverb
+    REVERB_PORT: 8080
+    REVERB_SCHEME: http
+    REVERB_SERVER_HOST: 0.0.0.0
+    REVERB_SERVER_PORT: 8080
+    WUZAPI_BASE_URL: http://wuzapi:8080
+    WUZAPI_WEBHOOK_URL: http://web:8081/webhook/wuzapi
+    LOG_CHANNEL: stderr
+    FPM_MAX_CHILDREN: ${FPM_MAX_CHILDREN:-24}
+  volumes:
+    - storage:/var/www/html/storage/app
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+services:
+  web:
+    image: zapleads/web:${IMAGE_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: deploy/oci/Dockerfile
+      target: web
+      args: &build-args
+        VITE_REVERB_APP_KEY: ${REVERB_APP_KEY}
+        VITE_REVERB_HOST: ${APP_DOMAIN}
+        VITE_REVERB_PORT: 443
+        VITE_REVERB_SCHEME: https
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+      - storage:/srv/storage-app:ro
+    depends_on:
+      - app
+      - reverb
+    restart: unless-stopped
+    logging: *logging
+
+  app:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: deploy/oci/Dockerfile
+      target: app
+      args: *build-args
+    command: ["php-fpm"]
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 9000) ? 0 : 1);'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  reverb:
+    <<: *app
+    command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
+    stop_grace_period: 30s
+
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work"]
+    stop_grace_period: 240s
+
+  # Bot replies, sends, outreach drafts. Never takes enrichment, so a long enrichment can't delay a reply.
+  worker-default:
+    <<: *app
+    command: ["php", "artisan", "queue:work", "--queue=default", "--sleep=2", "--timeout=210", "--memory=256", "--max-time=3600"]
+    deploy:
+      replicas: ${WORKERS_DEFAULT:-6}
+    stop_grace_period: 240s
+
+  # "default" first here too: enrichment only runs when no reply or message is waiting.
+  worker-enrichment:
+    <<: *app
+    command: ["php", "artisan", "queue:work", "--queue=default,enrichment", "--sleep=2", "--timeout=210", "--memory=256", "--max-time=3600"]
+    deploy:
+      replicas: ${WORKERS_ENRICHMENT:-2}
+    stop_grace_period: 240s
+
+  # Monthly Receita CNPJ import (hours long).
+  worker-receita:
+    <<: *app
+    command: ["php", "artisan", "queue:work", "receita", "--queue=receita", "--sleep=5", "--timeout=14400", "--memory=1024"]
+    stop_grace_period: 300s
+
+  postgres:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      RECEITA_DB_DATABASE: ${RECEITA_DB_DATABASE:-receita}
+      RECEITA_DB_USERNAME: ${RECEITA_DB_USERNAME:-receita}
+      RECEITA_DB_PASSWORD: ${RECEITA_DB_PASSWORD}
+      WUZAPI_DB_PASSWORD: ${WUZAPI_DB_PASSWORD}
+    # Defaults sized for 24 GB shared with PHP (deploy.sh scales them to the VM's RAM);
+    # the Receita copy is the big read workload.
+    command: >
+      postgres
+      -c max_connections=200
+      -c shared_buffers=${PG_SHARED_BUFFERS:-4GB}
+      -c effective_cache_size=${PG_EFFECTIVE_CACHE:-12GB}
+      -c work_mem=32MB
+      -c maintenance_work_mem=1GB
+      -c max_wal_size=4GB
+      -c checkpoint_completion_target=0.9
+      -c random_page_cost=1.1
+      -c effective_io_concurrency=200
+      -c max_parallel_workers_per_gather=2
+      -c log_min_duration_statement=2000
+    shm_size: 1g
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      - ${BACKUP_DIR:-/opt/zapleads/backups}:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    # Cache, sessions and locks. volatile-lru: only keys with a TTL are evicted under pressure.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "1gb", "--maxmemory-policy", "volatile-lru", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    restart: unless-stopped
+    logging: *logging
+
+  # WhatsApp gateway (github.com/asternic/wuzapi, pinned). Reachable only by the app containers.
+  wuzapi:
+    image: zapleads/wuzapi:70642149
+    build:
+      context: https://github.com/asternic/wuzapi.git#70642149a0e8a81d49caa640f557217e03e09729
+    environment:
+      WUZAPI_ADMIN_TOKEN: ${WUZAPI_ADMIN_TOKEN}
+      WUZAPI_GLOBAL_ENCRYPTION_KEY: ${WUZAPI_GLOBAL_ENCRYPTION_KEY}
+      WUZAPI_GLOBAL_HMAC_KEY: ${WUZAPI_GLOBAL_HMAC_KEY:-}
+      DB_USER: wuzapi
+      DB_PASSWORD: ${WUZAPI_DB_PASSWORD}
+      DB_NAME: wuzapi
+      DB_HOST: postgres
+      DB_PORT: 5432
+      TZ: America/Sao_Paulo
+      WEBHOOK_FORMAT: json
+      SESSION_DEVICE_NAME: ${WUZAPI_DEVICE_NAME:-ZapLeads}
+    volumes:
+      - wuzapi_files:/app/files
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  storage:
+  postgres_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
+  wuzapi_files:

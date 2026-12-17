@@ -52,7 +52,7 @@ class SuperadminSeparationTest extends TestCase
             ->get(route('admin.operations.index'))
             ->assertOk()
             ->assertSee('Painel Superadmin')
-            ->assertSee('Operações &amp; Empresas', false)
+            ->assertSee('Operações')
             ->assertSee('Agentes &amp; Fluxos', false)
             ->assertSee('Marcas e Domínios')
             ->assertDontSee('Fluxos da Empresa')

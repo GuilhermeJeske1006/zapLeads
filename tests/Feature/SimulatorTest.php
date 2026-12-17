@@ -96,7 +96,7 @@ class SimulatorTest extends TestCase
         Http::assertNothingSent();
         $this->assertSame($before, ['leads' => Lead::count(), 'messages' => Message::count(), 'jobs' => DB::table('jobs')->count()]);
         $this->assertSame(0, Conversation::count());
-        $this->assertSame('sqlite', config('database.default'));
+        $this->assertSame(env('DB_CONNECTION', 'sqlite'), config('database.default'));
     }
 
     public function test_a_referred_number_becomes_the_contact_and_gets_its_own_draft(): void

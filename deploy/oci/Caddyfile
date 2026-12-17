@@ -1,0 +1,70 @@
+{
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+	root * /var/www/html/public
+	request_body {
+		max_size 20MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# Reverb: /app/{key} is the browser WebSocket, /apps/... is where Laravel publishes events.
+	@reverb path /app/* /apps/*
+	handle @reverb {
+		reverse_proxy reverb:8080
+	}
+
+	# Uploaded files (storage:link) live on the app volume.
+	handle_path /storage/* {
+		root * /srv/storage-app/public
+		file_server
+	}
+
+	handle {
+		# Only the front controller runs: no other .php file under public/ is executed or served.
+		@otherphp {
+			path *.php
+			not path /index.php
+		}
+		respond @otherphp 404
+
+		@hidden path */.*
+		respond @hidden 404
+
+		@build path /build/*
+		header @build Cache-Control "public, max-age=31536000, immutable"
+
+		php_fastcgi app:9000 {
+			trusted_proxies private_ranges
+		}
+		file_server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# Internal plain-HTTP listener for WuzAPI's webhook (not published; only the Docker network reaches it).
+:8081 {
+	root * /var/www/html/public
+	request_body {
+		max_size 20MB
+	}
+	@webhook path /webhook/*
+	handle @webhook {
+		php_fastcgi app:9000
+	}
+	respond 404
+}
