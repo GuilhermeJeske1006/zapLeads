@@ -1,7 +1,7 @@
 <div class="space-y-5 lg:flex lg:h-[calc(100dvh-7rem)] lg:min-h-[42rem] lg:flex-col lg:gap-5 lg:space-y-0" wire:poll.30s>
     <div class="flex shrink-0 flex-wrap items-start justify-between gap-4">
         <div>
-            <h1 class="text-2xl font-bold text-white">{{ __('calendar.title') }}</h1>
+            <h2 class="text-2xl font-bold text-white">{{ __('calendar.title') }}</h2>
             <p class="mt-1 text-sm text-gray-400">{{ __('calendar.subtitle') }}</p>
         </div>
         <div class="flex flex-wrap gap-2">

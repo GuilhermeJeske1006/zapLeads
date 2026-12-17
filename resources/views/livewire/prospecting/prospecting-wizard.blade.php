@@ -50,11 +50,11 @@
         <div class="relative" x-data="{ open: false }" @keydown.escape="open = false" @click.outside="open = false">
             <button type="button" @click="open = !open" :aria-expanded="open.toString()" aria-controls="saved-searches"
                     class="ui-btn ui-btn-secondary gap-1.5">
-                {{ __('messages.saved_searches') }}
+                {{ __('Histórico de buscas') }}
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
             </button>
             <div id="saved-searches" x-show="open" x-cloak x-transition.opacity
-                 class="ui-card absolute right-0 z-30 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto shadow-2xl p-0">
+                 class="ui-card absolute left-0 sm:left-auto sm:right-0 z-30 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto shadow-2xl p-0">
                 @include('livewire.prospecting.partials.search-history', ['history' => $history, 'timezone' => $timezone, 'compact' => true])
             </div>
         </div>
@@ -70,8 +70,8 @@
 
     {{-- ── Passo 1: perfil ── --}}
     @if ($passo === 'perfil')
-        <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
-            <form wire:submit="buscar" class="ui-card xl:col-span-2 sm:p-6 space-y-6" novalidate>
+        <div class="max-w-4xl mx-auto">
+            <form wire:submit="buscar" class="ui-card xl:col-span-2 sm:p-6 space-y-4" novalidate>
                 <header>
                     <h2 class="text-base font-semibold text-white">{{ __('messages.prospecting_profile_title') }}</h2>
                     <p class="text-sm text-gray-400 mt-1">{{ __('messages.prospecting_profile_desc') }}</p>
@@ -191,16 +191,16 @@
                 </fieldset>
 
                 {{-- Filtros --}}
-                <fieldset class="space-y-2">
-                    <legend class="text-sm font-medium text-gray-200">{{ __('messages.results_filters') }}</legend>
+                <details class="space-y-2">
+                    <summary class="cursor-pointer text-sm font-medium text-gray-200">{{ __('messages.results_filters') }}</summary>
                     <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
                         @include('livewire.prospecting.partials.filters')
                     </div>
-                </fieldset>
+                </details>
 
                 @endif
 
-                <div class="flex flex-wrap items-center gap-3 pt-1">
+                <div class="sticky bottom-0 bg-gray-900 border-t border-gray-800 flex flex-wrap items-center gap-3 py-3">
                     <button type="submit" wire:loading.attr="disabled" wire:target="buscar"
                             class="ui-btn ui-btn-primary gap-2">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
@@ -210,10 +210,7 @@
                 </div>
             </form>
 
-            <section aria-labelledby="recent-searches" class="ui-card overflow-hidden self-start p-0">
-                <h2 id="recent-searches" class="px-5 py-4 text-sm font-semibold text-white border-b border-gray-800">{{ __('messages.recent_searches') }}</h2>
-                @include('livewire.prospecting.partials.search-history', ['history' => $history->take(5), 'timezone' => $timezone, 'compact' => false])
-            </section>
+
         </div>
     @endif
 

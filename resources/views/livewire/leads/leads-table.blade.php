@@ -11,23 +11,27 @@
     {{-- Ações --}}
     <div class="flex flex-wrap items-center justify-end gap-2">
         <a href="{{ route('prospeccao.index') }}"
-           class="ui-btn ui-btn-sm ui-btn-primary gap-1.5">
+           class="ui-btn ui-btn-sm ui-btn-secondary gap-1.5">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
             {{ __('messages.find_customers') }}
         </a>
 
+        <button type="button" wire:click="abrirAddModal"
+                class="ui-btn ui-btn-sm ui-btn-primary gap-1.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            {{ __('messages.add_lead') }}
+        </button>
+
+        <details class="relative">
+            <summary class="ui-btn ui-btn-sm ui-btn-secondary cursor-pointer">{{ __('Mais ações') }}</summary>
+            <div class="ui-card absolute right-0 top-full z-30 mt-2 w-64 max-w-[calc(100vw-2rem)] space-y-3">
+                <p class="text-xs text-gray-400">{{ __('Estas ações afetam todos os leads da empresa ativa, incluindo os ocultos pelos filtros.') }}</p>
         <button type="button" wire:click="recalcularScores" wire:confirm="{{ __('messages.rescore_confirm') }}" title="{{ __('messages.rescore_hint') }}"
                 class="ui-btn ui-btn-sm ui-btn-secondary gap-1.5">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
             </svg>
             {{ __('messages.rescore_leads') }}
-        </button>
-
-        <button type="button" wire:click="abrirAddModal"
-                class="ui-btn ui-btn-sm ui-btn-soft gap-1.5">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-            {{ __('messages.add_lead') }}
         </button>
 
         <button type="button" wire:click="deleteAllLeads" wire:confirm="{{ __('messages.delete_all_leads_confirm') }}"
@@ -37,6 +41,8 @@
             </svg>
             {{ __('messages.delete_all') }}
         </button>
+            </div>
+        </details>
     </div>
 
     {{-- Filtros --}}

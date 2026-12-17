@@ -329,7 +329,7 @@
                 <div class="flex items-end gap-3">
                     <button wire:click="suggestWithAI"
                             wire:loading.attr="disabled"
-                            class="shrink-0 w-10 h-10 bg-gray-800 hover:bg-gray-700 rounded-xl flex items-center justify-center transition-colors"
+                            class="shrink-0 w-11 h-11 bg-gray-800 hover:bg-gray-700 rounded-xl flex items-center justify-center transition-colors"
                             title="{{ __('messages.ai_suggest_reply') }}">
                         <span wire:loading.remove wire:target="suggestWithAI" class="text-lg">✨</span>
                         <svg wire:loading wire:target="suggestWithAI" class="w-4 h-4 text-green-400 animate-spin" fill="none" viewBox="0 0 24 24">
@@ -338,17 +338,19 @@
                         </svg>
                     </button>
 
-                    <div class="flex-1 relative">
-                        <textarea wire:model="newMessage"
-                                  wire:keydown.enter.prevent="sendMessage"
+                    <div class="flex-1 min-w-0 relative">
+                        <textarea aria-label="{{ __('Mensagem') }}" wire:model="newMessage"
+                                  @keydown.enter="if (!$event.shiftKey && !$event.isComposing) { $event.preventDefault(); $wire.sendMessage(); }"
                                   rows="1"
                                   placeholder="{{ __('messages.type_message') }}"
-                                  class="ui-control resize-none"></textarea>
+                                  class="ui-control resize-none" @error('newMessage') aria-invalid="true" aria-describedby="chat-message-error" @enderror></textarea>
+                        @error('newMessage') <p id="chat-message-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        <span wire:loading wire:target="sendMessage" role="status" class="text-xs">{{ __('messages.sending') }}</span>
                     </div>
 
-                    <button wire:click="sendMessage"
+                    <button aria-label="{{ __('Enviar mensagem') }}" wire:click="sendMessage"
                             wire:loading.attr="disabled"
-                            class="shrink-0 w-10 h-10 bg-green-600 hover:bg-green-500 rounded-xl flex items-center justify-center transition-colors">
+                            class="shrink-0 w-11 h-11 bg-green-600 hover:bg-green-500 rounded-xl flex items-center justify-center transition-colors">
                         <svg wire:loading.remove wire:target="sendMessage" class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24">
                             <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
                         </svg>

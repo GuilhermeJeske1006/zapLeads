@@ -18,7 +18,7 @@ $tenantRoleLabel = match ($tenantRole) {
 
 if ($isSuperAdminArea) {
     $superAdminItems = [
-        ['route' => 'admin.operations.index', 'match' => ['admin.operations.*'], 'label' => 'Operações & Empresas', 'icon' => 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
+        ['route' => 'admin.operations.index', 'match' => ['admin.operations.*'], 'label' => 'Operações', 'icon' => 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
         ['route' => 'admin.tenants.index', 'match' => ['admin.tenants.*'], 'label' => 'Empresas', 'icon' => 'M3 21h18M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M10 7h4m-4 4h4m-4 4h4'],
         ['route' => 'admin.agents.index', 'match' => ['admin.agents.*'], 'label' => 'Agentes & Fluxos', 'icon' => 'M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z'],
         ['route' => 'admin.costs.index', 'match' => ['admin.costs.*'], 'label' => __('messages.nav_admin_costs'), 'icon' => 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],

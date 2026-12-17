@@ -35,6 +35,11 @@
     </x-slot>
 
     <div class="space-y-6">
+        @if ($isSuperadminMode && $tab !== 'projeto')
+            <a href="{{ route('admin.tenants.studio', ['empresa' => $empresa, 'tab' => 'projeto']) }}" class="ui-btn ui-btn-secondary">
+                Acompanhar implantação e próximo passo
+            </a>
+        @endif
         @if ($isSuperadminMode)
             <div class="p-4 sm:p-5 rounded-2xl border border-violet-500/30 bg-gradient-to-r from-violet-500/15 via-violet-500/5 to-gray-900 flex flex-wrap items-center justify-between gap-4">
                 <div class="min-w-0 space-y-1.5">

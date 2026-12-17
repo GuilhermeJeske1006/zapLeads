@@ -1,4 +1,5 @@
 <x-guest-layout>
+    <h1 class="text-xl font-semibold text-white mb-4">{{ __('Redefinir senha') }}</h1>
     <form method="POST" action="{{ route('password.store') }}">
         @csrf
 

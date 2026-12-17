@@ -133,6 +133,14 @@
 
     function initMap() {
         if (map || !loja?.latitude || !loja?.longitude) return;
+        if (!window.L) {
+            const canvas = document.getElementById('map');
+            if (canvas) {
+                canvas.textContent = @js(__('Mapa indisponível. Use a lista e os filtros para consultar os leads.'));
+                canvas.setAttribute('role', 'status');
+            }
+            return;
+        }
 
         map = L.map('map').setView([loja.latitude, loja.longitude], 12);
 

@@ -26,7 +26,7 @@
             </div>
             <button type="button" wire:click="alternarPiloto" wire:loading.attr="disabled" aria-pressed="{{ $empresa->piloto_ativo ? 'true' : 'false' }}"
                     class="{{ $empresa->piloto_ativo ? 'px-5 py-2.5 bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 text-sm font-medium rounded-xl' : $primary }}">
-                {{ $empresa->piloto_ativo ? __('messages.autopilot_turn_off') : __('messages.autopilot_turn_on') }}
+                {{ $empresa->piloto_ativo ? __('Pausar prospecção automática') : __('Iniciar prospecção automática') }}
             </button>
         </div>
 
@@ -148,11 +148,15 @@
     <section class="{{ $card }} space-y-3">
         <h2 class="text-base font-semibold text-white">{{ __('operations.title') }}</h2>
         <p class="text-sm text-gray-400">{{ $empresa->operacao_pausada_at ? __('operations.paused') : __('operations.policy') }}</p>
-        <div class="flex flex-wrap gap-3">
+        <details>
+            <summary class="cursor-pointer text-sm font-medium py-3">{{ __('Ativação e pausa de toda a operação') }}</summary>
+            <p class="text-sm text-gray-400 mb-3">{{ __('Ativar operação liga prospecção, atendimento e agenda. O modo autônomo também habilita envios automáticos e supervisão.') }}</p>
+            <div class="flex flex-wrap gap-3">
             <button type="button" wire:click="ativarModoAutonomoTotal" wire:confirm="{{ __('operations.activate_full_auto_confirm') }}" class="{{ $primary }}">{{ __('operations.activate_full_auto') }}</button>
             <button type="button" wire:click="ativarOperacao" wire:confirm="{{ __($empresa->prospeccao_envio_automatico ? 'operations.activate_confirm_auto' : 'operations.activate_confirm') }}" class="{{ $ghost }}">{{ __('operations.activate') }}</button>
             <button type="button" wire:click="pausarOperacao" class="{{ $ghost }}">{{ __('operations.pause') }}</button>
-        </div>
+            </div>
+        </details>
         @error('operation') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
         <form wire:submit="salvarSupervisao" class="space-y-3">
             <div class="grid sm:grid-cols-2 gap-3">
@@ -257,7 +261,7 @@
         @forelse ($meetings as $meeting)
             <div class="flex flex-wrap items-center gap-3 py-3 border-b border-gray-800 last:border-0" wire:key="meeting-{{ $meeting->id }}">
                 <div class="flex-1 min-w-0 basis-48">
-                    <button type="button" wire:click="$dispatch('open-lead-dossier', { leadId: {{ $meeting->lead_id }} })"
+                    <button type="button" wire:click="$dispatch('open-lead-dossier', { id: {{ $meeting->lead_id }} })"
                             class="text-sm font-medium text-white hover:underline text-left rounded">
                         {{ $meeting->lead?->nome }}
                     </button>

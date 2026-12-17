@@ -8,7 +8,7 @@
 
                 @include('empresa.partials.form', ['empresa' => $empresa])
 
-                <fieldset class="border-t border-gray-800 pt-5" aria-labelledby="panel-appearance">
+                <fieldset class="min-w-0 border-t border-gray-800 pt-5" aria-labelledby="panel-appearance">
                     <h3 id="panel-appearance" class="text-base font-semibold text-white">{{ __('messages.panel_appearance') }}</h3>
                     <p class="mt-1 text-sm text-gray-400">{{ __('messages.panel_appearance_help') }}</p>
                     <div class="mt-4 grid gap-4 sm:grid-cols-3">
@@ -40,15 +40,15 @@
                     $hasCustomAnthropicKey = $empresa->hasCustomAnthropicApiKey();
                     $hasFallbackAnthropicKey = app(\App\Services\Anthropic\AnthropicKeyResolver::class)->fallbackKey() !== null;
                 @endphp
-                <fieldset class="border-t border-gray-800 pt-5 space-y-3" aria-labelledby="anthropic-api-key-heading">
+                <fieldset class="min-w-0 border-t border-gray-800 pt-5 space-y-3" aria-labelledby="anthropic-api-key-heading">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <h3 id="anthropic-api-key-heading" class="text-base font-semibold text-white">{{ __('messages.anthropic_key_title') }}</h3>
                         @if ($hasCustomAnthropicKey)
-                            <span class="ui-badge ui-badge-green font-mono">{{ __('messages.anthropic_key_status_custom', ['masked' => $empresa->maskedAnthropicApiKey()]) }}</span>
+                            <span style="white-space: normal; overflow-wrap: anywhere" class="ui-badge ui-badge-green font-mono">{{ __('messages.anthropic_key_status_custom', ['masked' => $empresa->maskedAnthropicApiKey()]) }}</span>
                         @elseif ($hasFallbackAnthropicKey)
-                            <span class="ui-badge ui-badge-neutral">{{ __('messages.anthropic_key_status_fallback') }}</span>
+                            <span style="white-space: normal; overflow-wrap: anywhere" class="ui-badge ui-badge-neutral">{{ __('messages.anthropic_key_status_fallback') }}</span>
                         @else
-                            <span class="ui-badge ui-badge-amber">{{ __('messages.anthropic_key_status_none') }}</span>
+                            <span style="white-space: normal; overflow-wrap: anywhere" class="ui-badge ui-badge-amber">{{ __('messages.anthropic_key_status_none') }}</span>
                         @endif
                     </div>
                     <p class="text-sm text-gray-400">{{ __('messages.anthropic_key_help') }}</p>

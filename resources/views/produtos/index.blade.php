@@ -5,7 +5,7 @@
         <div class="ui-card">
             <div class="flex flex-col items-start justify-between gap-4 sm:flex-row">
                 <div>
-                    <h1 class="text-lg font-semibold text-white">{{ __('messages.products') }}</h1>
+                    <h2 class="text-lg font-semibold text-white">{{ __('messages.products') }}</h2>
                     <p class="text-sm text-gray-500 mt-1">{{ __('messages.products_screen_desc') }}</p>
                 </div>
 

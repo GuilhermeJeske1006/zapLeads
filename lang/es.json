@@ -343,5 +343,17 @@
     "Acesso negado": "Acceso denegado",
     "Sua conta não tem acesso a este endereço ou recurso.": "Tu cuenta no tiene acceso a esta dirección o recurso.",
     "Sair e entrar com outra conta": "Salir e ingresar con otra cuenta",
-    "Voltar ao início": "Volver al inicio"
+    "Voltar ao início": "Volver al inicio",
+    "Mensagem": "Mensaje",
+    "Enviar mensagem": "Enviar mensaje",
+    "Recuperar senha": "Recuperar contraseña",
+    "Redefinir senha": "Restablecer contraseña",
+    "Mais ações": "Más acciones",
+    "Histórico de buscas": "Historial de búsquedas",
+    "Iniciar prospecção automática": "Iniciar prospección automática",
+    "Pausar prospecção automática": "Pausar prospección automática",
+    "Estas ações afetam todos os leads da empresa ativa, incluindo os ocultos pelos filtros.": "Estas acciones afectan a todos los leads de la empresa activa, incluidos los ocultos por los filtros.",
+    "Mapa indisponível. Use a lista e os filtros para consultar os leads.": "Mapa no disponible. Use la lista y los filtros para consultar los leads.",
+    "Ativação e pausa de toda a operação": "Activación y pausa de toda la operación",
+    "Ativar operação liga prospecção, atendimento e agenda. O modo autônomo também habilita envios automáticos e supervisão.": "Activar la operación inicia prospección, atención y agenda. El modo autónomo también habilita envíos automáticos y supervisión."
 }

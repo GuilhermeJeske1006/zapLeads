@@ -38,7 +38,7 @@
         </div>
         <div>
             <label for="material-arquivo" class="ui-label">{{ __('messages.materials_file') }}</label>
-            <input id="material-arquivo" type="file" accept="image/png,image/jpeg" wire:model="arquivo" class="text-sm text-gray-400" @error('arquivo') aria-invalid="true" aria-describedby="material-arquivo-error" @enderror>
+            <input id="material-arquivo" type="file" accept="image/png,image/jpeg" wire:model="arquivo" class="block w-full min-w-0 max-w-full text-sm text-gray-400" @error('arquivo') aria-invalid="true" aria-describedby="material-arquivo-error" @enderror>
             @error('arquivo') <p id="material-arquivo-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
         </div>
         <div class="flex justify-end">

@@ -382,7 +382,7 @@ class ProspectingWizardTest extends TestCase
         ]);
 
         Livewire::test(ProspectingWizard::class, ['empresa' => $this->empresa])
-            ->assertSee(__('messages.saved_searches'))
+            ->assertSee(__('Histórico de buscas'))
             ->call('buscarDeNovo', $old->id)
             ->assertSet('passo', 'resultados')
             ->assertSet('semSite', true);

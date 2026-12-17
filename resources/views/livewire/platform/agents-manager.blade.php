@@ -30,14 +30,14 @@
 
     {{-- Clean Engine Status Bar --}}
     <section class="ui-card flex flex-wrap items-center justify-between gap-4">
-        <div class="space-y-1">
+        <div class="min-w-0 flex-1 space-y-1">
             <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-sm font-semibold text-white">{{ __('Motor de Agentes Configuráveis') }}</h2>
-                <span class="ui-badge {{ $empresa->agent_engine_ativo ? 'ui-badge-green' : 'ui-badge-neutral' }}">
+                <span style="white-space: normal; overflow-wrap: anywhere" class="ui-badge {{ $empresa->agent_engine_ativo ? 'ui-badge-green' : 'ui-badge-neutral' }}">
                     {{ $empresa->agent_engine_ativo ? 'Ativo nesta empresa' : 'Usando Bot Legado' }}
                 </span>
                 @if (!$globalEnabled)
-                    <span class="ui-badge ui-badge-amber">Flag global desligada (AGENT_ENGINE_ENABLED)</span>
+                    <span style="white-space: normal; overflow-wrap: anywhere" class="ui-badge ui-badge-amber">Motor indisponível na plataforma</span>
                 @endif
             </div>
             <p class="text-xs text-gray-400">
@@ -245,13 +245,13 @@
             @elseif ($selected)
                 {{-- Header with 1-click Save & Publish --}}
                 <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 pb-4">
-                    <div class="space-y-1">
+                    <div class="min-w-0 flex-1 space-y-1">
                         <div class="flex flex-wrap items-center gap-2">
                             <h3 class="text-base font-semibold text-white">{{ $selected->nome }}</h3>
                             @if ($publishedVersion)
-                                <span class="ui-badge ui-badge-green">Publicado · v{{ $publishedVersion->versao }}</span>
+                                <span style="white-space: normal; overflow-wrap: anywhere" class="ui-badge ui-badge-green">Publicado · v{{ $publishedVersion->versao }}</span>
                             @else
-                                <span class="ui-badge ui-badge-amber">Sem versão publicada</span>
+                                <span style="white-space: normal; overflow-wrap: anywhere" class="ui-badge ui-badge-amber">Sem versão publicada</span>
                             @endif
                         </div>
                         <p class="text-xs text-gray-400">Edite abaixo e clique em <strong>Salvar e Publicar</strong> para atualizar em 1 clique.</p>
