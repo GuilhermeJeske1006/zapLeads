@@ -39,10 +39,13 @@ class BrandPanelController extends Controller
             ipAddress: $request->ip(),
         );
 
+        $domains = $brand->domains()->orderBy('hostname')->get();
+        $domains->each->setRelation('brand', $brand);
+
         return view('brand.panel', [
             'brand' => $brand,
             'empresas' => $empresas,
-            'domains' => $brand->domains()->orderBy('hostname')->get(),
+            'domains' => $domains,
             'metrics' => $empresaIds !== [] ? $this->observability->metrics($empresaIds, 30) : null,
             'auditLogs' => AuditLog::where('brand_id', $brand->id)->latest('id')->limit(30)->get(),
         ]);

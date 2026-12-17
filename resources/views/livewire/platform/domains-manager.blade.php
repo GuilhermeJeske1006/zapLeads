@@ -185,7 +185,10 @@
     <section class="ui-card space-y-3">
         <h2 class="text-sm font-semibold text-white">Domínios ({{ $domains->count() }})</h2>
         @forelse ($domains as $d)
-            @php $dns = $d->dnsInstructions(); @endphp
+            @php
+                $dns = $d->dnsInstructions();
+                $openUrl = $d->openUrl(request());
+            @endphp
             <div wire:key="dom-{{ $d->id }}" class="p-4 rounded-xl border border-gray-800 bg-gray-950/40 space-y-3 text-xs">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div class="space-y-1">
@@ -203,12 +206,13 @@
                         <p class="text-gray-300">
                             @if ($d->status === \App\Models\Domain::STATUS_DISABLED)
                                 Domínio desativado.
+                            @elseif ($d->isActive())
+                                Domínio ativo com DNS e TLS verificados.
                             @elseif ($d->canPreviewLocally(request()))
-                                <a class="underline text-blue-300" href="{{ request()->getScheme() }}://{{ $d->hostname }}:{{ request()->getPort() }}/login" target="_blank" rel="noopener">Abrir prévia local</a>
-                                · DNS e TLS públicos continuam pendentes.
+                                Prévia local liberada · DNS e TLS públicos continuam pendentes.
                             @elseif (!$d->dns_verified_at)
                                 Confira os registros abaixo e verifique o DNS.
-                            @elseif (!$d->isActive())
+                            @else
                                 {{ config('domains.tls_provider') === 'manual' ? 'Instale o certificado no servidor e confirme o HTTPS.' : 'Confira o provisionamento do certificado TLS.' }}
                             @endif
                             @if ($d->last_checked_at) Última verificação em {{ $d->last_checked_at->format('d/m/Y H:i') }}. @endif
@@ -220,6 +224,11 @@
                         @error("domain.{$d->id}") <p class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
                     <div class="flex flex-wrap gap-2">
+                        @if ($openUrl)
+                            <a href="{{ $openUrl }}" target="_blank" rel="noopener noreferrer" class="ui-btn ui-btn-sm ui-btn-primary">
+                                {{ $d->isActive() ? __('Abrir sistema') : __('Abrir prévia local') }}
+                            </a>
+                        @endif
                         <button type="button" wire:click="verifyDns({{ $d->id }})" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Verificar DNS') }}</button>
                         <button type="button" wire:click="provisionTls({{ $d->id }})" @disabled(!$d->dns_verified_at || $d->status === \App\Models\Domain::STATUS_DISABLED) wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary text-blue-300">{{ __('Provisionar TLS') }}</button>
                         @if ($d->status === \App\Models\Domain::STATUS_DISABLED)

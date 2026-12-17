@@ -42,6 +42,70 @@ class WhiteLabelDomainsTest extends TestCase
         $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])->get($url)->assertNotFound();
     }
 
+    public function test_brand_panel_and_domains_manager_show_open_links_only_for_openable_domains(): void
+    {
+        config(['domains.enabled' => true, 'domains.local_preview' => true]);
+        app()->instance('env', 'local');
+
+        $master = User::factory()->create(['onboarding_completed_at' => now()]);
+        $master->forceFill(['is_master_admin' => true])->save();
+        [, $empresa] = $this->userWithEmpresa();
+
+        $brand = Brand::create(['slug' => 'marca-links', 'nome' => 'Marca Links', 'ativo' => true]);
+        $active = $this->activateDomain('ativo.marca.example', $brand, Domain::TYPE_TENANT_CUSTOM, $empresa);
+        $preview = Domain::create([
+            'hostname' => 'demo.localhost',
+            'tipo' => Domain::TYPE_TENANT_SUBDOMAIN,
+            'brand_id' => $brand->id,
+            'empresa_id' => $empresa->id,
+            'status' => Domain::STATUS_PENDING,
+            'verification_token' => 'tok-preview',
+        ]);
+        $pending = Domain::create([
+            'hostname' => 'pendente.marca.example',
+            'tipo' => Domain::TYPE_TENANT_CUSTOM,
+            'brand_id' => $brand->id,
+            'empresa_id' => $empresa->id,
+            'status' => Domain::STATUS_PENDING,
+            'verification_token' => 'tok-pending',
+        ]);
+
+        // Domain::openUrl respects active HTTPS, loopback preview with port, pending and inactive brand.
+        $localReq = \Illuminate\Http\Request::create('http://127.0.0.1:8000/admin/dominios', 'GET', [], [], [], ['REMOTE_ADDR' => '127.0.0.1']);
+        $defaultPortReq = \Illuminate\Http\Request::create('http://127.0.0.1/admin/dominios', 'GET', [], [], [], ['REMOTE_ADDR' => '127.0.0.1']);
+        $this->assertSame('https://ativo.marca.example/login', $active->openUrl($localReq));
+        $this->assertSame('http://demo.localhost:8000/login', $preview->openUrl($localReq));
+        $this->assertSame('http://demo.localhost/login', $preview->openUrl($defaultPortReq));
+        $this->assertNull($pending->openUrl($localReq));
+
+        // Painel da Marca (/marca/{brand}/painel) shows links for active and local preview, not pending.
+        $this->actingAs($master)
+            ->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
+            ->get("http://localhost:8000/marca/{$brand->id}/painel")
+            ->assertOk()
+            ->assertSee('Domínios da Marca (3)')
+            ->assertSee('href="https://ativo.marca.example/login"', false)
+            ->assertSee('Abrir sistema')
+            ->assertSee('href="http://demo.localhost:8000/login"', false)
+            ->assertSee('Abrir prévia local')
+            ->assertDontSee('pendente.marca.example/login', false);
+
+        // Superadmin /admin/dominios shows both open links too.
+        $this->actingAs($master)
+            ->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
+            ->get('http://localhost:8000/admin/dominios')
+            ->assertOk()
+            ->assertSee('href="https://ativo.marca.example/login"', false)
+            ->assertSee('Abrir sistema')
+            ->assertSee('href="http://demo.localhost:8000/login"', false)
+            ->assertSee('Abrir prévia local')
+            ->assertDontSee('pendente.marca.example/login', false);
+
+        // Inactive brand returns null for openUrl (ResolveDomain returns 404).
+        $brand->update(['ativo' => false]);
+        $this->assertNull($active->fresh('brand')->openUrl($localReq));
+    }
+
     public function test_two_active_domains_render_different_brands_menus_and_enforce_modules_in_backend(): void
     {
         config(['domains.enabled' => true]);

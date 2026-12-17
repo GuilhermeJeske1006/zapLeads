@@ -29,9 +29,17 @@
             @endif
             <ul class="space-y-1 text-sm text-gray-300">
                 @forelse ($domains as $domain)
-                    <li>{{ $domain->hostname }} · {{ $domain->isActive() ? 'Ativo' : 'Pendente' }}
+                    @php($openUrl = $domain->openUrl(request()))
+                    <li class="flex flex-wrap items-center gap-2">
+                        <span>{{ $domain->hostname }} · {{ $domain->isActive() ? 'Ativo' : 'Pendente' }}
                         · DNS {{ $domain->dns_verified_at ? 'verificado' : 'pendente' }}
-                        · TLS {{ $domain->tls_status === \App\Models\Domain::TLS_ACTIVE ? 'ativo' : 'pendente' }}</li>
+                        · TLS {{ $domain->tls_status === \App\Models\Domain::TLS_ACTIVE ? 'ativo' : 'pendente' }}</span>
+                        @if ($openUrl)
+                            <a href="{{ $openUrl }}" target="_blank" rel="noopener noreferrer" class="text-blue-300 underline">
+                                {{ $domain->isActive() ? __('Abrir sistema') : __('Abrir prévia local') }}
+                            </a>
+                        @endif
+                    </li>
                 @empty
                     <li>{{ $project->domain_required ? 'Domínio obrigatório pendente' : 'Sem domínio configurado' }}</li>
                 @endforelse

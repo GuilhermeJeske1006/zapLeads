@@ -113,6 +113,32 @@ class Domain extends Model
             && $this->tls_status === self::TLS_ACTIVE;
     }
 
+    /**
+     * Public login URL when the domain can serve traffic (verified active HTTPS,
+     * or loopback local preview). Returns null when the host would 404.
+     */
+    public function openUrl(\Illuminate\Http\Request $request): ?string
+    {
+        if ($this->brand?->ativo === false) {
+            return null;
+        }
+
+        if ($this->isActive()) {
+            return "https://{$this->hostname}/login";
+        }
+
+        if ($this->canPreviewLocally($request)) {
+            $scheme = $request->getScheme();
+            $port = (int) $request->getPort();
+            $defaultPort = $scheme === 'https' ? 443 : 80;
+            $portSuffix = ($port > 0 && $port !== $defaultPort) ? ":{$port}" : '';
+
+            return "{$scheme}://{$this->hostname}{$portSuffix}/login";
+        }
+
+        return null;
+    }
+
     public function requiresCname(): bool
     {
         return in_array($this->tipo, [self::TYPE_TENANT_CUSTOM, self::TYPE_PARTNER], true);

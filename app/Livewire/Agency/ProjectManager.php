@@ -161,7 +161,7 @@ class ProjectManager extends Component
         return view('livewire.agency.project-manager', [
             'project' => $project,
             'brand' => $project ? $this->empresa->brand : null,
-            'domains' => $project ? $this->empresa->domains()->orderBy('hostname')->get() : collect(),
+            'domains' => $project ? $this->empresa->domains()->with('brand:id,nome,ativo')->orderBy('hostname')->get() : collect(),
             'metrics' => $project?->pilot_started_at ? $metrics->report($project) : null,
             'templateCases' => $project?->status === AgencyProject::REVIEW ? TemplateCatalog::testCases($project->template_slug) : [],
             'versions' => $project?->status === AgencyProject::REVIEW

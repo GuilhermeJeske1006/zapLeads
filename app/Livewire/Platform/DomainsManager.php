@@ -307,7 +307,7 @@ class DomainsManager extends Component
 
         return view('livewire.platform.domains-manager', [
             'brands' => Brand::withCount(['empresas', 'domains'])->orderBy('nome')->get(),
-            'domains' => Domain::with(['brand:id,nome', 'empresa:id,nome'])->orderByDesc('id')->get(),
+            'domains' => Domain::with(['brand:id,nome,ativo', 'empresa:id,nome'])->orderByDesc('id')->get(),
             'empresas' => Empresa::orderBy('nome')->get(['id', 'nome']),
         ]);
     }
