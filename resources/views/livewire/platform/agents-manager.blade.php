@@ -34,7 +34,7 @@
             <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-sm font-semibold text-white">{{ __('Motor de Agentes Configuráveis') }}</h2>
                 <span style="white-space: normal; overflow-wrap: anywhere" class="ui-badge {{ $empresa->agent_engine_ativo ? 'ui-badge-green' : 'ui-badge-neutral' }}">
-                    {{ $empresa->agent_engine_ativo ? 'Ativo nesta empresa' : 'Usando Bot Legado' }}
+                    {{ $globalEnabled && $empresa->agent_engine_ativo ? 'Ativo nesta empresa' : 'Usando Bot Legado' }}
                 </span>
                 @if (!$globalEnabled)
                     <span style="white-space: normal; overflow-wrap: anywhere" class="ui-badge ui-badge-amber">Motor indisponível na plataforma</span>
@@ -46,7 +46,7 @@
         </div>
         @if ($canAdmin)
             <div class="flex flex-wrap items-center gap-2">
-                <button type="button" wire:click="toggleEngine" wire:loading.attr="disabled"
+                <button type="button" wire:click="toggleEngine" @disabled(!$globalEnabled && !$empresa->agent_engine_ativo) wire:loading.attr="disabled"
                         wire:confirm="{{ $empresa->agent_engine_ativo ? 'Desativar o Motor de Agentes e voltar para o Bot Legado?' : 'Ativar o Motor de Agentes para esta empresa?' }}"
                         class="ui-btn ui-btn-sm {{ $empresa->agent_engine_ativo ? 'ui-btn-secondary text-amber-300' : 'ui-btn-primary' }}">
                     {{ $empresa->agent_engine_ativo ? 'Voltar para Bot Legado' : 'Ativar Motor de Agentes' }}

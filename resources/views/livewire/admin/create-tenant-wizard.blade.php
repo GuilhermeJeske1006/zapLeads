@@ -625,66 +625,7 @@
                         </div>
                     </div>
 
-                    @if ($ownerMode === 'new')
-                        <div>
-                            <label for="quick-owner-name" class="ui-label">
-                                Nome do responsável <span class="ui-required">*</span>
-                            </label>
-                            <input id="quick-owner-name" type="text" wire:model="ownerName"
-                                   placeholder="Ex.: Dra. Marina Silva"
-                                   class="ui-control"
-                                   @error('ownerName') aria-invalid="true" aria-describedby="quick-owner-name-err" @enderror>
-                            @error('ownerName') <p id="quick-owner-name-err" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                        </div>
-
-                        <div>
-                            <label for="quick-owner-email" class="ui-label">
-                                E-mail de login <span class="ui-required">*</span>
-                            </label>
-                            <input id="quick-owner-email" type="email" wire:model="ownerEmail"
-                                   placeholder="marina@clinica.com.br"
-                                   class="ui-control"
-                                   @error('ownerEmail') aria-invalid="true" aria-describedby="quick-owner-email-err" @enderror>
-                            @error('ownerEmail') <p id="quick-owner-email-err" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                        </div>
-
-                        <div>
-                            <label for="quick-owner-password" class="ui-label">
-                                Senha inicial <span class="ui-required">*</span>
-                            </label>
-                            <div class="flex gap-2">
-                                <input id="quick-owner-password" type="text" wire:model="ownerPassword"
-                                       placeholder="Mínimo 8 caracteres"
-                                       autocomplete="new-password"
-                                       class="ui-control font-mono"
-                                       @error('ownerPassword') aria-invalid="true" aria-describedby="quick-owner-password-err" @enderror>
-                                <button type="button" wire:click="generatePassword" class="ui-btn ui-btn-secondary shrink-0">
-                                    Gerar
-                                </button>
-                            </div>
-                            @error('ownerPassword') <p id="quick-owner-password-err" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                        </div>
-                    @else
-                        @if ($eligibleUsers->isNotEmpty())
-                            <div>
-                                <label for="quick-existing-owner-id" class="ui-label">Selecionar usuário sem empresa</label>
-                                <select id="quick-existing-owner-id" wire:model="existingOwnerId" class="ui-control">
-                                    <option value="">— Selecione ou informe o e-mail abaixo —</option>
-                                    @foreach ($eligibleUsers as $u)
-                                        <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->email }})</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                        @endif
-                        <div>
-                            <label for="quick-existing-owner-email" class="ui-label">Ou e-mail do usuário existente</label>
-                            <input id="quick-existing-owner-email" type="email" wire:model="existingOwnerEmail"
-                                   placeholder="usuario@empresa.com"
-                                   class="ui-control"
-                                   @error('existingOwnerEmail') aria-invalid="true" aria-describedby="quick-existing-owner-email-err" @enderror>
-                            @error('existingOwnerEmail') <p id="quick-existing-owner-email-err" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                        </div>
-                    @endif
+                    @include('livewire.admin.partials.tenant-owner', ['prefix' => 'quick'])
                 </section>
             </div>
 
@@ -1049,79 +990,7 @@
                     </button>
                 </div>
 
-                @if ($ownerMode === 'new')
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                        <div>
-                            <label for="wiz-owner-name" class="ui-label">
-                                Nome completo <span class="ui-required">*</span>
-                            </label>
-                            <input id="wiz-owner-name" type="text" wire:model="ownerName"
-                                   placeholder="Ex.: Dra. Marina Silva"
-                                   class="ui-control"
-                                   @error('ownerName') aria-invalid="true" aria-describedby="wiz-owner-name-err" @enderror>
-                            @error('ownerName') <p id="wiz-owner-name-err" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                        </div>
-
-                        <div>
-                            <label for="wiz-owner-email" class="ui-label">
-                                E-mail de login <span class="ui-required">*</span>
-                            </label>
-                            <input id="wiz-owner-email" type="email" wire:model="ownerEmail"
-                                   placeholder="marina@clinica.com.br"
-                                   class="ui-control"
-                                   @error('ownerEmail') aria-invalid="true" aria-describedby="wiz-owner-email-err" @enderror>
-                            @error('ownerEmail') <p id="wiz-owner-email-err" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                        </div>
-
-                        <div class="md:col-span-2">
-                            <label for="wiz-owner-password" class="ui-label">
-                                Senha inicial <span class="ui-required">*</span>
-                            </label>
-                            <div class="flex flex-col sm:flex-row gap-2">
-                                <input id="wiz-owner-password" type="text" wire:model="ownerPassword"
-                                       placeholder="Mínimo 8 caracteres"
-                                       autocomplete="new-password"
-                                       class="ui-control font-mono"
-                                       @error('ownerPassword') aria-invalid="true" aria-describedby="wiz-owner-password-err" @enderror>
-                                <button type="button" wire:click="generatePassword" class="ui-btn ui-btn-secondary shrink-0">
-                                    Gerar senha segura
-                                </button>
-                            </div>
-                            <p class="ui-hint">Ao concluir, exibiremos as credenciais uma única vez com botão para copiar e enviar ao cliente.</p>
-                            @error('ownerPassword') <p id="wiz-owner-password-err" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                        </div>
-                    </div>
-                @else
-                    <div class="space-y-4 pt-2">
-                        @if ($eligibleUsers->isNotEmpty())
-                            <div>
-                                <label for="wiz-existing-owner-id" class="ui-label">Selecionar usuário disponível</label>
-                                <select id="wiz-existing-owner-id" wire:model="existingOwnerId" class="ui-control">
-                                    <option value="">— Selecione um usuário ou digite o e-mail abaixo —</option>
-                                    @foreach ($eligibleUsers as $u)
-                                        <option value="{{ $u->id }}">
-                                            {{ $u->name }} ({{ $u->email }}){{ $u->is_master_admin ? ' — Superadmin' : '' }}
-                                        </option>
-                                    @endforeach
-                                </select>
-                            </div>
-                        @else
-                            <div class="ui-alert ui-alert-info text-xs">
-                                Nenhum usuário existente sem empresa disponível no momento. Você pode voltar para <strong>Criar novo usuário proprietário</strong>.
-                            </div>
-                        @endif
-
-                        <div>
-                            <label for="wiz-existing-owner-email" class="ui-label">Ou informe o e-mail do usuário existente</label>
-                            <input id="wiz-existing-owner-email" type="email" wire:model="existingOwnerEmail"
-                                   placeholder="usuario@empresa.com"
-                                   class="ui-control"
-                                   @error('existingOwnerEmail') aria-invalid="true" aria-describedby="wiz-existing-owner-email-err" @enderror>
-                            @error('existingOwnerEmail') <p id="wiz-existing-owner-email-err" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                            <p class="ui-hint">Cada usuário pode ser proprietário principal de uma empresa (mas pode participar de várias como membro da equipe).</p>
-                        </div>
-                    </div>
-                @endif
+                @include('livewire.admin.partials.tenant-owner', ['prefix' => 'wiz'])
 
                 <div class="flex items-center justify-between pt-3 border-t border-gray-800">
                     <button type="button" wire:click="previousStep" class="ui-btn ui-btn-secondary">

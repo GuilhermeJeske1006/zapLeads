@@ -62,6 +62,21 @@
         </div>
     </section>
 
+    <form wire:submit="saveBotHours" class="{{ $card }} space-y-3">
+        <h2 class="font-semibold text-white">{{ __('Horário do bot') }}</h2>
+        <p class="text-sm text-gray-300">{{ __('Deixe os dois horários vazios para atender o dia todo. A agenda de reuniões é independente.') }} · {{ $empresa->timezone ?: config('app.timezone') }}</p>
+        <div class="grid grid-cols-2 gap-3">
+            @foreach (['botStart' => __('Início'), 'botEnd' => __('Fim')] as $key => $caption)
+                <div>
+                    <label class="{{ $label }}" for="{{ $key }}">{{ $caption }}</label>
+                    <input type="time" class="{{ $input }}" wire:model="{{ $key }}" id="{{ $key }}">
+                    @error($key) <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                </div>
+            @endforeach
+        </div>
+        <button class="ui-btn ui-btn-secondary" wire:loading.attr="disabled">{{ __('Salvar horário') }}</button>
+    </form>
+
     <form wire:submit="salvarEsperaResposta" class="{{ $card }} space-y-3" aria-labelledby="espera-resposta-titulo">
         <h2 id="espera-resposta-titulo" class="text-base font-semibold text-white">{{ __('silence.reply_delay_title') }}</h2>
         <p class="text-xs text-gray-500">{{ __('silence.reply_delay_hint') }}</p>

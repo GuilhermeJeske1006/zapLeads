@@ -94,6 +94,18 @@ class Domain extends Model
     }
 
     /** Only active when DNS ownership and TLS certificate are both genuinely confirmed. */
+    public function canPreviewLocally(\Illuminate\Http\Request $request): bool
+    {
+        return app()->environment('local')
+            && config('domains.local_preview')
+            && $this->tipo === self::TYPE_TENANT_SUBDOMAIN
+            && $this->empresa_id !== null
+            && in_array($this->status, [self::STATUS_PENDING, self::STATUS_FAILED], true)
+            && str_ends_with($this->hostname, '.localhost')
+            && in_array($request->server('REMOTE_ADDR'), ['127.0.0.1', '::1'], true)
+            && in_array($request->ip(), ['127.0.0.1', '::1'], true);
+    }
+
     public function isActive(): bool
     {
         return $this->status === self::STATUS_ACTIVE

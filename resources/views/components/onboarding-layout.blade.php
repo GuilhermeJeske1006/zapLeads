@@ -8,6 +8,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $brand->name() }} — {{ __('messages.setup') }}</title>
+    <x-brand-favicon />
     <meta name="theme-color" content="{{ $brand->backgroundColor() }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -25,7 +26,7 @@
         <div class="max-w-6xl mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-3">
             <div class="flex min-w-0 items-center gap-3">
                 <img src="{{ $brand->logoUrl() }}" alt="{{ $brand->name() }}" class="h-8 max-w-12 object-contain shrink-0">
-                <span class="font-semibold text-white truncate">{{ $brand->name() }}</span>
+                <x-brand-wordmark :name="$brand->name()" class="text-base text-white truncate" />
             </div>
 
             <div class="flex min-w-0 max-w-full flex-wrap items-center gap-3 text-sm text-gray-400">

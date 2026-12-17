@@ -222,7 +222,7 @@ class EditCompanyWithAi extends Component
             'slug' => ['sometimes', 'required', 'regex:/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/', ...$rules['slug']],
             'nome_vendedor' => 'nullable|string|max:80',
             'descricao_empresa' => 'nullable|string|max:1000',
-            'tipo_cliente_alvo' => 'nullable|string|max:255',
+            'tipo_cliente_alvo' => 'nullable|string|max:818',
             'oferta_principal' => 'nullable|string|max:255',
             'problema_que_resolve' => 'nullable|string|max:1000',
             'diferencial' => 'nullable|string|max:1000',

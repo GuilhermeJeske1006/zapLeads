@@ -357,6 +357,22 @@ class ToolExecutor
         return hash('sha256', json_encode($sorted, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
     }
 
+    /** Validate a saved tool with example data, without loading credentials or contacting the provider. */
+    public function previewHttp(Tool $tool, array $input): array
+    {
+        $errors = JsonSchemaValidator::validate($input, $tool->input_schema);
+        if ($errors) {
+            throw new \InvalidArgumentException(implode('; ', $errors));
+        }
+        [$path, $params] = $this->buildSafeUrl('', $tool->operation['path'], LogRedactor::redactPii($input), $tool->operation['mapping'] ?? []);
+        if ($path === null) {
+            throw new \InvalidArgumentException('Confira os parâmetros obrigatórios do caminho.');
+        }
+        $method = $tool->operation['method'];
+
+        return ['method' => $method, 'path' => $path, ($method === 'GET' ? 'query' : 'json') => LogRedactor::redactPii($params)];
+    }
+
     private function executeHttp(Empresa $empresa, Tool $tool, array $input, ?string $idempotencyKey): array
     {
         $integration = Integration::where('empresa_id', $empresa->id)
@@ -368,7 +384,7 @@ class ToolExecutor
         }
 
         $method = strtoupper((string) ($tool->operation['method'] ?? 'GET'));
-        [$url, $remainingInput] = $this->buildSafeUrl($integration->base_url, (string) ($tool->operation['path'] ?? '/'), $input);
+        [$url, $remainingInput] = $this->buildSafeUrl($integration->base_url, (string) ($tool->operation['path'] ?? '/'), $input, $tool->operation['mapping'] ?? []);
 
         if ($url === null) {
             return ['status' => ToolRun::STATUS_BLOCKED, 'erro' => 'invalid_url_construction'];
@@ -399,6 +415,14 @@ class ToolExecutor
 
         $decoded = json_decode($response['body'], true);
         $output = is_array($decoded) ? $decoded : ['raw' => $response['body']];
+        if ($response['ok'] && ($mapping = $tool->operation['response_mapping'] ?? [])) {
+            // Redact before aliasing so a renamed secret cannot evade masking.
+            $source = LogRedactor::redact($output);
+            $output = [];
+            foreach ($mapping as $alias => $path) {
+                $output[$alias] = \Illuminate\Support\Arr::get($source, $path);
+            }
+        }
 
         return [
             'output_redacted' => LogRedactor::redact($output),
@@ -413,12 +437,17 @@ class ToolExecutor
      *
      * @return array{0: ?string, 1: array<string, mixed>}
      */
-    private function buildSafeUrl(string $baseUrl, string $pathTemplate, array $input): array
+    private function buildSafeUrl(string $baseUrl, string $pathTemplate, array $input, array $mapping = []): array
     {
-        $remaining = $input;
-        $resolvedPath = preg_replace_callback('/\{([a-zA-Z0-9_]+)\}/', function (array $match) use (&$remaining) {
+        $remaining = [];
+        foreach ($input as $key => $value) {
+            $remaining[$mapping[$key] ?? $key] = $value;
+        }
+        $missing = false;
+        $resolvedPath = preg_replace_callback('/\{([a-zA-Z0-9_]+)\}/', function (array $match) use (&$remaining, &$missing) {
             $key = $match[1];
-            if (!array_key_exists($key, $remaining) || !is_scalar($remaining[$key])) {
+            if (!array_key_exists($key, $remaining) || !is_scalar($remaining[$key]) || (string) $remaining[$key] === '') {
+                $missing = true;
                 return '';
             }
             $val = (string) $remaining[$key];
@@ -427,7 +456,7 @@ class ToolExecutor
             return rawurlencode($val);
         }, $pathTemplate);
 
-        if (!is_string($resolvedPath) || str_contains($resolvedPath, '..') || str_contains($resolvedPath, '://')) {
+        if ($missing || !is_string($resolvedPath) || str_contains($resolvedPath, '..') || str_contains($resolvedPath, '://')) {
             return [null, $input];
         }
 

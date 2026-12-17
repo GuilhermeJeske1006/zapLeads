@@ -40,12 +40,12 @@ class BrandContext
 
     public function name(): string
     {
-        return $this->brand?->nome ?: (string) config('app.name', 'ZapLeads');
+        return $this->brand?->nome ?: (string) config('app.name', 'FA labs');
     }
 
     public function logoUrl(): string
     {
-        return $this->brand ? $this->brand->logoUrl() : asset('brand/logo.png');
+        return $this->brand ? $this->brand->logoUrl() : asset('brand/logo.svg');
     }
 
     public function faviconUrl(): string

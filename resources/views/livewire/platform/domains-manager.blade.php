@@ -200,6 +200,20 @@
                                 · Empresa: <strong class="text-gray-200">{{ $d->empresa->nome }}</strong>
                             @endif
                         </p>
+                        <p class="text-gray-300">
+                            @if ($d->status === \App\Models\Domain::STATUS_DISABLED)
+                                Domínio desativado.
+                            @elseif ($d->canPreviewLocally(request()))
+                                <a class="underline text-blue-300" href="{{ request()->getScheme() }}://{{ $d->hostname }}:{{ request()->getPort() }}/login" target="_blank" rel="noopener">Abrir prévia local</a>
+                                · DNS e TLS públicos continuam pendentes.
+                            @elseif (!$d->dns_verified_at)
+                                Confira os registros abaixo e verifique o DNS.
+                            @elseif (!$d->isActive())
+                                {{ config('domains.tls_provider') === 'manual' ? 'Instale o certificado no servidor e confirme o HTTPS.' : 'Confira o provisionamento do certificado TLS.' }}
+                            @endif
+                            @if ($d->last_checked_at) Última verificação em {{ $d->last_checked_at->format('d/m/Y H:i') }}. @endif
+                            @if ($d->tls_expires_at) Vencimento do TLS em {{ $d->tls_expires_at->format('d/m/Y') }}. @endif
+                        </p>
                         @if ($d->last_error)
                             <p class="text-red-400">Último erro: {{ $d->last_error }}</p>
                         @endif
@@ -207,7 +221,7 @@
                     </div>
                     <div class="flex flex-wrap gap-2">
                         <button type="button" wire:click="verifyDns({{ $d->id }})" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Verificar DNS') }}</button>
-                        <button type="button" wire:click="provisionTls({{ $d->id }})" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary text-blue-300">{{ __('Provisionar TLS') }}</button>
+                        <button type="button" wire:click="provisionTls({{ $d->id }})" @disabled(!$d->dns_verified_at || $d->status === \App\Models\Domain::STATUS_DISABLED) wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary text-blue-300">{{ __('Provisionar TLS') }}</button>
                         @if ($d->status === \App\Models\Domain::STATUS_DISABLED)
                             <button type="button" wire:click="deleteDomain({{ $d->id }})"
                                     wire:confirm="Excluir '{{ $d->hostname }}' definitivamente?"

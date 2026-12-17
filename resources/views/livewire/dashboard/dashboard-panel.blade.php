@@ -1,5 +1,21 @@
 <div class="space-y-6">
 
+    @php
+        $needsProfile = blank($empresa->descricao_empresa) || blank($empresa->tipo_cliente_alvo);
+        $needsChannel = !$empresa->whatsappChannels()->sendable()->where('status', 'ready')->exists();
+    @endphp
+    @if ($needsProfile || $needsChannel)
+        <section class="ui-card flex flex-wrap items-center justify-between gap-4">
+            <div class="space-y-1">
+                <p class="text-xs font-medium text-emerald-300">{{ __('Próximo passo') }}</p>
+                <h2 class="text-lg font-semibold text-white">{{ $needsProfile ? __('Complete o perfil comercial') : __('Conecte o WhatsApp') }}</h2>
+                <p class="text-sm text-gray-300">{{ $needsProfile ? __('Conte o que vende e quem deseja atender.') : __('Nenhum canal disponível para enviar mensagens.') }}</p>
+            </div>
+            <a class="ui-btn ui-btn-primary" href="{{ route('empresa.edit') }}#{{ $needsProfile ? 'vendas' : 'whatsapp' }}">{{ $needsProfile ? __('Editar perfil comercial') : __('Configurar canal') }}</a>
+        </section>
+    @endif
+
+    @if ($this->stats['total'] || $this->conversasAtivas || (!$needsProfile && !$needsChannel))
     {{-- Stats Grid --}}
     <div class="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-4">
         @php
@@ -25,6 +41,8 @@
             </div>
         @endforeach
     </div>
+
+    @endif
 
     @if (app(\App\Services\WhiteLabel\BrandContext::class)->hasModule('prospeccao', $empresa))
         <livewire:dashboard.prospecting-metrics :empresa="$empresa" />

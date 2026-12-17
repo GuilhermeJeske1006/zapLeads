@@ -79,7 +79,11 @@
             <div class="ui-card">
                 <p class="text-xs text-gray-400">Execuções de Agentes ({{ $days }}d)</p>
                 <p class="text-2xl font-bold text-white mt-1 tabular-nums">{{ $metrics['agents']['total_runs'] }}</p>
-                <p class="text-xs text-gray-400 mt-1 tabular-nums">Sucesso: {{ $metrics['agents']['success_rate_pct'] }}% · Média: {{ $metrics['agents']['avg_latency_ms'] }}ms</p>
+                <p class="text-xs text-gray-400 mt-1 tabular-nums">@if ($metrics['agents']['success_rate_pct'] === null)
+                    {{ __('Sem execuções') }}
+                @else
+                    Sucesso: {{ $metrics['agents']['success_rate_pct'] }}% · Média: {{ $metrics['agents']['avg_latency_ms'] }}ms
+                @endif</p>
             </div>
             <div class="ui-card">
                 <p class="text-xs text-gray-400">Empresas &amp; Delegações</p>

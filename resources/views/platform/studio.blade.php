@@ -106,25 +106,50 @@
         @endif
 
         <nav class="flex flex-wrap gap-2 border-b border-gray-800 pb-3" aria-label="{{ $isSuperadminMode ? 'Abas do Estúdio Admin' : __('Abas de Conhecimento e Equipe') }}">
-            @foreach ($tabs as $key => $meta)
-                @php
-                    $tabHref = $isSuperadminMode
-                        ? route('admin.tenants.studio', ['empresa' => $empresa->id, 'tab' => $key])
-                        : route('platform.studio', ['tab' => $key]);
-                    $activeTabClass = $isSuperadminMode
-                        ? 'bg-violet-600/20 text-violet-200 border border-violet-500/30'
-                        : 'bg-green-600/20 text-green-300 border border-green-500/30';
-                @endphp
-                <a href="{{ $tabHref }}"
-                   @if ($tab === $key) aria-current="page" @endif
-                   class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors {{ $tab === $key ? $activeTabClass : 'text-gray-400 hover:text-white hover:bg-gray-800' }}">
-                    <span>{{ $meta['label'] }}</span>
-                    @if ($meta['count'] !== null)
-                        <span class="px-1.5 py-0.5 rounded-full text-[11px] tabular-nums {{ $tab === $key ? 'bg-violet-500/30 text-violet-100' : 'bg-gray-800 text-gray-400' }}">
-                            {{ $meta['count'] }}
-                        </span>
-                    @endif
-                </a>
+            @php
+                $sections = $isSuperadminMode ? [
+                    '1. Preparar' => ['projeto', 'dados', 'conhecimento'],
+                    '2. Configurar' => ['agentes', 'workflows', 'integracoes', 'templates'],
+                    '3. Operar' => ['membros', 'operacoes'],
+                ] : ['' => array_keys($tabs)];
+            @endphp
+            @foreach ($sections as $section => $keys)
+                @if ($isSuperadminMode)
+                    <details class="w-full rounded-xl border border-gray-800 px-2 sm:flex-1 sm:min-w-52"
+                             @if (in_array($tab, $keys, true)) open @endif>
+                        <summary class="cursor-pointer px-2 py-3 text-sm font-semibold text-gray-200">
+                            {{ $section }}
+                            @if (in_array($tab, $keys, true))
+                                <span class="ml-1 text-xs text-violet-300">{{ $tabs[$tab]['label'] }}</span>
+                            @endif
+                        </summary>
+                        <div class="flex flex-wrap gap-1 pb-2">
+                @endif
+                @foreach ($keys as $key)
+                    @php $meta = $tabs[$key]; @endphp
+                    @php
+                        $tabHref = $isSuperadminMode
+                            ? route('admin.tenants.studio', ['empresa' => $empresa->id, 'tab' => $key])
+                            : route('platform.studio', ['tab' => $key]);
+                        $activeTabClass = $isSuperadminMode
+                            ? 'bg-violet-600/20 text-violet-200 border border-violet-500/30'
+                            : 'bg-green-600/20 text-green-300 border border-green-500/30';
+                    @endphp
+                    <a href="{{ $tabHref }}"
+                       @if ($tab === $key) aria-current="page" @endif
+                       class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors {{ $tab === $key ? $activeTabClass : 'text-gray-400 hover:text-white hover:bg-gray-800' }}">
+                        <span>{{ $meta['label'] }}</span>
+                        @if ($meta['count'] !== null)
+                            <span class="px-1.5 py-0.5 rounded-full text-[11px] tabular-nums {{ $tab === $key ? 'bg-violet-500/30 text-violet-100' : 'bg-gray-800 text-gray-400' }}">
+                                {{ $meta['count'] }}
+                            </span>
+                        @endif
+                    </a>
+                @endforeach
+                @if ($isSuperadminMode)
+                        </div>
+                    </details>
+                @endif
             @endforeach
         </nav>
 

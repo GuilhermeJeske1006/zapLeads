@@ -99,7 +99,7 @@ class CreateTenantWizard extends Component
     public bool $createKnowledgeBase = true;
     public bool $agentEngineAtivo = true;
     public bool $botAtivo = true;
-    public bool $agencyDraft = false;
+    public bool $agencyDraft = true;
     public string $monthlyAgentRunsLimit = '';
     public string $monthlyDelegationsLimit = '';
     public string $monthlyCostUsdLimit = '';

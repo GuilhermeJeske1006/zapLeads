@@ -16,7 +16,7 @@ $context = stream_context_create(['http' => [
 $body = @file_get_contents($url, false, $context);
 $data = $body === false ? null : json_decode($body, true);
 if (($data['healthy'] ?? false) !== true) {
-    fwrite(STDERR, "ZapLeads operational health check failed.\n");
+    fwrite(STDERR, "FA labs operational health check failed.\n");
     exit(1);
 }
-fwrite(STDOUT, "ZapLeads operational health check passed.\n");
+fwrite(STDOUT, "FA labs operational health check passed.\n");

@@ -21,7 +21,7 @@ class OperationAlert extends Notification
     {
         $kind = explode(':', $this->incident->key, 2)[0];
         $mail = (new MailMessage)
-            ->subject(__('operations.alert_subject'))
+            ->subject(__('operations.alert_subject', ['app' => config('app.name', 'FA labs')]))
             ->line(__("operations.incident_{$kind}"));
 
         $conversationId = (int) ($this->incident->details['conversation_id'] ?? 0);

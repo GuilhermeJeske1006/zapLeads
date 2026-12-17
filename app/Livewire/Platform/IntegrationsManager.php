@@ -40,6 +40,12 @@ class IntegrationsManager extends Component
     public string $intAuthType = Integration::AUTH_NONE;
     public string $intAuthHeader = '';
     public string $intSecretToken = '';
+    public string $intUsername = '';
+
+    public function updatedIntAuthType(): void
+    {
+        $this->reset('intUsername', 'intSecretToken', 'intAuthHeader');
+    }
     public string $intHealthPath = '/health';
 
     // Tool form
@@ -48,6 +54,11 @@ class IntegrationsManager extends Component
     public string $toolHandlerType = Tool::HANDLER_INTERNAL;
     public ?int $toolIntegrationId = null;
     public string $toolHttpMethod = 'GET';
+    public string $toolMapping = '{}';
+    public string $responseMapping = '{}';
+    public string $sampleInput = '{}';
+    public string $samplePreview = '';
+
     public string $toolHttpPath = '/';
     public string $toolInternalAction = 'search_contacts';
     public string $toolRisk = Tool::RISK_READ_ONLY;
@@ -139,7 +150,7 @@ class IntegrationsManager extends Component
         $this->intAuthType = $draft['auth_type'];
         $this->intAuthHeader = $draft['auth_header'];
         $this->intHealthPath = $draft['health_path'];
-        $this->reset('intSecretToken', 'editingIntegrationId');
+        $this->reset('intUsername', 'intSecretToken', 'editingIntegrationId');
         $this->aiIntegrationDraft = true;
         $this->feedback = 'Revise a integração abaixo. Complete a URL e a credencial nos campos próprios.';
     }
@@ -151,6 +162,7 @@ class IntegrationsManager extends Component
             return;
         }
 
+        $this->reset('responseMapping', 'toolMapping', 'sampleInput', 'samplePreview');
         $this->toolName = $draft['name'];
         $this->toolDescription = $draft['description'];
         $this->toolHandlerType = $draft['handler'];
@@ -183,6 +195,9 @@ class IntegrationsManager extends Component
             $credentials = ['token' => trim($this->intSecretToken)];
         } elseif ($this->intAuthType === Integration::AUTH_API_KEY && trim($this->intSecretToken) !== '') {
             $credentials = ['api_key' => trim($this->intSecretToken)];
+        } elseif ($this->intAuthType === Integration::AUTH_BASIC && ($this->intUsername !== '' || $this->intSecretToken !== '')) {
+            $this->validate(['intUsername' => ['required', 'max:255', 'not_regex:/:/'], 'intSecretToken' => 'required']);
+            $credentials = ['username' => trim($this->intUsername), 'password' => $this->intSecretToken];
         }
 
         $attributes = [
@@ -218,7 +233,7 @@ class IntegrationsManager extends Component
         }
 
         try {
-            $integration = app(IntegrationHub::class)->createIntegration($this->empresa, $attributes + ['ativo' => !$this->aiIntegrationDraft]);
+            $integration = app(IntegrationHub::class)->createIntegration($this->empresa, $attributes + ['ativo' => false]);
         } catch (InvalidArgumentException $e) {
             $this->addError('intBaseUrl', $e->getMessage());
 
@@ -234,12 +249,10 @@ class IntegrationsManager extends Component
             context: ['nome' => $integration->nome, 'auth_type' => $integration->auth_type],
         );
 
-        $this->reset('intNome', 'intBaseUrl', 'intAuthHeader', 'intSecretToken');
+        $this->reset('intNome', 'intBaseUrl', 'intAuthHeader', 'intUsername', 'intSecretToken');
         $this->intAuthType = Integration::AUTH_NONE;
         $this->intHealthPath = '/health';
-        $this->feedback = $this->aiIntegrationDraft
-            ? "Integração '{$integration->nome}' salva pausada. Teste a conexão antes de ativar."
-            : "Integração '{$integration->nome}' cadastrada com credenciais criptografadas.";
+        $this->feedback = "Integração '{$integration->nome}' salva pausada. Teste a conexão antes de ativar.";
         $this->reset('aiIntegrationDraft');
     }
 
@@ -254,13 +267,13 @@ class IntegrationsManager extends Component
         $this->intAuthType = (string) $integration->auth_type;
         $this->intAuthHeader = (string) ($integration->auth_header ?? '');
         $this->intHealthPath = (string) ($integration->health_path ?? '');
-        $this->intSecretToken = '';
+        $this->reset('intUsername', 'intSecretToken');
         $this->resetErrorBag();
     }
 
     public function cancelIntegrationEdit(): void
     {
-        $this->reset('editingIntegrationId', 'intNome', 'intBaseUrl', 'intAuthHeader', 'intSecretToken', 'aiIntegrationDraft');
+        $this->reset('editingIntegrationId', 'intNome', 'intBaseUrl', 'intAuthHeader', 'intUsername', 'intSecretToken', 'aiIntegrationDraft');
         $this->intAuthType = Integration::AUTH_NONE;
         $this->intHealthPath = '/health';
         $this->resetErrorBag();
@@ -285,6 +298,7 @@ class IntegrationsManager extends Component
         }
 
         $this->intNome = $draft['name'];
+        $this->reset('intUsername', 'intSecretToken');
         $this->intBaseUrl = $draft['base_url'] ?: $this->intBaseUrl;
         $this->intAuthType = $draft['auth_type'];
         $this->intAuthHeader = $draft['auth_header'];
@@ -328,6 +342,9 @@ class IntegrationsManager extends Component
         $operation = (array) $tool->operation;
         $this->editingToolId = $tool->id;
         $this->aiToolDraft = false;
+        $this->reset('sampleInput', 'samplePreview');
+        $this->responseMapping = json_encode((object) ($operation['response_mapping'] ?? []), JSON_THROW_ON_ERROR);
+        $this->toolMapping = json_encode((object) ($operation['mapping'] ?? []), JSON_THROW_ON_ERROR);
         $this->toolName = $tool->name;
         $this->toolDescription = (string) $tool->description;
         $this->toolHandlerType = (string) $tool->handler_type;
@@ -342,7 +359,7 @@ class IntegrationsManager extends Component
 
     public function cancelToolEdit(): void
     {
-        $this->reset('editingToolId', 'toolName', 'toolDescription', 'toolHandlerType', 'toolIntegrationId', 'toolHttpMethod',
+        $this->reset('responseMapping', 'toolMapping', 'sampleInput', 'samplePreview', 'editingToolId', 'toolName', 'toolDescription', 'toolHandlerType', 'toolIntegrationId', 'toolHttpMethod',
             'toolHttpPath', 'toolInternalAction', 'toolRisk', 'toolInputSchemaJson', 'aiToolDraft');
         $this->resetErrorBag();
     }
@@ -421,6 +438,7 @@ class IntegrationsManager extends Component
     public function loadToolPreset(string $name): void
     {
         $this->authorizeAdmin();
+        $this->reset('responseMapping', 'toolMapping', 'sampleInput', 'samplePreview');
         $preset = ToolPresets::definitions()[$name] ?? null;
         abort_unless($preset, 404);
 
@@ -438,6 +456,26 @@ class IntegrationsManager extends Component
         $this->resetErrorBag();
     }
 
+    public function previewTool(int $id): void
+    {
+        $this->authorizeAdmin();
+        $this->samplePreview = '';
+        $this->resetValidation('sampleInput');
+        $tool = $this->empresa->tools()->where('handler_type', Tool::HANDLER_HTTP)->findOrFail($id);
+        $input = json_decode($this->sampleInput, true);
+        if (!is_array($input) || !str_starts_with(trim($this->sampleInput), '{')) {
+            $this->addError('sampleInput', 'Informe um objeto JSON de exemplo.');
+
+            return;
+        }
+        try {
+            $preview = app(ToolExecutor::class)->previewHttp($tool, $input);
+            $this->samplePreview = $tool->name.' · '.json_encode($preview, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        } catch (InvalidArgumentException $e) {
+            $this->addError('sampleInput', $e->getMessage());
+        }
+    }
+
     public function registerTool(): void
     {
         $this->authorizeAdmin();
@@ -448,8 +486,20 @@ class IntegrationsManager extends Component
             return;
         }
 
+        $mapping = json_decode($this->toolMapping, true);
+        if ($this->toolHandlerType === Tool::HANDLER_HTTP && (!is_array($mapping) || !str_starts_with(trim($this->toolMapping), '{'))) {
+            $this->addError('toolMapping', 'Use um objeto JSON para mapear campos.');
+
+            return;
+        }
+        $responseMapping = json_decode($this->responseMapping, true);
+        if ($this->toolHandlerType === Tool::HANDLER_HTTP && (!is_array($responseMapping) || !str_starts_with(trim($this->responseMapping), '{'))) {
+            $this->addError('responseMapping', 'Informe um objeto JSON com os campos de retorno.');
+
+            return;
+        }
         $operation = $this->toolHandlerType === Tool::HANDLER_HTTP
-            ? ['method' => $this->toolHttpMethod, 'path' => $this->toolHttpPath]
+            ? ['method' => $this->toolHttpMethod, 'path' => $this->toolHttpPath, 'mapping' => $mapping, 'response_mapping' => $responseMapping]
             : ['action' => $this->toolInternalAction];
 
         if ($this->editingToolId) {
@@ -525,7 +575,16 @@ class IntegrationsManager extends Component
     {
         $this->authorizeAdmin();
         $integration = $this->empresa->integrations()->findOrFail($integrationId);
-        $integration->update(['ativo' => !$integration->ativo]);
+        if (!$integration->ativo && (!$integration->last_test_ok
+            || ($integration->auth_type !== Integration::AUTH_NONE && !$integration->authHeaders()))) {
+            $this->feedback = 'Configure as credenciais e teste a conexão antes de ativar.';
+
+            return;
+        }
+        $this->empresa->integrations()->whereKey($integrationId)
+            ->when(!$integration->ativo, fn ($query) => $query->where('last_test_ok', true))
+            ->update(['ativo' => !$integration->ativo]);
+        $integration->refresh();
         $this->feedback = $integration->ativo ? "Integração '{$integration->nome}' ativada." : "Integração '{$integration->nome}' pausada.";
     }
 

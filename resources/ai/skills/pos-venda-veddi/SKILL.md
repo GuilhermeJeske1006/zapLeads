@@ -22,7 +22,7 @@ Sem dado necessário, trate-o como desconhecido. Não deduza contratação pelo 
 - Na implantação, escolha uma tarefa pequena ligada ao objetivo, usando instrução aprovada para o módulo e versão. Confira o resultado antes de avançar.
 - Para teste, use procedimento e ambiente adequados. Não gere cobrança, emissão fiscal ou pedido real sem autorização específica.
 - Com dados atuais de uso, diferencie sinal observado de hipótese. Sem telemetria, pergunte pela experiência.
-- Cobrança exige fonte financeira correta e contrato. Não confunda a assinatura do cliente Veddi com o billing do ZapLeads.
+- Cobrança exige fonte financeira correta e contrato. Não confunda a assinatura do cliente Veddi com o billing da FA labs.
 - Expansão exige necessidade declarada, condições confirmadas e operação sem bloqueio. Não ofereça adicional em reclamação ou cancelamento.
 
 ## Resposta ao cliente

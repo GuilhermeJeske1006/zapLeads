@@ -54,6 +54,7 @@ class ProspectingWizard extends Component
     public ?int $searchId = null;
 
     // Passo 1 — perfil
+    public bool $saveProfile = false;
     public string $descricaoEmpresa = '';
 
     /** @var list<string> */
@@ -264,11 +265,15 @@ class ProspectingWizard extends Component
         }
 
         // The ICP lives in Minha Empresa → Vendas; a search only fills it the first time.
+        if ($this->saveProfile) {
+            $this->validate(['descricaoEmpresa' => 'max:1000']);
+        }
         $this->empresa->update(array_filter([
-            'descricao_empresa' => $this->empresa->descricao_empresa ? null : $this->descricaoEmpresa,
-            'tipo_cliente_alvo' => $this->empresa->tipo_cliente_alvo ? null : implode(', ', $this->tiposCliente),
+            'descricao_empresa' => !$this->saveProfile && $this->empresa->descricao_empresa ? null : $this->descricaoEmpresa,
+            'tipo_cliente_alvo' => !$this->saveProfile && $this->empresa->tipo_cliente_alvo ? null : implode(', ', $this->tiposCliente),
         ]));
 
+        $this->saveProfile = false;
         $custom = $this->onde === 'outro';
 
         $this->start(ProspectingSearch::create([
@@ -651,7 +656,7 @@ class ProspectingWizard extends Component
     private static function cleanTipos(array $tipos): array
     {
         return array_values(array_unique(array_filter(array_map(
-            fn ($tipo) => mb_substr(trim((string) $tipo), 0, 80),
+            fn ($tipo) => trim((string) $tipo),
             $tipos,
         ), fn (string $tipo) => $tipo !== '')));
     }

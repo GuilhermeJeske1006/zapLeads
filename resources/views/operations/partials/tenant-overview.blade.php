@@ -72,20 +72,24 @@
         <div>
             <h2 class="text-sm font-semibold text-white">Status de Automação ({{ $roleLabels[$role] ?? $role }})</h2>
             <p class="text-xs text-gray-400 mt-1">
-                {{ $usage['kill_switch_active'] ? __('Kill switch do tenant ATIVO') : __('Operação normal') }} ·
-                Taxa de sucesso: {{ $metrics['agents']['success_rate_pct'] }}% ·
+                {{ $usage['kill_switch_active'] ? __('Automações pausadas') : __('Operação normal') }} ·
+                @if ($metrics['agents']['success_rate_pct'] === null)
+                    {{ __('Sem execuções') }}
+                @else
+                    Taxa de sucesso: {{ $metrics['agents']['success_rate_pct'] }}% ·
                 Latência média: {{ $metrics['agents']['avg_latency_ms'] }}ms
+                @endif
             </p>
         </div>
         @if ($canAdmin)
             <form method="POST" action="{{ route('tenant.operations.kill-switch') }}"
-                  data-confirm="{{ $usage['kill_switch_active'] ? __('Retomar a automação de agentes, ferramentas e workflows desta empresa?') : __('Acionar o Kill Switch desta empresa? Isso interrompe agentes, ferramentas e workflows imediatamente.') }}"
+                  data-confirm="{{ $usage['kill_switch_active'] ? __('Retomar a automação de agentes, ferramentas e workflows desta empresa?') : __('Pausar agentes, ferramentas e fluxos desta empresa agora?') }}"
                   data-confirm-tone="{{ $usage['kill_switch_active'] ? 'primary' : 'danger' }}"
-                  data-confirm-action="{{ $usage['kill_switch_active'] ? __('Retomar Automação') : __('Acionar Kill Switch') }}">
+                  data-confirm-action="{{ $usage['kill_switch_active'] ? __('Retomar Automação') : __('Pausar automações') }}">
                 @csrf
                 <input type="hidden" name="action" value="{{ $usage['kill_switch_active'] ? 'resume' : 'halt' }}">
                 <button type="submit" class="px-4 py-2 rounded-xl text-sm font-medium {{ $usage['kill_switch_active'] ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-red-600 hover:bg-red-500' }} text-white">
-                    {{ $usage['kill_switch_active'] ? __('Retomar Automação') : __('Acionar Kill Switch') }}
+                    {{ $usage['kill_switch_active'] ? __('Retomar Automação') : __('Pausar automações') }}
                 </button>
             </form>
         @endif

@@ -243,6 +243,11 @@ class AgentsManager extends Component
     {
         $this->authorizeAdmin();
         $next = !(bool) $this->empresa->agent_engine_ativo;
+        if ($next && !config('agents.engine_enabled')) {
+            $this->feedback = 'Motor indisponível na plataforma. A empresa permanece no bot legado.';
+
+            return;
+        }
         $this->empresa->update(['agent_engine_ativo' => $next]);
         $this->empresa->refresh();
 

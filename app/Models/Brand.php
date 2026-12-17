@@ -59,7 +59,7 @@ class Brand extends Model
     {
         return $this->logo_path
             ? Storage::disk('public')->url($this->logo_path)
-            : asset('brand/logo.png');
+            : asset('brand/logo.svg');
     }
 
     public function faviconUrl(): string

@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Log;
  */
 class SafeHttp
 {
-    public const AGENT = 'ZapLeadsBot';
+    public const AGENT = 'FALabsBot';
     public const MAX_BYTES = 1_048_576;
 
     private const MAX_REDIRECTS = 3;

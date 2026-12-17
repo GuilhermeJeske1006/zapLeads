@@ -21,6 +21,7 @@ class CustomFieldService
         string $fieldType,
         ?array $options = null,
         bool $required = false,
+        bool $createOnly = false,
     ): CustomFieldDefinition {
         if (!in_array($entityType, CustomFieldDefinition::ENTITIES, true)) {
             throw new InvalidArgumentException("entity_type inválido: {$entityType}");
@@ -35,16 +36,24 @@ class CustomFieldService
             throw new InvalidArgumentException('Campo enum exige lista não vazia em options.');
         }
 
-        return CustomFieldDefinition::updateOrCreate(
-            ['empresa_id' => $empresa->id, 'entity_type' => $entityType, 'key' => $key],
-            [
-                'label' => mb_substr(trim($label), 0, 100),
-                'field_type' => $fieldType,
-                'options' => $fieldType === 'enum' ? array_values($options) : null,
-                'required' => $required,
-                'ativo' => true,
-            ],
-        );
+        $identity = ['empresa_id' => $empresa->id, 'entity_type' => $entityType, 'key' => $key];
+        $attributes = [
+            'label' => mb_substr(trim($label), 0, 100),
+            'field_type' => $fieldType,
+            'options' => $fieldType === 'enum' ? array_values($options) : null,
+            'required' => $required,
+            'ativo' => true,
+        ];
+        if (!$createOnly) {
+            return CustomFieldDefinition::updateOrCreate($identity, $attributes);
+        }
+
+        $field = CustomFieldDefinition::firstOrCreate($identity, $attributes);
+        if (!$field->wasRecentlyCreated) {
+            throw new InvalidArgumentException("Já existe o campo {$field->label}. Use Editar para revisar a definição.");
+        }
+
+        return $field;
     }
 
     public function set(Empresa $empresa, string $entityType, int $entityId, string $key, mixed $value): CustomFieldValue

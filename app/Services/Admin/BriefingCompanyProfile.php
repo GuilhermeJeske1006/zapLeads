@@ -12,7 +12,7 @@ final class BriefingCompanyProfile
     public const TEXT_LIMITS = [
         'endereco' => 255,
         'nome_vendedor' => 80,
-        'tipo_cliente_alvo' => 255,
+        'tipo_cliente_alvo' => 818,
         'oferta_principal' => 255,
         'problema_que_resolve' => 1000,
         'diferencial' => 1000,

@@ -62,7 +62,7 @@ class ObservabilityService
         $p95Latency = $latencies->isNotEmpty()
             ? (int) $latencies[(int) min($latencies->count() - 1, floor($latencies->count() * 0.95))]
             : 0;
-        $successRate = $totalRuns > 0 ? round(($succeededRuns / $totalRuns) * 100, 2) : 100.0;
+        $successRate = $totalRuns > 0 ? round(($succeededRuns / $totalRuns) * 100, 2) : null;
 
         $byAgent = $runs->groupBy('agent_id')->map(fn ($group, $agentId) => [
             'agent_id' => $agentId ? (int) $agentId : null,

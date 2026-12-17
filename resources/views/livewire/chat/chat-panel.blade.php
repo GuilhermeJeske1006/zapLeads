@@ -403,7 +403,7 @@ function chatNotifications() {
             if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
                 const notif = new Notification(conv.display_name, {
                     body: conv.last_message,
-                    icon: '/favicon.ico',
+                    icon: '/favicon/favicon-96x96.png',
                     tag: 'chat-' + conv.id,
                 });
                 notif.onclick = () => { window.focus(); notif.close(); };

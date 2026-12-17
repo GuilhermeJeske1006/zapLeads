@@ -51,7 +51,7 @@
         @click.outside="open = false"
         class="relative"
     >
-        <label for="empresa-whatsapp" class="ui-label">{{ __('messages.whatsapp') }}@if ($requireContactDetails)<span class="ui-required" aria-hidden="true">*</span>@endif</label>
+        <label for="empresa-whatsapp" class="ui-label">{{ __('WhatsApp público da loja') }}@if ($requireContactDetails)<span class="ui-required" aria-hidden="true">*</span>@endif</label>
 
         <div class="flex">
             {{-- Country button --}}

@@ -1,8 +1,8 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "fa-labs/platform",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
+    "description": "FA labs — Plataforma de agentes de IA, prospecção e automação no WhatsApp.",
     "keywords": ["laravel", "framework"],
     "license": "MIT",
     "require": {

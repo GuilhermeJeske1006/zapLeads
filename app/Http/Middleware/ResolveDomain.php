@@ -36,7 +36,7 @@ class ResolveDomain
         }
 
         if ($domain !== null) {
-            if (!$domain->isActive() || !$domain->brand?->ativo) {
+            if ((!$domain->isActive() && !$domain->canPreviewLocally($request)) || !$domain->brand?->ativo) {
                 abort(404);
             }
             $this->brand->set($domain, $domain->brand);

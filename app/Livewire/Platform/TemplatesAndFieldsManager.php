@@ -245,9 +245,19 @@ class TemplatesAndFieldsManager extends Component
             'fieldType' => 'required|in:' . implode(',', CustomFieldDefinition::TYPES),
         ]);
 
+        $existing = $editing ?? null;
         $options = null;
         if ($this->fieldType === 'enum') {
             $options = array_values(array_filter(array_map('trim', explode(',', $this->optionsCsv)), fn ($v) => $v !== ''));
+        }
+
+        if ($existing && ($existing->field_type !== $this->fieldType
+            || array_diff($existing->options ?? [], $options ?? []))
+            && \App\Models\CustomFieldValue::where('empresa_id', $this->empresa->id)
+                ->where('entity_type', $this->entityType)->where('field_key', $this->fieldKey)->exists()) {
+            $this->addError('fieldKey', 'Há valores salvos. Migre os dados antes de alterar o tipo ou remover opções.');
+
+            return;
         }
 
         try {
@@ -259,6 +269,7 @@ class TemplatesAndFieldsManager extends Component
                 $this->fieldType,
                 $options,
                 $this->fieldRequired,
+                createOnly: !$this->editingFieldId,
             );
         } catch (InvalidArgumentException $e) {
             $this->addError('fieldKey', $e->getMessage());
@@ -322,7 +333,13 @@ class TemplatesAndFieldsManager extends Component
             'canAdmin' => true,
             'isSuperAdmin' => true,
             'templates' => SolutionTemplate::where('ativo', true)->orderBy('id')->get(),
-            'fields' => CustomFieldDefinition::where('empresa_id', $this->empresa->id)
+            'fields' => CustomFieldDefinition::addSelect([
+                'filled_count' => \App\Models\CustomFieldValue::selectRaw('count(*)')
+                    ->whereColumn('empresa_id', 'custom_field_definitions.empresa_id')
+                    ->whereColumn('entity_type', 'custom_field_definitions.entity_type')
+                    ->whereColumn('field_key', 'custom_field_definitions.key')
+                    ->whereNotNull('value_json->v'),
+            ])->where('empresa_id', $this->empresa->id)
                 ->orderBy('entity_type')
                 ->orderBy('key')
                 ->get(),

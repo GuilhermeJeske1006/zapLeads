@@ -85,15 +85,14 @@
                 </select>
             </div>
 
-            <label class="flex items-center gap-2 text-sm text-gray-200 cursor-pointer pb-2">
-                <input wire:model.live="filterNearby" type="checkbox" class="w-4 h-4 accent-green-500">
-                {{ __('messages.nearby') }}
-            </label>
-
-            <label class="flex items-center gap-2 text-sm text-gray-200 cursor-pointer pb-2">
-                <input wire:model.live="geoFilterEnabled" type="checkbox" class="w-4 h-4 accent-amber-500">
-                {{ __('messages.filter_by_place') }}
-            </label>
+            <div>
+                <label for="leads-distance" class="ui-label">{{ __('Distância') }}</label>
+                <select id="leads-distance" class="ui-control" wire:change="changeDistance($event.target.value)">
+                    <option value="" @selected(!$filterNearby && !$geoFilterEnabled)>{{ __('Sem filtro') }}</option>
+                    <option value="company" @selected($filterNearby)>{{ __('Raio da empresa') }}</option>
+                    <option value="map" @selected($geoFilterEnabled)>{{ __('Outro local') }}</option>
+                </select>
+            </div>
 
             @if ($hasFilters)
                 <button type="button" wire:click="limparFiltros"
@@ -147,6 +146,11 @@
         </div>
     </div>
 
+    <label class="inline-flex min-h-11 items-center gap-2 text-sm text-gray-200">
+        <input type="checkbox" wire:model.live="missingPhone" class="rounded">
+        {{ __('Sem telefone válido') }}
+    </label>
+
     {{-- Lista --}}
     <div class="ui-card overflow-hidden p-0">
 
@@ -165,7 +169,11 @@
                     <p class="text-xs text-gray-400">
                         {{ collect([$lead->municipio(), $lead->distancia_km ? number_format($lead->distancia_km, 1, ',', '') . ' km' : null])->filter()->join(' · ') }}
                     </p>
+                    @unless ($lead->telefone_e164)
+                        <span class="text-xs text-amber-300">{{ __('Sem telefone válido') }}</span>
+                    @endunless
                     <x-lead-company :lead="$lead" />
+                    @include('livewire.leads.next-task')
                     <div class="flex flex-wrap items-center gap-2">
                         <x-lead-status :status="$lead->status" />
                         <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" :confirmed="$lead->dono_confirmado_em !== null" />
@@ -195,20 +203,39 @@
         </ul>
 
         {{-- Desktop: tabela --}}
-        <div class="hidden lg:block overflow-x-auto">
+        <div class="hidden lg:block overflow-x-auto"
+             x-data="{ phone: true, locationVisible: true, pref: 'leads.columns.{{ auth()->id() }}.{{ $empresa->id }}',
+                 init() {
+                     try {
+                         const saved = JSON.parse(localStorage.getItem(this.pref))
+                         this.phone = saved?.phone !== false
+                         this.locationVisible = saved?.locationVisible !== false
+                     } catch {}
+                 },
+                 save() {
+                     try { localStorage.setItem(this.pref, JSON.stringify({ phone: this.phone, locationVisible: this.locationVisible })) } catch {}
+                 }
+             }">
+        <details class="px-4 py-2 text-sm text-gray-200">
+            <summary class="cursor-pointer py-2">{{ __('Colunas visíveis') }}</summary>
+            <div class="flex gap-5 py-2">
+                <label><input type="checkbox" x-model="phone" @change="$nextTick(() => save())"> {{ __('messages.phone') }}</label>
+                <label><input type="checkbox" x-model="locationVisible" @change="$nextTick(() => save())"> {{ __('messages.location') }}</label>
+            </div>
+        </details>
         <table class="ui-table ui-table-compact table-fixed min-w-[700px]">
             <colgroup>
                 <col class="w-[31%]">
-                <col class="w-[20%]">
-                <col class="w-[14%]">
+                <col class="w-[20%]" x-show="phone">
+                <col class="w-[14%]" x-show="locationVisible">
                 <col class="w-[17%]">
                 <col class="w-[18%]">
             </colgroup>
             <thead>
                 <tr>
                     <th scope="col">{{ __('messages.lead') }}</th>
-                    <th scope="col">{{ __('messages.phone') }}</th>
-                    <th scope="col">{{ __('messages.location') }}</th>
+                    <th x-show="phone" scope="col">{{ __('messages.phone') }}</th>
+                    <th x-show="locationVisible" scope="col">{{ __('messages.location') }}</th>
                     <th scope="col">{{ __('messages.funnel_stage') }}</th>
                     <th scope="col">{{ __('messages.actions') }}</th>
                 </tr>
@@ -232,12 +259,13 @@
                                         <p class="text-gray-400 text-xs truncate" title="{{ $lead->endereco }}">{{ $lead->endereco }}</p>
                                     @endif
                                     <x-lead-company :lead="$lead" />
+                                    @include('livewire.leads.next-task')
                                 </div>
                             </div>
                         </td>
 
-                        <td>
-                            <span class="text-gray-300 font-mono text-xs block truncate">{{ \App\Support\Phone::display($lead->telefone, $empresa->country) ?? '—' }}</span>
+                        <td x-show="phone">
+                            <span class="text-gray-300 font-mono text-xs block truncate">{{ \App\Support\Phone::display($lead->telefone, $empresa->country) ?: __('Sem telefone válido') }}</span>
                             <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" :confirmed="$lead->dono_confirmado_em !== null" />
                             @if ($website)
                                 <a href="{{ $website }}" target="_blank" rel="noopener noreferrer nofollow" title="{{ $website }}"
@@ -245,7 +273,7 @@
                             @endif
                         </td>
 
-                        <td>
+                        <td x-show="locationVisible">
                             <p class="text-gray-300 text-xs truncate">{{ $lead->municipio() ?? '—' }}</p>
                             @if ($lead->distancia_km)
                                 <p class="text-xs {{ $lead->is_nearby ? 'text-green-300' : 'text-gray-400' }}">{{ number_format($lead->distancia_km, 1, ',', '') }} km</p>
@@ -299,7 +327,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="5" class="ui-table-empty">
+                        <td colspan="5" :colspan="3 + Number(phone) + Number(locationVisible)"  class="ui-table-empty">
                             {{ $hasFilters ? __('messages.no_lead_found') : __('messages.no_leads_yet_cta') }}
                         </td>
                     </tr>
@@ -386,9 +414,19 @@
 
                     <div>
                         <label for="add-telefone" class="ui-label">{{ __('messages.phone') }} <span class="text-red-400" aria-hidden="true">*</span></label>
-                        <input id="add-telefone" wire:model="addTelefone" type="tel" required placeholder="{{ __('messages.add_lead_phone_placeholder') }}"
+                        <input id="add-telefone" wire:model.live.blur="addTelefone" type="tel" required placeholder="{{ __('messages.add_lead_phone_placeholder') }}"
                                class="ui-control" @error('addTelefone') aria-invalid="true" @enderror>
+                        @if ($international = \App\Support\Phone::normalize($addTelefone, $empresa->country ?: 'BR'))
+                            <p class="ui-hint" aria-live="polite">{{ __('Formato internacional') }} · {{ $international }}</p>
+                        @endif
                         @error('addTelefone') <p id="add-telefone-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        @if ($matchingLeadId)
+                            <div class="mt-2 space-y-2 text-sm text-amber-200">
+                                <p>{{ __('Número já cadastrado nesta empresa.') }}</p>
+                                <button type="button" class="ui-btn ui-btn-secondary" x-on:click="$wire.fecharAddModal().then(() => $dispatch('open-lead-dossier', { id: {{ $matchingLeadId }} }))">{{ __('Abrir cadastro') }}</button>
+                                <label class="flex gap-2"><input type="checkbox" wire:model="sharedPhone">{{ __('Outro contato usa o mesmo número') }}</label>
+                            </div>
+                        @endif
                     </div>
 
                     <div>

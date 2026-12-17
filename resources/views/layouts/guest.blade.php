@@ -10,15 +10,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $brandConfig['name'] }}</title>
 
-    @if ($brand->brand()?->favicon_path)
-        <link rel="icon" href="{{ $brandConfig['favicon_url'] }}" />
-    @else
-        <link rel="icon" type="image/png" href="{{ asset('favicon/favicon-96x96.png') }}" sizes="96x96" />
-        <link rel="icon" type="image/svg+xml" href="{{ asset('favicon/favicon.svg') }}" />
-        <link rel="shortcut icon" href="{{ asset('favicon/favicon.ico') }}" />
-        <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('favicon/apple-touch-icon.png') }}" />
-        <link rel="manifest" href="{{ asset('favicon/site.webmanifest') }}" />
-    @endif
+    <x-brand-favicon />
 
     <meta name="theme-color" content="{{ $brandConfig['background_color'] }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -28,6 +20,10 @@
     <x-brand-theme />
     <style>
         html[data-theme="light"] .wl-side-panel { background-color: #eef2f7; }
+        .wl-lab-grid {
+            background-image: radial-gradient(circle, color-mix(in srgb, var(--color-gray-400) 18%, transparent) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
     </style>
 </head>
 <body class="bg-gray-950 text-gray-100 font-inter antialiased" style="background-color: var(--brand-bg, #030712);">
@@ -35,57 +31,60 @@
 
     {{-- Left Panel --}}
     <div class="wl-side-panel hidden lg:flex lg:w-1/2 bg-gray-900 border-r border-gray-800 flex-col items-center justify-center p-12 relative overflow-hidden">
-        <div class="absolute inset-0 bg-linear-to-br from-green-600/10 via-transparent to-transparent pointer-events-none"></div>
-        <div class="absolute -top-40 -right-40 w-96 h-96 bg-green-500/5 rounded-full pointer-events-none"></div>
-        <div class="absolute -bottom-40 -left-40 w-96 h-96 bg-green-500/5 rounded-full pointer-events-none"></div>
+        <div class="wl-lab-grid absolute inset-0 opacity-60 pointer-events-none"></div>
+        <div class="absolute inset-0 bg-linear-to-br from-green-600/12 via-transparent to-emerald-500/5 pointer-events-none"></div>
+        <div class="absolute -top-40 -right-40 w-96 h-96 bg-green-500/8 rounded-full blur-3xl pointer-events-none"></div>
+        <div class="absolute -bottom-40 -left-40 w-96 h-96 bg-emerald-500/6 rounded-full blur-3xl pointer-events-none"></div>
 
-        <div class="relative z-10 max-w-sm w-full">
-            <div class="flex items-center gap-4 mb-10">
-                <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class="h-12 max-w-24 object-contain shrink-0">
-                <div>
-                    <p class="wl-brand-title text-2xl font-bold text-white break-words">{{ $brandConfig['login_title'] }}</p>
-                    <p class="text-gray-400 text-sm">{{ $brandConfig['login_subtitle'] ?: __('messages.whatsapp_automation_slogan') }}</p>
+        <div class="relative z-10 max-w-md w-full">
+            <div class="flex items-center gap-4 mb-9">
+                <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class="h-12 max-w-24 object-contain shrink-0 drop-shadow-sm">
+                <div class="min-w-0">
+                    <p class="wl-brand-title text-2xl text-white break-words">
+                        <x-brand-wordmark :name="$brandConfig['login_title']" />
+                    </p>
+                    <p class="text-gray-400 text-sm mt-0.5">{{ $brandConfig['login_subtitle'] ?: __('messages.whatsapp_automation_slogan') }}</p>
                 </div>
             </div>
 
-            <p class="text-gray-300 text-base mb-10 leading-relaxed">
+            <p class="text-gray-300 text-base mb-8 leading-relaxed">
                 {{ __('messages.whatsapp_automation_full_desc') }}
             </p>
 
-            <div class="space-y-5">
-                <div class="flex items-start gap-3">
-                    <div class="w-8 h-8 bg-green-600/20 rounded-lg flex items-center justify-center shrink-0 mt-0.5">
-                        <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/>
+            <div class="space-y-3.5">
+                <div class="flex items-start gap-3.5 rounded-xl border border-gray-800/80 bg-gray-950/40 p-3.5">
+                    <div class="w-9 h-9 bg-green-600/15 border border-green-500/20 rounded-lg flex items-center justify-center shrink-0 mt-0.5">
+                        <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
                         </svg>
                     </div>
                     <div>
                         <p class="text-white text-sm font-medium">{{ __('messages.digital_catalog_feature') }}</p>
-                        <p class="text-gray-500 text-xs mt-0.5">{{ __('messages.digital_catalog_subtitle') }}</p>
+                        <p class="text-gray-400 text-xs mt-0.5 leading-relaxed">{{ __('messages.digital_catalog_subtitle') }}</p>
                     </div>
                 </div>
 
-                <div class="flex items-start gap-3">
-                    <div class="w-8 h-8 bg-green-600/20 rounded-lg flex items-center justify-center shrink-0 mt-0.5">
-                        <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div class="flex items-start gap-3.5 rounded-xl border border-gray-800/80 bg-gray-950/40 p-3.5">
+                    <div class="w-9 h-9 bg-green-600/15 border border-green-500/20 rounded-lg flex items-center justify-center shrink-0 mt-0.5">
+                        <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
                         </svg>
                     </div>
                     <div>
                         <p class="text-white text-sm font-medium">{{ __('messages.whatsapp_automation_feature') }}</p>
-                        <p class="text-gray-500 text-xs mt-0.5">{{ __('messages.whatsapp_automation_subtitle') }}</p>
+                        <p class="text-gray-400 text-xs mt-0.5 leading-relaxed">{{ __('messages.whatsapp_automation_subtitle') }}</p>
                     </div>
                 </div>
 
-                <div class="flex items-start gap-3">
-                    <div class="w-8 h-8 bg-green-600/20 rounded-lg flex items-center justify-center shrink-0 mt-0.5">
-                        <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+                <div class="flex items-start gap-3.5 rounded-xl border border-gray-800/80 bg-gray-950/40 p-3.5">
+                    <div class="w-9 h-9 bg-green-600/15 border border-green-500/20 rounded-lg flex items-center justify-center shrink-0 mt-0.5">
+                        <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
                         </svg>
                     </div>
                     <div>
                         <p class="text-white text-sm font-medium">{{ __('messages.ai_lead_capture') }}</p>
-                        <p class="text-gray-500 text-xs mt-0.5">{{ __('messages.ai_prospecting_subtitle') }}</p>
+                        <p class="text-gray-400 text-xs mt-0.5 leading-relaxed">{{ __('messages.ai_prospecting_subtitle') }}</p>
                     </div>
                 </div>
             </div>
@@ -103,8 +102,8 @@
 
         {{-- Mobile logo --}}
         <div class="lg:hidden flex items-center gap-3 mb-8">
-            <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class="h-10">
-            <span class="text-xl font-bold text-white">{{ $brandConfig['name'] }}</span>
+            <img src="{{ $brandConfig['logo_url'] }}" alt="{{ $brandConfig['name'] }}" class="h-10 max-w-16 object-contain">
+            <x-brand-wordmark :name="$brandConfig['name']" class="text-xl text-white" />
         </div>
 
         <div class="wl-auth-wrap w-full max-w-sm">

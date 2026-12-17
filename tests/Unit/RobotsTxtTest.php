@@ -10,7 +10,7 @@ class RobotsTxtTest extends TestCase
 {
     public function test_longest_rule_for_any_agent_decides(): void
     {
-        $robots = RobotsTxt::parse("User-agent: *\nDisallow: /admin\nDisallow: /contato\nAllow: /contato/fale\n", 'ZapLeadsBot');
+        $robots = RobotsTxt::parse("User-agent: *\nDisallow: /admin\nDisallow: /contato\nAllow: /contato/fale\n", SafeHttp::AGENT);
 
         $this->assertTrue($robots->allows('/'));
         $this->assertFalse($robots->allows('/admin/login'));
@@ -20,11 +20,11 @@ class RobotsTxtTest extends TestCase
 
     public function test_own_group_wins_over_any_agent(): void
     {
-        $robots = RobotsTxt::parse("User-agent: *\nDisallow:\n\nUser-agent: ZapLeadsBot\nDisallow: /\n", 'ZapLeadsBot');
+        $robots = RobotsTxt::parse("User-agent: *\nDisallow:\n\nUser-agent: FALabsBot\nDisallow: /\n", SafeHttp::AGENT);
 
         $this->assertFalse($robots->allows('/'));
-        $this->assertTrue(RobotsTxt::parse("User-agent: *\nDisallow:\n", 'ZapLeadsBot')->allows('/sobre'));
-        $this->assertTrue(RobotsTxt::parse('', 'ZapLeadsBot')->allows('/'));
+        $this->assertTrue(RobotsTxt::parse("User-agent: *\nDisallow:\n", SafeHttp::AGENT)->allows('/sobre'));
+        $this->assertTrue(RobotsTxt::parse('', SafeHttp::AGENT)->allows('/'));
     }
 
     public function test_resolves_redirect_locations(): void

@@ -23,6 +23,25 @@ class WhiteLabelDomainsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_local_preview_requires_loopback_and_never_activates_the_tenant_domain(): void
+    {
+        config(['domains.enabled' => true, 'domains.local_preview' => true]);
+        [, $empresa] = $this->userWithEmpresa();
+        $brand = Brand::create(['slug' => 'preview', 'nome' => 'Prévia', 'ativo' => true]);
+        $domain = Domain::create([
+            'hostname' => 'demo.localhost', 'brand_id' => $brand->id, 'empresa_id' => $empresa->id,
+            'tipo' => Domain::TYPE_TENANT_SUBDOMAIN, 'verification_token' => 'test',
+        ]);
+        $url = 'http://demo.localhost/brand-config';
+        $this->get($url)->assertNotFound();
+        app()->instance('env', 'local');
+        $this->get($url)->assertOk()->assertJson(['name' => 'Prévia']);
+        $this->assertFalse($domain->fresh()->isActive());
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.1'])->get($url)->assertNotFound();
+        $domain->update(['status' => Domain::STATUS_DISABLED]);
+        $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])->get($url)->assertNotFound();
+    }
+
     public function test_two_active_domains_render_different_brands_menus_and_enforce_modules_in_backend(): void
     {
         config(['domains.enabled' => true]);
@@ -408,6 +427,10 @@ class WhiteLabelDomainsTest extends TestCase
             '--tipo' => Domain::TYPE_TENANT_CUSTOM,
             '--empresa' => $empresa->id,
         ])->assertSuccessful();
+
+        $this->artisan('domains:refresh', ['--dry-run' => true])
+            ->expectsOutputToContain('cli.cliente.example (status=pending')
+            ->assertSuccessful();
 
         $domain = Domain::where('hostname', 'cli.cliente.example')->firstOrFail();
         $this->assertSame(Domain::STATUS_PENDING, $domain->status);

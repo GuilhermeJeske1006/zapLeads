@@ -10,6 +10,7 @@ $extraHosts = array_values(array_filter(array_map(
 return [
     // When false (default), unknown hosts are not rejected so existing deploys and tunnels keep working.
     // When true, every non-webhook request must match an active verified domain or an allowed platform host.
+    'local_preview' => (bool) env('WHITE_LABEL_LOCAL_PREVIEW', false),
     'enabled' => (bool) env('WHITE_LABEL_ENABLED', false),
 
     // Base platform hosts that serve the default brand without a row in the domains table.

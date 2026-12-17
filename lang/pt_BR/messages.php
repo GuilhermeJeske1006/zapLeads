@@ -332,14 +332,14 @@ return [
     'finish_setup' => 'Concluir cadastro',
 
     // Guest layout / Landing
-    'whatsapp_automation_slogan' => 'Automação WhatsApp + IA',
-    'whatsapp_automation_full_desc' => 'Gerencie seu catálogo digital, automatize o atendimento no WhatsApp e capte leads com inteligência artificial.',
-    'digital_catalog_feature' => 'Catálogo & Agentes IA',
-    'digital_catalog_subtitle' => 'Catálogo digital integrado a agentes personalizados de atendimento',
+    'whatsapp_automation_slogan' => 'Agentes de IA & Automação WhatsApp',
+    'whatsapp_automation_full_desc' => 'Orquestre agentes de IA personalizados, automatize o atendimento no WhatsApp e acelere vendas com prospecção inteligente.',
+    'digital_catalog_feature' => 'Agentes de IA & Catálogo',
+    'digital_catalog_subtitle' => 'Atendimento personalizado conectado à base de conhecimento e catálogo digital',
     'whatsapp_automation_feature' => 'Automação WhatsApp',
-    'whatsapp_automation_subtitle' => 'Campanhas e atendimento automatizado',
-    'ai_lead_capture' => 'Captação de Leads com IA',
-    'ai_prospecting_subtitle' => 'Prospecção inteligente de clientes',
+    'whatsapp_automation_subtitle' => 'Fluxos inteligentes, multi-canais e atendimento 24/7',
+    'ai_lead_capture' => 'Prospecção Inteligente com IA',
+    'ai_prospecting_subtitle' => 'Captação, qualificação e agendamento automatizado de leads',
 
     // Admin
     'no_users' => 'Nenhum usuário.',

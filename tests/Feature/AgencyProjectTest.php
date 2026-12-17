@@ -39,6 +39,61 @@ class AgencyProjectTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_studio_preserves_existing_fields_and_blocks_unavailable_engine(): void
+    {
+        [$empresa, $admin] = $this->tenant();
+        config(['agents.engine_enabled' => false]);
+        Livewire::actingAs($admin)->test(\App\Livewire\Platform\AgentsManager::class, ['empresa' => $empresa])
+            ->call('toggleEngine')->assertSee('Motor indisponível');
+        $this->assertFalse((bool) $empresa->fresh()->agent_engine_ativo);
+        $def = app(\App\Services\Templates\CustomFieldService::class)
+            ->define($empresa, 'lead', 'origem_cliente', 'Origem', 'string');
+        $def->update(['ativo' => false]);
+        Livewire::actingAs($admin)->test(\App\Livewire\Platform\TemplatesAndFieldsManager::class, ['empresa' => $empresa])
+            ->set('entityType', 'lead')->set('fieldKey', 'origem_cliente')->set('fieldLabel', 'Outra')
+            ->call('saveCustomField')->assertHasErrors('fieldKey');
+        $this->assertSame('Origem', $def->fresh()->label);
+        $this->assertFalse($def->fresh()->ativo);
+        $this->assertNull(app(\App\Services\Operations\ObservabilityService::class)->metrics([$empresa->id])['agents']['success_rate_pct']);
+    }
+
+    public function test_dashboard_requires_a_connected_channel_after_configuring_the_profile(): void
+    {
+        [$empresa, , $owner] = $this->tenant();
+        $empresa->update(['descricao_empresa' => 'Produtos para lojas', 'tipo_cliente_alvo' => 'Lojistas']);
+        $channel = $this->channel($empresa);
+        $channel->update(['status' => 'disconnected']);
+        $this->actingAs($owner)->get(route('dashboard'))->assertOk()->assertSee('Conecte o WhatsApp');
+        $channel->update(['status' => 'ready']);
+        $this->get(route('dashboard'))->assertOk()->assertDontSee('Conecte o WhatsApp');
+    }
+
+    public function test_pause_forms_work_without_an_optional_reason(): void
+    {
+        [$empresa, $admin, $owner] = $this->tenant();
+        foreach ([[$admin, 'admin.operations.kill-switch'], [$owner, 'tenant.operations.kill-switch']] as [$actor, $route]) {
+            $payload = $actor->isMasterAdmin() ? ['empresa_id' => $empresa->id] : [];
+            $this->actingAs($actor)->post(route($route), $payload + ['action' => 'halt'])->assertRedirect();
+            $this->assertTrue((bool) $empresa->fresh()->quota?->kill_switch_active);
+            $this->post(route($route), $payload + ['action' => 'resume'])->assertRedirect();
+            $this->assertFalse((bool) $empresa->fresh()->quota?->kill_switch_active);
+        }
+    }
+
+    public function test_bot_hours_are_optional_and_profile_survives_ai_review(): void
+    {
+        [$empresa, , $owner] = $this->tenant();
+        Livewire::actingAs($owner)->test(\App\Livewire\Autopilot\AutopilotPanel::class, ['empresa' => $empresa])
+            ->set('botStart', '09:00')->set('botEnd', '08:00')->call('saveBotHours')->assertHasErrors('botEnd')
+            ->set('botEnd', '18:00')->call('saveBotHours')->assertHasNoErrors();
+        $this->assertSame('09:00:00', $empresa->fresh()->bot_horario_inicio);
+        foreach ([255, 256, 284, 500, 818] as $length) {
+            $text = str_repeat('á', $length);
+            $profile = \App\Services\Admin\BriefingCompanyProfile::normalize(['tipo_cliente_alvo' => $text]);
+            $this->assertSame($text, $profile['tipo_cliente_alvo']);
+        }
+    }
+
     public function test_project_tests_version_and_gates_pilot_and_activation(): void
     {
         config(['agents.engine_enabled' => true]);
@@ -237,7 +292,7 @@ class AgencyProjectTest extends TestCase
         Livewire::actingAs($operator)->test(CreateTenantWizard::class)
             ->call('selectTemplate', 'distribuidora')->set('empresaNome', 'Atacado em revisão')
             ->set('ownerName', 'Operador Atacado')->set('ownerEmail', 'operador-atacado@example.test')
-            ->set('ownerPassword', 'SenhaSegura98765')->set('agencyDraft', true)
+            ->set('ownerPassword', 'SenhaSegura98765')->assertSet('agencyDraft', true)
             ->call('createTenant')->assertHasNoErrors()->assertSee('Abrir projeto e homologar');
 
         $empresa = Empresa::where('nome', 'Atacado em revisão')->sole();

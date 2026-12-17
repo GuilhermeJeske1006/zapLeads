@@ -139,10 +139,10 @@ class StreamlinedFlowAndAnthropicCostsTest extends TestCase
             ->set('ownerPassword', 'SenhaSegura99')
             ->call('createTenant')
             ->assertHasNoErrors()
-            ->assertSee('Empresa criada');
+            ->assertSee('Projeto criado em rascunho');
 
         $this->assertDatabaseHas('users', ['email' => 'pedro@otica.example']);
-        $this->assertDatabaseHas('empresas', ['nome' => 'Ótica Visão Rápida']);
+        $this->assertDatabaseHas('empresas', ['nome' => 'Ótica Visão Rápida', 'bot_ativo' => false, 'agent_engine_ativo' => false]);
     }
 
     public function test_agents_manager_supports_one_click_create_publish_rename_and_auto_syncs_tools(): void

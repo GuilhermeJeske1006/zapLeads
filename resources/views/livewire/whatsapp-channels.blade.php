@@ -303,6 +303,10 @@
                                         <span class="italic">{{ __('messages.whatsapp_number_pending') }}</span>
                                     @endif
                                     <span class="block text-gray-400">{{ __('messages.daily_limit_short', ['limit' => $channel->limite_diario_prospeccao]) }}</span>
+                                    @if ($channel->saude_verificada_em || $channel->limite_mensagens)
+                                        <span class="block text-xs text-gray-400">{{ __('Limite do provedor') }} · {{ $channel->limite_mensagens ?: __('Não informado') }}</span>
+                                        <span class="block text-xs text-gray-400">{{ __('Última verificação') }} · {{ $channel->saude_verificada_em?->format('d/m/Y H:i') ?? '—' }}</span>
+                                    @endif
                                 </td>
                                 <td>
                                     @if ($legacy)

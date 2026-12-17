@@ -84,6 +84,12 @@ class OperationsController extends Controller
         $search = $request->string('busca')->trim()->toString();
         $empresas = Empresa::query()
             ->with(['user:id,name,email', 'brand:id,nome'])
+            ->addSelect(['project_status' => \App\Models\AgencyProject::select('status')
+                ->whereColumn('empresa_id', 'empresas.id')->latest('id')->limit(1)])
+            ->withExists([
+                'whatsappChannels as channel_configured' => fn ($channels) => $channels->sendable(),
+                'whatsappChannels as channel_ready' => fn ($channels) => $channels->sendable()->where('status', 'ready'),
+            ])
             ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
                 ->whereLike('nome', "%{$search}%")
                 ->orWhereLike('slug', "%{$search}%")
@@ -267,14 +273,14 @@ class OperationsController extends Controller
         if (!empty($data['empresa_id'])) {
             $empresa = Empresa::findOrFail((int) $data['empresa_id']);
             if ($data['action'] === 'halt') {
-                $this->killSwitch->haltTenant($empresa, (string) ($data['reason'] ?: 'Acionado pelo superadmin'), $request->user());
+                $this->killSwitch->haltTenant($empresa, (string) ($data['reason'] ?? 'Acionado pelo superadmin'), $request->user());
             } else {
                 $this->killSwitch->resumeTenant($empresa, $request->user());
             }
         } else {
-            $scope = (string) ($data['scope'] ?: KillSwitchService::SCOPE_AGENT_ENGINE);
+            $scope = (string) ($data['scope'] ?? KillSwitchService::SCOPE_AGENT_ENGINE);
             if ($data['action'] === 'halt') {
-                $this->killSwitch->haltGlobal($scope, (string) ($data['reason'] ?: 'Acionado pelo superadmin'), $request->user());
+                $this->killSwitch->haltGlobal($scope, (string) ($data['reason'] ?? 'Acionado pelo superadmin'), $request->user());
             } else {
                 $this->killSwitch->resumeGlobal($scope, $request->user());
             }

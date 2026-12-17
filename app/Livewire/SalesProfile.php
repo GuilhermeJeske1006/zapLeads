@@ -74,7 +74,7 @@ class SalesProfile extends Component
         $this->validate([
             'nomeVendedor'       => 'nullable|string|max:80',
             'descricaoEmpresa'   => 'nullable|string|max:1000',
-            'tipoClienteAlvo'    => 'nullable|string|max:500',
+            'tipoClienteAlvo'    => 'nullable|string|max:818',
             'ofertaPrincipal'    => 'nullable|string|max:255',
             'problemaQueResolve' => 'nullable|string|max:1000',
             'diferencial'        => 'nullable|string|max:1000',

@@ -209,6 +209,7 @@ class WhiteLabelDomainFixesTest extends TestCase
         $this->get('http://portal.parceiro.example/onboarding/conta')
             ->assertOk()
             ->assertSee('começar a usar o Marca Parceira')
+            ->assertDontSee('FA labs')
             ->assertDontSee('ZapLeads');
         $this->post('http://portal.parceiro.example/register', $form)->assertRedirect();
 

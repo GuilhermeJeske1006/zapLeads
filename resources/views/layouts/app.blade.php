@@ -25,17 +25,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="app-authenticated" content="1">
-    <title>{{ $brandName }} - {{ $title ?? '' }}</title>
+    <title>{{ filled($title ?? null) ? "{$title} — {$brandName}" : $brandName }}</title>
 
-    @if ($brand->brand()?->favicon_path)
-        <link rel="icon" href="{{ $brand->faviconUrl() }}" />
-    @else
-        <link rel="icon" type="image/png" href="{{ asset('favicon/favicon-96x96.png') }}" sizes="96x96" />
-        <link rel="icon" type="image/svg+xml" href="{{ asset('favicon/favicon.svg') }}" />
-        <link rel="shortcut icon" href="{{ asset('favicon/favicon.ico') }}" />
-        <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('favicon/apple-touch-icon.png') }}" />
-        <link rel="manifest" href="{{ asset('favicon/site.webmanifest') }}" />
-    @endif
+    <x-brand-favicon />
 
     <meta name="color-scheme" content="{{ $brand->theme() }}">
     <meta name="theme-color" content="{{ $brand->backgroundColor() }}">
@@ -109,7 +101,7 @@
         {{-- Logo --}}
         <div class="sidebar-header flex items-center gap-2.5 px-4 py-4 border-b border-gray-800 min-w-0">
             <img src="{{ $companyLogo ?? $brand->logoUrl() }}" alt="" class="h-8 max-w-10 object-contain shrink-0">
-            <span class="sidebar-label text-base font-bold text-white truncate" title="{{ $brandName }}">{{ $brandName }}</span>
+            <x-brand-wordmark :name="$brandName" class="sidebar-label text-base text-white truncate" title="{{ $brandName }}" />
             <button type="button" @click="toggleSidebarCollapse()"
                     :aria-expanded="(!sidebarCollapsed).toString()"
                     aria-controls="app-sidebar"

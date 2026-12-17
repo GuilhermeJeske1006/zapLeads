@@ -17,6 +17,13 @@ use InvalidArgumentException;
  */
 class IntegrationHub
 {
+    private const CONNECTION_FIELDS = ['base_url', 'auth_type', 'auth_header', 'credentials_encrypted', 'health_path'];
+
+    private function connectionState(Integration $integration): array
+    {
+        return array_map(fn ($key) => $integration->getAttributes()[$key] ?? null, self::CONNECTION_FIELDS);
+    }
+
     public const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
     public const INTERNAL_ACTIONS = [
@@ -65,7 +72,17 @@ class IntegrationHub
             throw new InvalidArgumentException('Informe o token ou a chave novamente: a autenticação ou o domínio mudaram.');
         }
 
-        $integration->update($clean);
+        DB::transaction(function () use ($integration, $clean) {
+            $current = Integration::lockForUpdate()->findOrFail($integration->id);
+            if ($this->connectionState($current) !== $this->connectionState($integration)) {
+                throw new InvalidArgumentException('A conexão mudou. Reabra a integração antes de salvar.');
+            }
+            $current->fill($clean);
+            if ($current->isDirty(self::CONNECTION_FIELDS)) {
+                $current->fill(['last_test_ok' => null, 'last_tested_at' => null, 'last_error' => null, 'ativo' => false]);
+            }
+            $current->save();
+        });
 
         return $integration->refresh();
     }
@@ -146,6 +163,10 @@ class IntegrationHub
     /** @return array{ok: bool, status: ?int, error: ?string} */
     public function testConnection(Integration $integration): array
     {
+        if ($integration->auth_type !== Integration::AUTH_NONE && !$integration->authHeaders()) {
+            return ['ok' => false, 'status' => 0, 'error' => 'Informe as credenciais antes de testar.'];
+        }
+        $state = $this->connectionState($integration);
         $url = rtrim($integration->base_url, '/') . ($integration->health_path ?: '/');
         $result = $this->http->request(
             method: 'GET',
@@ -156,11 +177,22 @@ class IntegrationHub
         );
 
         $error = $result['error'] ? (string) LogRedactor::redact($result['error']) : null;
-        $integration->update([
-            'last_tested_at' => now(),
-            'last_test_ok' => $result['ok'],
-            'last_error' => $error ? mb_substr($error, 0, 300) : null,
-        ]);
+        $saved = DB::transaction(function () use ($integration, $state, $result, $error) {
+            $current = Integration::lockForUpdate()->find($integration->id);
+            if (!$current || $this->connectionState($current) !== $state) {
+                return false;
+            }
+
+            return $current->update([
+                'last_tested_at' => now(),
+                'last_test_ok' => $result['ok'],
+                'last_error' => $error ? mb_substr($error, 0, 300) : null,
+            ]);
+        });
+        if (!$saved) {
+            return ['ok' => false, 'status' => 0, 'error' => 'Configuração alterada. Teste novamente.'];
+        }
+        $integration->refresh();
 
         return ['ok' => $result['ok'], 'status' => $result['status'], 'error' => $error];
     }
@@ -190,6 +222,7 @@ class IntegrationHub
      */
     public function updateTool(Tool $tool, array $spec): Tool
     {
+        $this->assertNoPendingApprovals($tool->empresa_id, [$tool->id]);
         $tool->update($this->toolAttributes($tool->empresa, $spec));
 
         return $tool->refresh();
@@ -237,7 +270,36 @@ class IntegrationHub
                 throw new InvalidArgumentException("Método HTTP não permitido: {$method}");
             }
             $path = $this->validateRelativePath((string) ($operation['path'] ?? ''));
+            $mapping = $operation['mapping'] ?? [];
+            if (!is_array($mapping)) {
+                throw new InvalidArgumentException('Mapeamento inválido.');
+            }
+            $destinations = [];
+            foreach ($mapping as $from => $to) {
+                if (!isset($schema['properties'][$from]) || !is_string($to)
+                    || !preg_match('/^[a-zA-Z_][a-zA-Z0-9_-]{0,79}$/D', $to)
+                    || isset($destinations[$to]) || ($from !== $to && isset($schema['properties'][$to]))) {
+                    throw new InvalidArgumentException('Confira os nomes e destinos do mapeamento. Cada campo precisa de um destino exclusivo.');
+                }
+                $destinations[$to] = true;
+            }
+            $responseMapping = $operation['response_mapping'] ?? [];
             $operation = ['method' => $method, 'path' => $path];
+            if (!is_array($responseMapping) || count($responseMapping) > 50) {
+                throw new InvalidArgumentException('Informe até 50 campos de retorno.');
+            }
+            foreach ($responseMapping as $alias => $source) {
+                if (!is_string($alias) || !preg_match('/^[a-zA-Z_][a-zA-Z0-9_-]{0,79}$/D', $alias)
+                    || !is_string($source) || !preg_match('/^[a-zA-Z0-9_-]{1,80}(?:\.[a-zA-Z0-9_-]{1,80}){0,9}$/D', $source)) {
+                    throw new InvalidArgumentException('Confira o nome do campo e o caminho na resposta da API.');
+                }
+            }
+            if ($responseMapping) {
+                $operation['response_mapping'] = $responseMapping;
+            }
+            if ($mapping) {
+                $operation['mapping'] = $mapping;
+            }
         } else {
             $action = (string) ($operation['action'] ?? '');
             if (!in_array($action, self::INTERNAL_ACTIONS, true)) {

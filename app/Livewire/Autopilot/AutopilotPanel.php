@@ -69,6 +69,23 @@ class AutopilotPanel extends Component
 
     public int $silencioCutucar = 15;
     public int $silencioAvisar = 60;
+    public string $botStart = '';
+    public string $botEnd = '';
+
+    public function saveBotHours(): void
+    {
+        $this->validate([
+            'botStart' => 'nullable|required_with:botEnd|date_format:H:i',
+            'botEnd' => 'nullable|required_with:botStart|date_format:H:i|after:botStart',
+        ], attributes: ['botStart' => __('Início'), 'botEnd' => __('Fim')]);
+
+        $this->empresa->update([
+            'bot_horario_inicio' => $this->botStart ? $this->botStart.':00' : null,
+            'bot_horario_fim' => $this->botEnd ? $this->botEnd.':59' : null,
+        ]);
+        $this->dispatch('toast', type: 'success', message: __('messages.saved'));
+    }
+
     public int $botEsperaMin = 8;
     public int $botEsperaMax = 25;
 
@@ -111,6 +128,8 @@ class AutopilotPanel extends Component
     public function mount(): void
     {
         $e = $this->empresa;
+        $this->botStart = substr((string) $e->bot_horario_inicio, 0, 5);
+        $this->botEnd = substr((string) $e->bot_horario_fim, 0, 5);
         $this->abordagensDia = $e->piloto_abordagens_dia;
         $this->buscasDia = $e->piloto_buscas_dia;
         $this->gastoDia = (string) $e->piloto_gasto_dia_usd;

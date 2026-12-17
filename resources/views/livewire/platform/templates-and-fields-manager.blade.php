@@ -92,7 +92,7 @@
                                 <span class="text-xs text-gray-500 break-all">({{ $field->entity_type }}.{{ $field->key }})</span>
                             </div>
                             <p class="text-xs text-gray-400 break-words mt-0.5">
-                                tipo: {{ $field->field_type }}
+                                tipo: {{ $field->field_type }} · {{ $field->filled_count }} registros preenchidos
                                 @if ($field->required) · obrigatório @endif
                                 · {{ $field->ativo ? 'ativo' : 'inativo' }}
                                 @if ($field->field_type === 'enum' && !empty($field->options))

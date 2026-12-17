@@ -1,4 +1,4 @@
-# ZapLeads
+# FA labs
 
 Plataforma para agências configurarem atendimento, prospecção e automações no WhatsApp por empresa. Cada empresa tem membros e permissões próprios, agentes versionados, base de conhecimento, integrações, workflows e canais. Marcas e domínios personalizados são opcionais.
 

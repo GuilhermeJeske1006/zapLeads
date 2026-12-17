@@ -127,7 +127,13 @@
                     </p>
                     <textarea id="descricao-empresa" wire:model="descricaoEmpresa" rows="2" maxlength="2000" aria-describedby="descricao-hint"
                               placeholder="{{ __('messages.sales_descricao_placeholder') }}"
-                              class="ui-control resize-y" @error('descricaoEmpresa') aria-invalid="true" @enderror></textarea>
+                              class="ui-control resize-y" @if ($empresa->descricao_empresa || $empresa->tipo_cliente_alvo)
+                        <label class="mt-3 flex items-start gap-2 text-sm text-gray-300">
+                            <input type="checkbox" wire:model="saveProfile">
+                            {{ __('Salvar descrição e cliente ideal como padrão da empresa') }}
+                        </label>
+                    @endif
+                    @error('descricaoEmpresa') aria-invalid="true" @enderror></textarea>
                     @error('descricaoEmpresa') <p id="descricao-empresa-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                 </div>
 

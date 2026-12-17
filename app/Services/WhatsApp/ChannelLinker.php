@@ -46,7 +46,7 @@ class ChannelLinker
     {
         $token = Str::random(48);
         $hmacKey = Str::random(64);
-        $account = $this->provider->createAccount("zapleads-e{$empresa->id}-" . Str::lower(Str::random(8)), $token, $hmacKey);
+        $account = $this->provider->createAccount("falabs-e{$empresa->id}-" . Str::lower(Str::random(8)), $token, $hmacKey);
 
         $channel = $this->createChannel($empresa, $isDefault, [
             'agent_id'                 => $agentId,

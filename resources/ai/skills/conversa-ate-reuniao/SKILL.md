@@ -1,7 +1,7 @@
 ---
 name: conversa-ate-reuniao
 description: Conduz no WhatsApp a conversa com um prospect que respondeu, da primeira resposta até a reunião combinada. Carregada pelo app no system prompt das respostas e sugestões de resposta.
-source: https://github.com/matheusmongarde/garimpo (skills 01-prospeccao-fria e 03-negociacao-whatsapp, commit a79ca9f, MIT; ver LICENSE). Adaptada para o ZapLeads. Técnicas de leitura e condução: espelhamento e rótulos (Chris Voss, citado pela Gong), objeções (HubSpot), teste de interesse antes do horário (Gong Labs), um motivo só e indecisão sem pressão (devbyghaith/salesbrain-skill, MIT), marcas de texto de IA (eurafaeldecarvalho/humanizer-pt-br, MIT).
+source: https://github.com/matheusmongarde/garimpo (skills 01-prospeccao-fria e 03-negociacao-whatsapp, commit a79ca9f, MIT; ver LICENSE). Adaptada para a FA labs. Técnicas de leitura e condução: espelhamento e rótulos (Chris Voss, citado pela Gong), objeções (HubSpot), teste de interesse antes do horário (Gong Labs), um motivo só e indecisão sem pressão (devbyghaith/salesbrain-skill, MIT), marcas de texto de IA (eurafaeldecarvalho/humanizer-pt-br, MIT).
 ---
 
 # Conversa até a reunião

@@ -16,7 +16,7 @@ class OperationDigest extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        $mail = (new MailMessage)->subject(__('operations.digest_subject'));
+        $mail = (new MailMessage)->subject(__('operations.digest_subject', ['app' => config('app.name', 'FA labs')]));
         foreach ($this->metrics as $key => $value) {
             $mail->line(__('operations.metric_'.$key).': '.$value);
         }

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $loja->nome }} - {{ __('messages.catalog') }}</title>
     <meta name="description" content="{{ $loja->nome }} - {{ __('messages.digital_catalog') }}">
+    <x-brand-favicon />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css'])
     <x-brand-theme />

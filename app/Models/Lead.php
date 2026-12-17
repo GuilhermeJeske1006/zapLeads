@@ -143,6 +143,13 @@ class Lead extends Model
         return $this->hasMany(Meeting::class);
     }
 
+    public function openTasks(): HasMany
+    {
+        return $this->hasMany(OpportunityTask::class)->where('status', 'open')
+            ->orderByRaw('CASE WHEN due_at IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('due_at')->orderBy('id');
+    }
+
     public function contacts(): HasMany
     {
         return $this->hasMany(LeadContact::class);

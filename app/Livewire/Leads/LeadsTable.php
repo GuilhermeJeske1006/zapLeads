@@ -3,6 +3,8 @@
 namespace App\Livewire\Leads;
 
 use App\Models\Lead;
+use App\Support\Phone;
+use Illuminate\Support\Facades\Cache;
 use App\Models\Empresa;
 use App\Models\WhatsAppChannel;
 use App\Services\GeoService;
@@ -35,6 +37,9 @@ class LeadsTable extends Component
     public bool $showAddModal = false;
     public string $addNome = '';
     public string $addTelefone = '';
+    #[Locked]
+    public ?int $matchingLeadId = null;
+    public bool $sharedPhone = false;
     public string $addStatus = 'novo';
     public string $addCidade = '';
     public string $addEndereco = '';
@@ -69,6 +74,14 @@ class LeadsTable extends Component
     #[Url(as: 'proximo')]
     public bool $filterNearby = false;
 
+    #[Url(as: 'sem_telefone')]
+    public bool $missingPhone = false;
+
+    public function updatingMissingPhone(): void
+    {
+        $this->resetPage();
+    }
+
     #[Url(as: 'score')]
     public string $filterMinScore = '';
 
@@ -94,6 +107,13 @@ class LeadsTable extends Component
 
     public function updatingFilterCnpj(): void
     {
+        $this->resetPage();
+    }
+
+    public function changeDistance(string $mode): void
+    {
+        $this->filterNearby = $mode === 'company';
+        $this->geoFilterEnabled = $mode === 'map';
         $this->resetPage();
     }
 
@@ -142,6 +162,7 @@ class LeadsTable extends Component
         $this->filterStatus = '';
         $this->filterSource = '';
         $this->filterProspectingSearchId = '';
+        $this->missingPhone = false;
         $this->filterNearby = false;
         $this->filterCnpj = '';
         $this->filterMinScore = '';
@@ -267,6 +288,7 @@ class LeadsTable extends Component
     {
         $this->addNome     = '';
         $this->addTelefone = '';
+        $this->reset('matchingLeadId', 'sharedPhone');
         $this->addStatus   = 'novo';
         $this->addCidade   = '';
         $this->addEndereco = '';
@@ -278,6 +300,17 @@ class LeadsTable extends Component
     public function fecharAddModal(): void
     {
         $this->showAddModal = false;
+    }
+
+    public function updatedAddTelefone(): void
+    {
+        $this->reset('matchingLeadId', 'sharedPhone');
+        $this->resetValidation('addTelefone');
+        $phone = Phone::normalize($this->addTelefone, $this->empresa->country ?: 'BR');
+        if ($phone) {
+            $this->matchingLeadId = Lead::where('empresa_id', $this->empresa->id)
+                ->where('telefone_e164', $phone)->value('id');
+        }
     }
 
     public function salvarLead(): void
@@ -299,16 +332,45 @@ class LeadsTable extends Component
             'addWebsite.url'       => __('messages.url_invalid'),
         ]);
 
-        Lead::create([
-            'empresa_id' => $this->empresa->id,
-            'nome'       => $this->addNome,
-            'telefone'   => preg_replace('/\D/', '', $this->addTelefone),
-            'status'     => $this->addStatus,
-            'cidade'     => $this->addCidade ?: null,
-            'endereco'   => $this->addEndereco ?: null,
-            'website'    => $this->addWebsite ?: null,
-            'source'     => 'manual',
-        ]);
+        $phone = Phone::normalize($this->addTelefone, $this->empresa->country ?: 'BR');
+        if (!$phone || preg_match('/[^\d\s()+.-]/u', $this->addTelefone)) {
+            $this->addError('addTelefone', __('Informe um telefone válido com DDD.'));
+
+            return;
+        }
+
+        $lock = Cache::lock('manual-lead:'.$this->empresa->id.':'.hash('sha256', $phone), 15);
+        if (!$lock->get()) {
+            $this->addError('addTelefone', __('Cadastro em andamento. Aguarde e tente novamente.'));
+
+            return;
+        }
+        try {
+            $matches = Lead::where('empresa_id', $this->empresa->id)
+                ->where('telefone_e164', $phone)->get(['id', 'nome']);
+            $name = mb_strtolower(trim($this->addNome));
+            $same = $matches->first(fn ($lead) => mb_strtolower(trim($lead->nome)) === $name);
+            if ($same || ($matches->isNotEmpty() && (!$this->sharedPhone || !$matches->contains($this->matchingLeadId)))) {
+                $this->matchingLeadId = ($same ?? $matches->first())->id;
+                $this->addError('addTelefone', $same ? __('Este contato já existe.') : __('Confira o contato que já usa este número.'));
+
+                return;
+            }
+
+            Lead::create([
+                'empresa_id' => $this->empresa->id,
+                'nome' => trim($this->addNome),
+                'telefone' => ltrim($phone, '+'),
+                'telefone_e164' => $phone,
+                'status' => $this->addStatus,
+                'cidade' => $this->addCidade ?: null,
+                'endereco' => $this->addEndereco ?: null,
+                'website' => $this->addWebsite ?: null,
+                'source' => 'manual',
+            ]);
+        } finally {
+            $lock->release();
+        }
 
         $this->showAddModal = false;
         $this->dispatch('toast', type: 'success', message: __('messages.lead_added'));
@@ -352,6 +414,7 @@ class LeadsTable extends Component
             ->when(isset(self::ORIGENS[$this->filterSource]), fn ($q) => $q->whereIn('source', self::ORIGENS[$this->filterSource]))
             ->when($this->filterProspectingSearchId !== '', fn ($q) => $q->where('prospecting_search_id', (int) $this->filterProspectingSearchId))
             ->when($this->filterCnpj === 'ambiguo', fn ($q) => $q->where('cnpj_match_status', 'ambiguo'))
+            ->when($this->missingPhone, fn ($q) => $q->whereNull('telefone_e164'))
             ->when($this->filterNearby, fn ($q) => $q->where('is_nearby', true))
             ->when($this->filterMinScore !== '', fn ($q) => $q->where('lead_score', '>=', (int) $this->filterMinScore));
 
@@ -415,10 +478,14 @@ class LeadsTable extends Component
                 ->paginate(20);
         }
 
+        $leads->getCollection()->load(['openTasks' => fn ($tasks) => $tasks
+            ->where('empresa_id', $this->empresa->id)->limit(1)]);
+
         $hasFilters = $this->search
             || $this->filterStatus
             || $this->filterSource
             || $this->filterProspectingSearchId !== ''
+            || $this->missingPhone
             || $this->filterNearby
             || $this->filterCnpj !== ''
             || $this->filterMinScore !== ''

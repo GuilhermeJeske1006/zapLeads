@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="fa-bg" x1="12" y1="8" x2="116" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#111C2E"/>
+      <stop offset="55%" stop-color="#0A1220"/>
+      <stop offset="100%" stop-color="#060B14"/>
+    </linearGradient>
+    <radialGradient id="fa-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(100 24) rotate(135) scale(86)">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#10B981" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fa-rim" x1="120" y1="8" x2="16" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.55"/>
+      <stop offset="45%" stop-color="#1E293B" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#334155" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="fa-f" x1="26" y1="34" x2="54" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#DCE4F0"/>
+    </linearGradient>
+    <linearGradient id="fa-a" x1="78" y1="32" x2="96" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6EE7B7"/>
+      <stop offset="48%" stop-color="#22C55E"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="fa-bar" x1="65" y1="73" x2="92" y2="73" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A7F3D0"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Squircle container -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#fa-bg)"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#fa-glow)"/>
+  <rect x="5" y="5" width="118" height="118" rx="27" stroke="url(#fa-rim)" stroke-width="2"/>
+
+  <!-- Geometric F + A monogram optically centered -->
+  <g transform="translate(-1.5, 0)">
+    <!-- Geometric F with parallel diagonal cuts matching the A slope -->
+    <path fill="url(#fa-f)" d="
+      M 25 36 C 25 34.895 25.895 34 27 34
+      L 63.2 34
+      L 59.1 45
+      L 37 45
+      L 37 57.5
+      L 54.4 57.5
+      L 50.6 68
+      L 37 68
+      L 37 92 C 37 93.105 36.105 94 35 94
+      L 27 94 C 25.895 94 25 93.105 25 92
+      Z
+    "/>
+
+    <!-- Geometric A (apex chevron) -->
+    <path fill="url(#fa-a)" d="
+      M 73.5 34
+      L 84.5 34
+      L 106.5 92 C 106.9 93.05 106.12 94 105 94
+      L 95.8 94 C 94.95 94 94.18 93.48 93.88 92.68
+      L 79 51.5
+      L 64.12 92.68 C 63.82 93.48 63.05 94 62.2 94
+      L 53 94 C 51.88 94 51.1 93.05 51.5 92
+      Z
+    "/>
+
+    <!-- Lab signal crossbar inside A -->
+    <rect x="69" y="70" width="20" height="8.5" rx="4.25" fill="url(#fa-bar)"/>
+  </g>
+
+  <!-- Precision lab node accent -->
+  <circle cx="99" cy="30" r="4.5" fill="#34D399"/>
+  <circle cx="99" cy="30" r="8.5" fill="#34D399" fill-opacity="0.2"/>
+</svg>

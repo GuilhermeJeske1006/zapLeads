@@ -23,7 +23,7 @@ class StudioDraftGenerator
 {
     private const FORMS = [
         'workflow' => [
-            'Crie um fluxo ZapLeads com nome, gatilho e definição JSON.',
+            'Crie um fluxo FA labs com nome, gatilho e definição JSON.',
             ['name' => 'string', 'trigger' => 'string', 'definition_json' => 'string'],
             ['name' => 'required|string|max:100', 'trigger' => ['required', 'string'], 'definition_json' => 'required|string|max:18000'],
         ],
@@ -96,8 +96,8 @@ class StudioDraftGenerator
                 $instructions .= $this->workflowInstructions($toolNames, $current !== null);
                 break;
             case 'integration':
-                $rules['auth_type'][] = Rule::in([Integration::AUTH_NONE, Integration::AUTH_BEARER, Integration::AUTH_API_KEY]);
-                $instructions .= ' auth_type: none, bearer ou api_key.';
+                $rules['auth_type'][] = Rule::in([Integration::AUTH_NONE, Integration::AUTH_BEARER, Integration::AUTH_API_KEY, Integration::AUTH_BASIC]);
+                $instructions .= ' auth_type: none, bearer, basic ou api_key. Não inclua credenciais.';
                 break;
             case 'tool':
                 $rules['handler'][] = Rule::in([Tool::HANDLER_HTTP, Tool::HANDLER_INTERNAL]);
@@ -116,7 +116,7 @@ class StudioDraftGenerator
             'required' => array_keys($types), 'additionalProperties' => false];
         $result = app(UsageMeter::class)->within(
             ['empresa_id' => $empresa->id, 'origem' => 'setup_ia'],
-            fn () => $this->ai->structured('quality', 'Você gera prévias editáveis no superadmin ZapLeads. ' . $instructions
+            fn () => $this->ai->structured('quality', 'Você gera prévias editáveis no superadmin FA labs. ' . $instructions
                 . ($current === null ? '' : ' ' . self::EDIT_INSTRUCTIONS),
                 self::prompt($briefing, $current), $schema,
                 // An edit repeats the whole record: a long workflow needs the room.
@@ -189,7 +189,7 @@ class StudioDraftGenerator
             ['empresa_id' => $empresa->id, 'origem' => 'setup_ia'],
             fn () => $this->ai->structured(
                 'quality',
-                'Planeje alterações numa empresa do ZapLeads. Em changes, proponha os dados da empresa que o pedido manda alterar: somente os campos solicitados explicitamente, sem inventar fatos nem dados de contato. Use null somente para remover um valor a pedido. Escreva números como texto sem unidades, cores como #RRGGBB e slug em minúsculas com hífens. '
+                'Planeje alterações numa empresa do FA labs. Em changes, proponha os dados da empresa que o pedido manda alterar: somente os campos solicitados explicitamente, sem inventar fatos nem dados de contato. Use null somente para remover um valor a pedido. Escreva números como texto sem unidades, cores como #RRGGBB e slug em minúsculas com hífens. '
                     .'Em workflows e agents, liste os fluxos e agentes existentes que o pedido manda mudar; em pedido, escreva uma instrução completa do que mudar só naquele item. Uma mudança no jeito de atender ou conversar é do agente; uma mudança em etapas, condições, esperas ou avisos é do fluxo. '
                     .'A empresa já suporta múltiplos números de WhatsApp e atendentes na seção Canais WhatsApp da aba Dados da Empresa, onde cada número pode usar o mesmo agente e os mesmos fluxos publicados e ter um WhatsApp próprio de transbordo; o campo whatsapp da empresa é apenas o contato principal. '
                     .'Nada é criado, excluído, ativado ou pausado aqui: em fora_do_escopo, diga em uma frase o que o pedido quer e não cabe nestes campos, fluxos e agentes (orientando para Canais WhatsApp quando pedirem novos números ou atendentes; texto vazio se tudo cabe). Se o pedido for ambíguo, retorne listas vazias.',

@@ -21,6 +21,7 @@ class RefreshDomains extends Command
     {
         $dryRun = (bool) $this->option('dry-run');
         $candidates = Domain::whereIn('status', [
+            Domain::STATUS_PENDING,
             Domain::STATUS_VERIFIED,
             Domain::STATUS_PROVISIONING,
             Domain::STATUS_ACTIVE,

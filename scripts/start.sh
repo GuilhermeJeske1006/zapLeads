@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts everything ZapLeads needs in development (composer start). Ctrl+C stops the PHP and Vite
+# Starts everything FA labs needs in development (composer start). Ctrl+C stops the PHP and Vite
 # processes; the containers keep running.
 set -euo pipefail
 cd "$(dirname "$0")/.."

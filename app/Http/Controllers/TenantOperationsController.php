@@ -71,7 +71,7 @@ class TenantOperationsController extends Controller
         ]);
 
         if ($data['action'] === 'halt') {
-            $this->killSwitch->haltTenant($empresa, (string) ($data['reason'] ?: 'Pausado pelo administrador do tenant'), $user);
+            $this->killSwitch->haltTenant($empresa, (string) ($data['reason'] ?? 'Pausado pelo administrador do tenant'), $user);
         } else {
             $this->killSwitch->resumeTenant($empresa, $user);
         }

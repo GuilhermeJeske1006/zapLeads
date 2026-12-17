@@ -60,6 +60,28 @@ class ToolExecutorTest extends TestCase
         });
     }
 
+    public function test_connection_changes_invalidate_checks_and_discard_late_results(): void
+    {
+        [, $empresa] = $this->userWithEmpresa();
+        $hub = app(IntegrationHub::class);
+        $data = ['nome' => 'ERP', 'base_url' => 'https://erp.cliente.example',
+            'auth_type' => 'bearer', 'credentials' => ['token' => 'first']];
+        $connection = $hub->createIntegration($empresa, $data);
+        Http::fake(['*' => Http::response(['ok' => true])]);
+        foreach (['credentials' => ['token' => 'second'], 'health_path' => '/check',
+            'base_url' => 'https://erp.cliente.example/v2', 'auth_header' => 'X-Test'] as $key => $value) {
+            $this->assertTrue($hub->testConnection($connection)['ok']);
+            $stale = clone $connection;
+            unset($data['credentials']);
+            $data[$key] = $value;
+            $hub->updateIntegration($connection, $data);
+            $this->assertFalse($connection->ativo);
+            $this->assertNull($connection->last_tested_at);
+            $this->assertFalse($hub->testConnection($stale)['ok']);
+            $this->assertNull($connection->fresh()->last_test_ok);
+        }
+    }
+
     public function test_agent_queries_simulated_api_through_tool_executor_with_encrypted_credentials(): void
     {
         config(['agents.engine_enabled' => true]);
@@ -67,6 +89,7 @@ class ToolExecutorTest extends TestCase
             'https://erp.cliente.example/products/stock*' => Http::response([
                 'sku' => 'SKU-42',
                 'available' => 17,
+                'product' => ['stock' => 17, 'cost' => 12],
                 'token' => 'leak-me-not-secret',
             ], 200),
         ]);
@@ -96,7 +119,8 @@ class ToolExecutorTest extends TestCase
             'description' => 'Consulta estoque disponível por SKU.',
             'integration_id' => $integration->id,
             'handler_type' => Tool::HANDLER_HTTP,
-            'operation' => ['method' => 'GET', 'path' => '/products/stock'],
+            'operation' => ['method' => 'GET', 'path' => '/products/stock',
+                'response_mapping' => ['available' => 'product.stock', 'token' => 'token', 'alias' => 'token']],
             'input_schema' => [
                 'type' => 'object',
                 'properties' => ['sku' => ['type' => 'string', 'minLength' => 2]],
@@ -145,6 +169,8 @@ class ToolExecutorTest extends TestCase
         // Sensitive keys in response are redacted in audit log.
         $this->assertSame('[REDACTED]', $toolRun->output_redacted['token']);
         $this->assertSame(17, $toolRun->output_redacted['available']);
+        $this->assertSame('[REDACTED]', $toolRun->output_redacted['alias']);
+        $this->assertArrayNotHasKey('product', $toolRun->output_redacted);
     }
 
     public function test_invalid_params_unauthorized_tool_and_cross_tenant_calls_are_blocked(): void

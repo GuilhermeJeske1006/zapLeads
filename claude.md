@@ -1,4 +1,4 @@
-# ZapLeads — CLAUDE.md
+# FA labs — CLAUDE.md
 
 ## Project
 

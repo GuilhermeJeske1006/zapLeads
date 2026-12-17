@@ -81,14 +81,20 @@
             <h2 class="text-sm font-semibold text-white">Integrações HTTP ({{ $integrations->count() }})</h2>
             <div class="space-y-2">
                 @forelse ($integrations as $int)
+                    @php $missingCredentials = $int->auth_type !== \App\Models\Integration::AUTH_NONE && !$int->getRawOriginal('credentials_encrypted'); @endphp
                     <div wire:key="int-{{ $int->id }}" class="p-3 rounded-xl border border-gray-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div class="min-w-0">
                             <p class="text-sm font-medium text-white truncate">{{ $int->nome }} <span class="text-xs text-gray-400">({{ $int->ativo ? 'Ativa' : 'Pausada' }})</span></p>
                             <p class="text-gray-400 truncate">{{ $int->base_url }} · {{ $int->auth_type }}</p>
+                            @if ($missingCredentials)
+                                <p class="mt-1 text-amber-300">Credenciais pendentes. Edite a conexão antes de testar.</p>
+                            @else
+                                <p class="mt-1 text-gray-300">{{ $int->last_tested_at ? ($int->last_test_ok ? 'Conexão verificada' : 'Falha na conexão') . ' · ' . $int->last_tested_at->format('d/m/Y H:i') : 'Teste pendente' }}</p>
+                            @endif
                         </div>
                         @if ($canAdmin)
-                            <div class="flex gap-2">
-                                <button type="button" wire:click="testIntegration({{ $int->id }})" wire:loading.attr="disabled"
+                            <div class="flex flex-wrap gap-2">
+                                <button type="button" @disabled($missingCredentials) wire:click="testIntegration({{ $int->id }})" wire:loading.attr="disabled"
                                         class="ui-btn ui-btn-sm ui-btn-secondary">
                                     {{ __('Testar') }}
                                 </button>
@@ -97,7 +103,7 @@
                                         class="ui-btn ui-btn-sm ui-btn-secondary">
                                     {{ __('Editar') }}
                                 </button>
-                                <button type="button" wire:click="toggleIntegration({{ $int->id }})"
+                                <button type="button" wire:click="toggleIntegration({{ $int->id }})" @disabled(!$int->ativo && ($missingCredentials || !$int->last_test_ok))
                                         @if ($int->ativo) wire:confirm="Pausar a integração '{{ $int->nome }}'?" @endif
                                         class="ui-btn ui-btn-sm ui-btn-secondary text-amber-300">
                                     {{ $int->ativo ? 'Pausar' : 'Ativar' }}
@@ -153,6 +159,7 @@
                             <label for="int-auth" class="ui-label">{{ __('Autenticação') }}</label>
                             <select id="int-auth" wire:model.live="intAuthType" class="{{ $input }}">
                                 <option value="none">{{ __('Sem autenticação') }}</option>
+                                <option value="basic">Basic · usuário e senha</option>
                                 <option value="bearer">{{ __('Bearer Token') }}</option>
                                 <option value="api_key">{{ __('API Key (Header)') }}</option>
                             </select>
@@ -168,9 +175,17 @@
                             <input id="int-header" type="text" wire:model="intAuthHeader" placeholder="X-API-Key" class="{{ $input }}">
                         </div>
                     @endif
+                    @if ($intAuthType === 'basic')
+                        <div>
+                            <label for="int-user" class="ui-label">{{ __('Usuário da API') }}</label>
+                            <input id="int-user" autocomplete="off" wire:model="intUsername" class="{{ $input }}">
+                            @error('intUsername') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                            @error('intSecretToken') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                    @endif
                     @if ($intAuthType !== 'none')
                         <div>
-                            <label for="int-secret" class="ui-label">{{ __('Token / Chave (armazenado criptografado)') }}</label>
+                            <label for="int-secret" class="ui-label">{{ $intAuthType === 'basic' ? __('Senha da API') : __('Token / Chave (armazenado criptografado)') }}</label>
                             <input id="int-secret" type="password" wire:model="intSecretToken" placeholder="••••••••" autocomplete="off" class="{{ $input }}"
                                    @if ($editingIntegrationId) aria-describedby="int-secret-hint" @endif>
                             @if ($editingIntegrationId)
@@ -179,7 +194,7 @@
                         </div>
                     @endif
                     <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-primary w-full">
-                        {{ $editingIntegrationId ? 'Salvar alterações' : ($aiIntegrationDraft ? 'Salvar integração pausada' : __('Salvar Integração')) }}
+                        {{ $editingIntegrationId ? 'Salvar alterações' : __('Salvar integração pausada') }}
                     </button>
                 </form>
             @endif
@@ -187,6 +202,22 @@
 
         <section class="ui-card space-y-4">
             <h2 class="text-sm font-semibold text-white">Ferramentas ({{ $tools->count() }})</h2>
+            @if ($canAdmin && $tools->contains('handler_type', 'http'))
+                <details class="space-y-3">
+                    <summary class="cursor-pointer text-sm text-emerald-300">Simular uma requisição HTTP</summary>
+                    <label for="tool-sample" class="ui-label">Use dados fictícios em JSON. A simulação não envia a requisição.</label>
+                    <textarea id="tool-sample" rows="2" wire:model="sampleInput" class="{{ $input }} font-mono"></textarea>
+                    <div class="flex flex-wrap gap-2">
+                        @foreach ($tools->where('handler_type', 'http') as $httpTool)
+                            <button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" wire:click="previewTool({{ $httpTool->id }})">{{ $httpTool->name }}</button>
+                        @endforeach
+                    </div>
+                    @error('sampleInput') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                    @if ($samplePreview)
+                        <pre class="text-xs text-gray-200 whitespace-pre-wrap break-all" role="status">{{ $samplePreview }}</pre>
+                    @endif
+                </details>
+            @endif
             <div class="space-y-2">
                 @forelse ($tools as $tool)
                     <div wire:key="tool-{{ $tool->id }}" class="p-3 rounded-xl border border-gray-800 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -295,6 +326,18 @@
                                 <label for="tool-path" class="ui-label">{{ __('Caminho (path)') }}</label>
                                 <input id="tool-path" type="text" wire:model="toolHttpPath" placeholder="/products/stock" class="{{ $input }}">
                             </div>
+                        </div>
+                        <div>
+                            <label for="tool-map" class="ui-label">Mapear campos para a API (opcional)</label>
+                            <p class="ui-hint">Exemplo <code>{"codigo":"sku"}</code>. Use {sku} no caminho ou deixe o campo na consulta GET ou no corpo JSON.</p>
+                            <textarea id="tool-map" rows="2" wire:model="toolMapping" class="{{ $input }} font-mono"></textarea>
+                            @error('toolMapping') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label for="tool-return" class="ui-label">Selecionar campos de retorno (opcional)</label>
+                            <p class="ui-hint">Exemplo <code>{"estoque":"produto.saldo"}</code>. Só os campos escolhidos chegam ao agente em caso de sucesso. Caminhos ausentes retornam null. Use {} para manter a resposta completa.</p>
+                            <textarea id="tool-return" rows="2" wire:model="responseMapping" class="{{ $input }} font-mono"></textarea>
+                            @error('responseMapping') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
                         </div>
                     @else
                         <div>

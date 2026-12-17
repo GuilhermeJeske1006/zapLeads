@@ -162,7 +162,7 @@ class ProjectDeployment
         $bases = array_unique(array_map('intval', $config['base_conhecimento_ids'] ?? []));
         $basesReady = KnowledgeBase::where('empresa_id', $tenant->id)->where('ativo', true)
             ->whereIn('id', $bases)->whereHas('documents')->count() === count($bases);
-        $domains = $tenant->domains()->get();
+        $domains = $tenant->domains()->where('status', '!=', \App\Models\Domain::STATUS_DISABLED)->get();
 
         return [
             'Versão de atendimento aprovada e publicada' => $this->versionReady($project),

@@ -62,6 +62,7 @@ class PlatformStudioLivewireTest extends TestCase
                 ->assertOk();
         }
 
+        config(['agents.engine_enabled' => true]);
         // Superadmin creates agent, publishes v1, edits & publishes v2, rolls back to v1, and toggles engine.
         Livewire::actingAs($superadmin)
             ->test(AgentsManager::class, ['empresa' => $empresa])
@@ -247,6 +248,34 @@ class PlatformStudioLivewireTest extends TestCase
         $domain->refresh();
         $this->assertSame(Domain::STATUS_DISABLED, $domain->status);
         $this->assertNotSame($oldToken, $domain->verification_token);
+    }
+
+    public function test_basic_credentials_are_hidden_and_tool_preview_does_not_send_requests(): void
+    {
+        [, $empresa] = $this->userWithEmpresa();
+        \Illuminate\Support\Facades\Http::fake();
+        $form = Livewire::actingAs($this->createSuperadmin())
+            ->test(IntegrationsManager::class, ['empresa' => $empresa])
+            ->set('intNome', 'ERP Basic')->set('intBaseUrl', 'https://erp.cliente.example')
+            ->set('intAuthType', 'basic')->set('intUsername', 'demo')->set('intSecretToken', 'example')
+            ->call('createIntegration')->assertHasNoErrors()->assertSet('intSecretToken', '');
+        $connection = $empresa->integrations()->sole();
+        $this->assertSame(['Authorization' => 'Basic '.base64_encode('demo:example')], $connection->authHeaders());
+        $form->call('toggleIntegration', $connection->id);
+        $this->assertFalse($connection->fresh()->ativo);
+        $form->set('toolName', 'lookup_item')->set('toolDescription', 'Consulta de estoque')
+            ->set('toolHandlerType', 'http')->set('toolIntegrationId', $connection->id)
+            ->set('toolHttpPath', '/stock/{sku}')->set('toolMapping', '{"codigo":"sku"}')
+            ->set('responseMapping', '{"estoque":"produto.saldo"}')
+            ->set('toolInputSchemaJson', '{"type":"object","properties":{"codigo":{"type":"string"}},"required":["codigo"]}')
+            ->call('registerTool')->assertHasNoErrors();
+        $tool = $empresa->tools()->sole();
+        $this->assertSame(['estoque' => 'produto.saldo'], $tool->operation['response_mapping']);
+        $form->call('previewTool', $tool->id)->assertHasErrors('sampleInput')
+            ->set('sampleInput', '{"codigo":"A 32"}')->call('previewTool', $tool->id)
+            ->assertHasNoErrors()->assertSee('/stock/A%2032')
+            ->assertDontSee(base64_encode('demo:example'));
+        \Illuminate\Support\Facades\Http::assertNothingSent();
     }
 
     public function test_integrations_manager_supports_none_and_api_key_auth_without_error(): void
