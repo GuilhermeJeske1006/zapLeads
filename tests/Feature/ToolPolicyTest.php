@@ -97,8 +97,27 @@ class ToolPolicyTest extends TestCase
             'risk' => Tool::RISK_WRITE_CRITICAL,
         ]);
 
+        // A read-only internal action may mention contracts (it only reads them).
+        $context = $hub->registerTool($empresa, [
+            'name' => 'get_lead_context',
+            'description' => 'Lê status, memória e campos personalizados (modulos_contratados, filial_veddi) do contato atual.',
+            'handler_type' => Tool::HANDLER_INTERNAL,
+            'operation' => ['action' => 'get_lead_context'],
+            'input_schema' => ['type' => 'object', 'properties' => []],
+            'risk' => Tool::RISK_READ_ONLY,
+        ]);
+        $writer = new Tool([
+            'name' => 'atualizar_campo',
+            'description' => 'Atualiza modulos_contratados do contato',
+            'handler_type' => Tool::HANDLER_INTERNAL,
+            'operation' => ['action' => 'update_custom_field'],
+            'risk' => Tool::RISK_READ_ONLY,
+        ]);
+
         $this->assertSame(Tool::POLITICA_AUTO, $read->effectivePolicy());
         $this->assertSame(Tool::POLITICA_AUTO, $meeting->effectivePolicy());
+        $this->assertSame(Tool::POLITICA_AUTO, $context->effectivePolicy());
+        $this->assertSame('contrato', $writer->forbiddenByNature());
         $this->assertSame(Tool::POLITICA_APROVACAO, $critical->politica);
         $this->assertTrue($critical->needsApproval());
 

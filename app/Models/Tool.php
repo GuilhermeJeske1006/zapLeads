@@ -13,6 +13,9 @@ class Tool extends Model
     public const HANDLER_HTTP = 'http';
     public const HANDLER_INTERNAL = 'internal';
 
+    /** Internal actions that only read (they may read money or contract data, like a GET). */
+    public const READ_ONLY_INTERNAL_ACTIONS = ['search_contacts', 'get_lead_context', 'check_availability'];
+
     public const RISK_READ_ONLY = 'read_only';
     public const RISK_WRITE_SAFE = 'write_safe';
     public const RISK_WRITE_CRITICAL = 'write_critical';
@@ -133,7 +136,7 @@ class Tool extends Model
 
     /**
      * Which forbidden kind the tool falls in (dinheiro, contrato, fiscal, admin), or null.
-     * A read-only GET may look at money or contract data; anything that writes may not touch
+     * A read-only GET (or read-only internal action) may look at money or contract data; anything that writes may not touch
      * them, and no tool reaches administrative access.
      */
     public function forbiddenByNature(): ?string
@@ -146,9 +149,11 @@ class Tool extends Model
             (string) ($operation['action'] ?? ''),
         ]))->ascii()->lower()->replaceMatches('/[^a-z0-9]+/', ' ')->squish()->value();
 
-        $readOnly = $this->risk === self::RISK_READ_ONLY
-            && $this->handler_type === self::HANDLER_HTTP
-            && strtoupper((string) ($operation['method'] ?? 'GET')) === 'GET';
+        $readOnly = $this->risk === self::RISK_READ_ONLY && match ($this->handler_type) {
+            self::HANDLER_HTTP => strtoupper((string) ($operation['method'] ?? 'GET')) === 'GET',
+            self::HANDLER_INTERNAL => in_array($operation['action'] ?? null, self::READ_ONLY_INTERNAL_ACTIONS, true),
+            default => false,
+        };
 
         foreach (self::FORBIDDEN as $kind => $pattern) {
             if ($readOnly && $kind !== 'admin') {

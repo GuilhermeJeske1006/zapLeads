@@ -183,7 +183,7 @@ class IntegrationsManager extends Component
     {
         $writes = $this->toolHandlerType === Tool::HANDLER_HTTP
             ? $this->toolHttpMethod !== 'GET'
-            : !in_array($this->toolInternalAction, ['search_contacts', 'get_lead_context', 'check_availability'], true);
+            : !in_array($this->toolInternalAction, Tool::READ_ONLY_INTERNAL_ACTIONS, true);
 
         return $writes ? Tool::RISK_WRITE_CRITICAL : Tool::RISK_READ_ONLY;
     }
