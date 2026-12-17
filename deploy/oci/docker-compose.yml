@@ -1,6 +1,8 @@
-# ZapLeads production stack: one OCI Always Free Ampere A1 VM (4 OCPU / 24 GB, arm64).
+# ZapLeads production stack: one Linux VM (OCI Always Free A1 4 OCPU / 24 GB arm64, or a
+# Hostinger KVM 1/2 x86_64 with 4/8 GB).
 #   cd /opt/zapleads/app && docker compose -f deploy/oci/docker-compose.yml --env-file /opt/zapleads/.env up -d
-# deploy/oci/deploy.sh does the whole thing from a developer machine.
+# deploy/oci/deploy.sh does the whole thing from a developer machine and sizes the memory
+# settings below from the VM's RAM (the defaults here are the 24 GB ones).
 #
 # Only Caddy publishes ports (80/443). Postgres, Redis, Reverb, WuzAPI and php-fpm stay on the
 # internal network: a port published by Docker bypasses the host firewall.
@@ -31,6 +33,9 @@ x-app: &app
     WUZAPI_WEBHOOK_URL: http://web:8081/webhook/wuzapi
     LOG_CHANNEL: stderr
     FPM_MAX_CHILDREN: ${FPM_MAX_CHILDREN:-24}
+    FPM_START_SERVERS: ${FPM_START_SERVERS:-4}
+    FPM_MIN_SPARE: ${FPM_MIN_SPARE:-2}
+    FPM_MAX_SPARE: ${FPM_MAX_SPARE:-8}
   volumes:
     - storage:/var/www/html/storage/app
   depends_on:
@@ -113,10 +118,13 @@ services:
       replicas: ${WORKERS_ENRICHMENT:-2}
     stop_grace_period: 240s
 
-  # Monthly Receita CNPJ import (hours long).
+  # Monthly Receita CNPJ import (hours long). 0 replicas on a small VM (RECEITA_AUTO_IMPORT=false:
+  # the copy is imported on another machine and sent with `deploy.sh <host> receita`).
   worker-receita:
     <<: *app
     command: ["php", "artisan", "queue:work", "receita", "--queue=receita", "--sleep=5", "--timeout=14400", "--memory=1024"]
+    deploy:
+      replicas: ${WORKERS_RECEITA:-1}
     stop_grace_period: 300s
 
   postgres:
@@ -136,8 +144,8 @@ services:
       -c max_connections=200
       -c shared_buffers=${PG_SHARED_BUFFERS:-4GB}
       -c effective_cache_size=${PG_EFFECTIVE_CACHE:-12GB}
-      -c work_mem=32MB
-      -c maintenance_work_mem=1GB
+      -c work_mem=${PG_WORK_MEM:-32MB}
+      -c maintenance_work_mem=${PG_MAINTENANCE_MEM:-1GB}
       -c max_wal_size=4GB
       -c checkpoint_completion_target=0.9
       -c random_page_cost=1.1
@@ -160,7 +168,7 @@ services:
   redis:
     image: redis:7-alpine
     # Cache, sessions and locks. volatile-lru: only keys with a TTL are evicted under pressure.
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "1gb", "--maxmemory-policy", "volatile-lru", "--requirepass", "${REDIS_PASSWORD}"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "${REDIS_MAXMEMORY:-1gb}", "--maxmemory-policy", "volatile-lru", "--requirepass", "${REDIS_PASSWORD}"]
     volumes:
       - redis_data:/data
     healthcheck:

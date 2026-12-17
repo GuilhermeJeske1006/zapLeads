@@ -29,9 +29,9 @@ Deployed app (no local import): `php artisan receita:publicar` copies the local 
 Places (prospecting search, free): `brew install duckdb` once, then `php artisan places:import` (Overture Maps Places for `PLACES_UFS` into `storage/app/places/places.sqlite`; monthly via the scheduler)
 Master admin: `php artisan make:master-admin`
 
-## Production (Oracle Cloud)
+## Production (Hostinger VPS or Oracle Cloud)
 
-One Always Free Ampere A1 VM runs everything in Docker Compose (`deploy/oci/`, see its README): Caddy (TLS) + php-fpm + Reverb + scheduler + queue workers + Postgres (`zapleads`, `receita`, `wuzapi`) + Redis (cache/session) + WuzAPI. Release: `deploy/oci/deploy.sh <ip> code` (builds on the VM, migrates). Secrets live in the gitignored `deploy/oci/.secrets/production.env` (`make-env.py`). Code must work on Postgres and on a case-sensitive filesystem: SQLite never enforces `string` (255) lengths, and Livewire tags resolve class names by case (`<livewire:whatsapp-channels>` ≠ `WhatsAppChannels`; reference such components by class).
+One Linux VM runs everything in Docker Compose (`deploy/oci/`, see its README): Caddy (TLS) + php-fpm + Reverb + scheduler + queue workers + Postgres (`zapleads`, `receita`, `wuzapi`) + Redis (cache/session) + WuzAPI. Hostinger KVM 1/2 (x86_64, `root@<ip>`) or OCI Always Free A1 (arm64, `ubuntu@<ip>`); `deploy.sh` sizes Postgres/FPM/workers from the VM's RAM. Release: `deploy/oci/deploy.sh <user@ip> code` (builds on the VM, migrates). On a small VM (`make-env.py --no-imports`) the monthly Receita/places imports run on the dev machine and go up with `deploy.sh <host> receita|places`. Secrets live in the gitignored `deploy/oci/.secrets/production.env` (`make-env.py`). Code must work on Postgres and on a case-sensitive filesystem: SQLite never enforces `string` (255) lengths, and Livewire tags resolve class names by case (`<livewire:whatsapp-channels>` ≠ `WhatsAppChannels`; reference such components by class).
 
 ## Auth
 

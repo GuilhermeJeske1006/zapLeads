@@ -1,6 +1,16 @@
-# Deploy na Oracle Cloud (Always Free)
+# Deploy em produção (Hostinger VPS ou Oracle Cloud)
 
-Um VM Ampere A1 (arm64) roda a pilha inteira em Docker Compose:
+Um VM Linux roda a pilha inteira em Docker Compose. Serve um VPS da Hostinger (KVM 1/2, x86_64) ou o
+Always Free da Oracle (Ampere A1, arm64); o `deploy.sh` dimensiona memória e processos pela RAM:
+
+| RAM | Exemplo | Postgres | php-fpm | workers default + enrichment |
+|---|---|---|---|---|
+| < 6 GB | Hostinger KVM 1 (4 GB) | 512 MB | 6 | 2 + 1 |
+| < 12 GB | Hostinger KVM 2 (8 GB), OCI A1 2/12 | 1 GB | 10 | 3 + 1 |
+| 12–19 GB | — | RAM/6 | 12 | 4 + 2 |
+| ≥ 20 GB | OCI A1 4/24 | RAM/6 | 24 | 6 + 2 |
+
+Serviços:
 
 | Serviço | O que faz |
 |---|---|
@@ -8,9 +18,9 @@ Um VM Ampere A1 (arm64) roda a pilha inteira em Docker Compose:
 | `app` | php-fpm 8.4 (opcache + JIT) |
 | `reverb` | WebSockets do chat/progresso |
 | `scheduler` | `schedule:work` |
-| `worker-default` (×6, ou ×3 com 12 GB) | fila `default`: respostas do bot, envios, rascunhos |
-| `worker-enrichment` (×2, ou ×1) | `default,enrichment` |
-| `worker-receita` | import mensal da Receita (horas) |
+| `worker-default` (×2 a ×6) | fila `default`: respostas do bot, envios, rascunhos |
+| `worker-enrichment` (×1 ou ×2) | `default,enrichment` |
+| `worker-receita` | import mensal da Receita (horas); não sobe com `RECEITA_AUTO_IMPORT=false` |
 | `postgres` | bancos `zapleads`, `receita` e `wuzapi` |
 | `redis` | cache, sessão, locks |
 | `wuzapi` | gateway WhatsApp (asternic/wuzapi, commit fixo) |
@@ -20,15 +30,34 @@ Só o Caddy publica portas (80/443). A fila continua `database` (o painel de ope
 ## Arquivos
 
 - `oci-launch.sh` — roda no **Cloud Shell** da OCI: cria VCN/subnet/regras (22, 80, 443 tcp, 443 udp) e tenta criar o VM até ter capacidade (4 OCPU/24 GB, senão 2/12). Log em `~/zl-launch.log`.
-- `cloud-init.sh` — preparo do Ubuntu (Docker, iptables, swap 4 GB, cron de backup). Executado por `deploy.sh setup`.
-- `make-env.py` — gera `.secrets/production.env` a partir do `.env` local (mantém `APP_KEY` e chaves de integração, gera senhas de banco/Redis/Reverb).
-- `deploy.sh` — `setup`, `code` (sincroniza, builda no VM, sobe, migra) e `data` (restaura dumps e arquivos).
+- `cloud-init.sh` — preparo do Ubuntu 22.04/24.04 (Docker, firewall, swap 4 GB, cron de backup). Executado por `deploy.sh setup`. Usa o Docker que já vier na imagem.
+- `make-env.py` — gera `.secrets/production.env` a partir do `.env` local (mantém `APP_KEY` e chaves de integração, gera senhas de banco/Redis/Reverb). `--no-imports`: VM pequeno, imports mensais rodam nesta máquina.
+- `deploy.sh` — `setup`, `code` (sincroniza, builda no VM, sobe, migra), `data` (restaura dumps e arquivos, uma vez só), `receita` e `places` (copias mensais geradas nesta máquina).
 - `sqlite-to-pgsql.php` — copia o SQLite local para um Postgres já migrado.
 - `backup.sh` — dump diário 03:10 (`zapleads`, `wuzapi` + arquivos), 14 dias em `/opt/zapleads/backups`.
 
 `.secrets/` e `backups/` não vão para o git.
 
-## Primeiro deploy
+`<host>` é `usuario@ip`; só o IP vira `ubuntu@ip` (OCI). Na Hostinger: `root@<ip>`.
+
+## Primeiro deploy na Hostinger (KVM 1 / KVM 2)
+
+1. hPanel → VPS: sistema **Ubuntu 24.04** (limpo ou "com Docker"), data center mais próximo (São Paulo).
+2. hPanel → VPS → **Chaves SSH**: adicionar o conteúdo de `~/.ssh/zapleads_oci.pub`.
+3. Firewall do hPanel: se ativar, liberar 22, 80, 443 tcp e 443 udp. Sem regras, tudo passa.
+
+```bash
+python3 deploy/oci/make-env.py --domain app.1-2-3-4.sslip.io --wuzapi-env ~/projetos/wuzapi/.env --no-imports
+deploy/oci/deploy.sh root@1.2.3.4 all
+```
+
+Com `--no-imports` o servidor não baixa a Receita (≈ 7 GB, horas de CPU) nem roda o DuckDB do Places:
+rodam no Mac e sobem prontos (ver "Receita e Places mensais"). Os dumps de dados seguem o passo 3 abaixo.
+
+Upgrade KVM 1 → KVM 2: é na mesma máquina (IP e dados ficam). Depois dele, `deploy.sh root@<ip> code`
+para recalcular memória e processos.
+
+## Primeiro deploy na Oracle Cloud
 
 ```bash
 # 1. VM: no Cloud Shell da OCI
@@ -48,7 +77,7 @@ docker exec <receita-db> pg_dump -U receita -d receita -Fc --no-owner --no-acl >
 deploy/oci/deploy.sh <ip> all
 ```
 
-`data` troca a senha do login de desenvolvimento (`admin@catalogo.test`) por uma aleatória, guardada em `.secrets/dev-admin-password`.
+`data` troca a senha do login de desenvolvimento (`admin@catalogo.test`) por uma aleatória, guardada em `.secrets/dev-admin-password`. Ele roda uma vez: de novo, sobrescreveria o banco de produção com o dump local, então recusa sem `FORCE=1`.
 
 ## Releases
 
@@ -56,19 +85,33 @@ deploy/oci/deploy.sh <ip> all
 deploy/oci/deploy.sh <ip> code
 ```
 
-Builda as imagens no próprio VM (arm64, sem registry), recria os containers e roda `migrate --force`. Assets Vite levam `REVERB_APP_KEY` e `APP_DOMAIN` no build: mudou o domínio, rode `code` de novo.
+Builda as imagens no próprio VM (arm64 ou x86_64, sem registry), recria os containers e roda `migrate --force`. Num VM de 1 vCPU o build leva uns 10–15 min. Assets Vite levam `REVERB_APP_KEY` e `APP_DOMAIN` no build: mudou o domínio, rode `code` de novo.
+
+## Receita e Places mensais (VM com `--no-imports`)
+
+```bash
+# Receita: importar aqui e mandar a cópia (restaura ao lado da atual e troca; precisa de disco para as duas)
+docker compose up -d receita-db
+php artisan receita:import
+docker exec <receita-db> pg_dump -U receita -d receita -Fc --no-owner --no-acl > deploy/oci/backups/receita.dump
+deploy/oci/deploy.sh root@<ip> receita
+
+# Places: importar aqui e mandar o arquivo
+php artisan places:import
+deploy/oci/deploy.sh root@<ip> places
+```
 
 ## Depois do primeiro deploy
 
 - WhatsApp (WuzAPI): reconectar cada canal pelo QR em `/empresa`.
 - Twilio / Meta: apontar webhooks para `https://<domínio>/webhook/twilio` e `/webhook/whatsapp-cloud`.
 - Domínio próprio: DNS A → IP do VM, `make-env.py --domain novo`, `deploy.sh <ip> code`.
-- Backups ficam no mesmo disco: copie `/opt/zapleads/backups` para fora (Object Storage tem 20 GB grátis).
+- Backups ficam no mesmo disco: copie `/opt/zapleads/backups` para fora (outra máquina, Object Storage). Na Hostinger, os backups semanais do painel cobrem o disco inteiro.
 
 ## Operação
 
 ```bash
-ssh -i ~/.ssh/zapleads_oci ubuntu@<ip>
+ssh -i ~/.ssh/zapleads_oci root@<ip>      # OCI: ubuntu@<ip>
 cd /opt/zapleads/app
 DC="docker compose -f deploy/oci/docker-compose.yml --env-file /opt/zapleads/.env"
 $DC ps
@@ -77,4 +120,4 @@ $DC exec app php artisan operations:health
 $DC exec app php artisan tinker
 ```
 
-Escala: no mesmo VM, `WORKERS_DEFAULT` / `FPM_MAX_CHILDREN` (o `deploy.sh` calcula pela RAM). Para mais VMs: mover `storage/app` para object storage e apontar `DB_HOST`/`REDIS_HOST` para este.
+Escala: VM maior (o `deploy.sh code` recalcula pela RAM). Sinais para subir: buscas lentas, swap sempre em uso, fila acumulando em `operations:health`. Para mais VMs: mover `storage/app` para object storage e apontar `DB_HOST`/`REDIS_HOST` para este.

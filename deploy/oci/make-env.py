@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Builds the production .env for the OCI stack from the local one.
 
-    python3 deploy/oci/make-env.py --domain app.1-2-3-4.sslip.io [--wuzapi-env ~/projetos/wuzapi/.env]
+    python3 deploy/oci/make-env.py --domain app.1-2-3-4.sslip.io [--wuzapi-env ~/projetos/wuzapi/.env] [--no-imports]
+
+--no-imports (small VM, e.g. Hostinger KVM 1/2): the monthly Receita and places imports don't run
+on the server (RECEITA_AUTO_IMPORT / PLACES_AUTO_IMPORT=false, no worker-receita); they run on this
+machine and go up with `deploy.sh <host> receita|places`.
 
 Keeps the integration keys of the local .env (Anthropic, OpenAI, Mapbox, SMTP, Stripe, ...) and
 APP_KEY (encrypted columns of migrated data need it), replaces every infrastructure value, and
@@ -74,6 +78,8 @@ def main() -> int:
     ap.add_argument("--local-env", default=str(ROOT / ".env"))
     ap.add_argument("--wuzapi-env", help="local WuzAPI .env: reuse its admin/encryption/HMAC keys (migrated WuzAPI data needs them)")
     ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--no-imports", action="store_true",
+                    help="small VM: monthly Receita/places imports run elsewhere and are sent with deploy.sh")
     args = ap.parse_args()
     out = Path(args.out)
 
@@ -126,8 +132,8 @@ def main() -> int:
         "WUZAPI_GLOBAL_HMAC_KEY": gen["WUZAPI_GLOBAL_HMAC_KEY"],
         "OPERATIONS_HEALTH_TOKEN": gen["OPERATIONS_HEALTH_TOKEN"],
         "TWILIO_WEBHOOK_VALIDATE": "true",
-        "PLACES_AUTO_IMPORT": "true",
-        "RECEITA_AUTO_IMPORT": "true",
+        "PLACES_AUTO_IMPORT": "false" if args.no_imports else "true",
+        "RECEITA_AUTO_IMPORT": "false" if args.no_imports else "true",
         "PLACES_DUCKDB_BIN": "duckdb",
     }
 
