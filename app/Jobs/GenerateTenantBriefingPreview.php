@@ -8,6 +8,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Throwable;
 
@@ -30,6 +31,13 @@ class GenerateTenantBriefingPreview implements ShouldQueue
     public function handle(AiAutoSetupService $setup): void
     {
         $request = Cache::get($this->cacheKey);
+        if ($request === null) {
+            Log::notice('Tenant preview input missing. Check queue delay and shared cache configuration.', [
+                'store' => config('cache.default'),
+                'prefix' => config('cache.prefix'),
+            ]);
+            return;
+        }
         if (($request['status'] ?? null) !== 'queued') {
             return;
         }

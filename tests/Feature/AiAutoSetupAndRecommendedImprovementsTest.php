@@ -439,6 +439,7 @@ class AiAutoSetupAndRecommendedImprovementsTest extends TestCase
             ->assertHasErrors('aiBriefing')
             ->assertSet('aiBriefing', $briefing)
             ->assertSet('aiPreviewRequest', null)
+            ->assertSee('A solicitação expirou.')
             ->assertSee('Seu briefing foi mantido.')
             ->call('analyzeBriefing')->assertHasNoErrors();
         Queue::assertPushed(GenerateTenantBriefingPreview::class, 2);

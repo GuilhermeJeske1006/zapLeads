@@ -250,7 +250,9 @@ class CreateTenantWizard extends Component
         $this->aiPreviewRequest = (string) Str::uuid();
         $key = $this->previewCacheKey();
         try {
-            Cache::put($key, ['status' => 'queued', 'input' => Crypt::encrypt($input)], now()->addMinutes(3));
+            if (! Cache::put($key, ['status' => 'queued', 'input' => Crypt::encrypt($input)], now()->addMinutes(3))) {
+                throw new \RuntimeException('Could not cache tenant preview input.');
+            }
             GenerateTenantBriefingPreview::dispatch($key);
         } catch (Throwable $e) {
             report($e);
@@ -283,6 +285,11 @@ class CreateTenantWizard extends Component
                 : 'Revise o plano antes de criar o projeto em rascunho.';
         } else {
             $error = $revising ? GenerateTenantBriefingPreview::REVISION_ERROR : GenerateTenantBriefingPreview::ERROR;
+            if ($status === null) {
+                $error = $revising
+                    ? 'A solicitação expirou. A prévia anterior foi mantida. Tente aplicar os ajustes novamente.'
+                    : 'A solicitação expirou. Seu briefing foi mantido. Clique em Gerar prévia para tentar novamente.';
+            }
             $this->addError($revising ? 'aiRevisionInstructions' : 'aiBriefing', $result['message'] ?? $error);
         }
         Cache::forget($key);
