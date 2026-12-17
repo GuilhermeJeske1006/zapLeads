@@ -10,9 +10,14 @@ html, body {
     min-height: 100%;
 }
 
+html:has(> body.app-layout) {
+    height: 100dvh;
+    overflow: clip;
+}
+
 .app-layout {
     height: 100dvh;
-    overflow: hidden;
+    overflow: clip;
 }
 
 @theme {

@@ -89,7 +89,7 @@
 
 <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-green-500 focus:text-black focus:rounded-lg focus:font-medium focus:text-sm">{{ __('messages.skip_to_content') }}</a>
 
-<div class="flex h-full overflow-hidden">
+<div class="flex h-full overflow-clip">
     {{-- Sidebar: fixed column from md up (collapsible icon rail), drawer below md --}}
     <div x-show="sidebarOpen" x-cloak x-transition.opacity class="fixed inset-0 z-40 bg-black/60 md:hidden" @click="sidebarOpen = false" aria-hidden="true"></div>
 
@@ -195,7 +195,7 @@
     </script>
 
     {{-- Main --}}
-    <div class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+    <div class="flex-1 min-w-0 min-h-0 flex flex-col overflow-clip">
         {{-- Topbar --}}
         <header class="bg-gray-900 border-b border-gray-800 px-4 sm:px-6 py-3.5 flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button type="button" @click="sidebarOpen = true" aria-controls="app-sidebar" :aria-expanded="sidebarOpen.toString()" aria-label="{{ __('messages.open_menu') }}"
@@ -230,7 +230,7 @@
         </header>
 
         {{-- Content --}}
-        <main id="main-content" class="flex-1 min-h-0 overflow-y-auto bg-gray-950">
+        <main id="main-content" class="relative flex-1 min-h-0 overflow-y-auto bg-gray-950">
             <div class="p-4 sm:p-6">
                 @if (session('success'))
                     <div class="ui-alert ui-alert-success mb-4" role="status">
