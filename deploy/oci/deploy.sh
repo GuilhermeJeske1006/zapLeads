@@ -63,14 +63,27 @@ setup() {
 
 code() {
     [ -f "$ENV_LOCAL" ] || { echo "missing $ENV_LOCAL (run make-env.py)"; exit 1; }
-    log "sync code"
+    # The committed code (HEAD), not the work in progress; DEPLOY_WORKTREE=1 sends the folder as it is.
+    local src="$ROOT" rev
+    rev="$(git -C "$ROOT" rev-parse --short HEAD)"
+    if [ "${DEPLOY_WORKTREE:-}" = 1 ]; then
+        rev="$rev+worktree"
+    else
+        [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ] \
+            || echo "note: uncommitted changes are not deployed (DEPLOY_WORKTREE=1 to send them)"
+        src="$(mktemp -d)"
+        git -C "$ROOT" archive HEAD | tar -x -C "$src"
+    fi
+    echo "$rev" > "$src/REVISION"
+    log "sync code ($rev)"
     "${RSYNC[@]}" --delete \
         --exclude=.git/ --exclude=node_modules/ --exclude=vendor/ --exclude='.env*' \
         --exclude=/storage/app/ --exclude=/storage/logs/ --exclude='/storage/framework/*/*' \
         --exclude=/public/build/ --exclude=/public/hot --exclude=/public/storage \
         --exclude='/database/*.sqlite' --exclude=/deploy/oci/.secrets/ --exclude=/deploy/oci/backups/ \
         --exclude=/graphify-out/ --exclude=.DS_Store \
-        "$ROOT/" "$REMOTE:/opt/zapleads/app/"
+        "$src/" "$REMOTE:/opt/zapleads/app/"
+    if [ "$src" = "$ROOT" ]; then rm -f "$ROOT/REVISION"; else rm -rf "$src"; fi
     "${SSH[@]}" 'umask 077; cat > /opt/zapleads/.env.next && mv /opt/zapleads/.env.next /opt/zapleads/.env' < "$ENV_LOCAL"
 
     log "build + up"

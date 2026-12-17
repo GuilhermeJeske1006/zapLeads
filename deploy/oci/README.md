@@ -85,7 +85,7 @@ deploy/oci/deploy.sh <ip> all
 deploy/oci/deploy.sh <ip> code
 ```
 
-Builda as imagens no próprio VM (arm64 ou x86_64, sem registry), recria os containers e roda `migrate --force`. Num VM de 1 vCPU o build leva uns 10–15 min. Assets Vite levam `REVERB_APP_KEY` e `APP_DOMAIN` no build: mudou o domínio, rode `code` de novo.
+Builda as imagens no próprio VM (arm64 ou x86_64, sem registry), recria os containers e roda `migrate --force`. Num VM de 1 vCPU o build leva uns 10–15 min. Vai o código commitado (HEAD, registrado em `/opt/zapleads/app/REVISION`); alterações sem commit ficam de fora, a menos que se use `DEPLOY_WORKTREE=1`. Assets Vite levam `REVERB_APP_KEY` e `APP_DOMAIN` no build: mudou o domínio, rode `code` de novo.
 
 ## Receita e Places mensais (VM com `--no-imports`)
 
