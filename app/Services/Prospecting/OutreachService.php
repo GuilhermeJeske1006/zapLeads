@@ -722,6 +722,8 @@ class OutreachService
             'variante'             => $draft->variante_escolhida,
             'etapa'                => $draft->etapa,
             'segmento'             => AngleExperiment::segmentOf($draft->lead),
+            // What the approach rested on (consent or legitimate interest), for the record.
+            'base_legal'           => app(ContactPermissionService::class)->prospectingBasis($draft->empresa_id, $draft->lead?->telefone_e164),
         ]);
     }
 

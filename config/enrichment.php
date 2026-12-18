@@ -9,6 +9,7 @@ return [
     'pontuacao' => [
         // By source; a number several sources found takes the best.
         'base' => [
+            'ponte_dono'       => 85,   // wrote to us through the link the front desk forwarded, saying they're responsible
             'indicacao'        => 70,   // given by the company in a conversation
             'manual'           => 70,   // typed by the user
             'cnpj_receita_mei' => 60,   // a MEI's registry phone: the company is the person

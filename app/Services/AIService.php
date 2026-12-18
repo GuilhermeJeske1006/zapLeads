@@ -298,7 +298,7 @@ TASK;
         $times = array_values(array_filter([...($playbook['slots'] ?? []), $playbook['booked'] ?? null]));
         $violations = fn (array $reply) => ($reply['etapa'] ?? null) === 'automatica'
             ? []
-            : OutreachMessageValidator::violations(AvailabilityService::withoutTimes(trim((string) ($reply['mensagem'] ?? '')), $times), $sources, false, $playbook['links'] ?? []);
+            : OutreachMessageValidator::violations(AvailabilityService::withoutTimes(self::withoutBridgeLink(trim((string) ($reply['mensagem'] ?? '')), $playbook['bridge_link'] ?? null), $times), $sources, false, $playbook['links'] ?? []);
 
         $reply = $ask([]);
         if ($reply !== null && ($broken = $violations($reply))) {
@@ -898,6 +898,12 @@ PROMPT;
     private static function clampScore(mixed $score): int
     {
         return max(0, min(100, (int) $score));
+    }
+
+    /** The link to the owner (OwnerBridge) may go in a reply exactly as given; any other wa.me link may not. */
+    private static function withoutBridgeLink(string $message, ?string $link): string
+    {
+        return $link ? str_replace($link, '', $message) : $message;
     }
 
     private static function optionalText(mixed $text): ?string

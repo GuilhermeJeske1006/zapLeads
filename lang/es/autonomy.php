@@ -12,6 +12,7 @@ return [
     'permission_by_purpose' => 'Autorizaciones por finalidad',
     'permission_purposes' => 'Finalidades autorizadas',
     'permission_none' => 'sin registro',
+    'permission_legit_interest' => 'interés legítimo de la empresa (número comercial público)',
     'permission_granted' => 'autorizada',
     'permission_revoked_on' => 'revocada el :data',
     'permission_text' => 'Texto exacto aceptado por el contacto',
@@ -70,4 +71,7 @@ return [
     'journey_opt_out' => 'Pidió no recibir',
     'journey_falha_tecnica' => 'Falla técnica en el envío',
     'journey_convertido' => 'Cliente',
+    'owner_bridge_text' => '¡Hola! Soy responsable de :empresa y quiero saber más. Código :codigo',
+    'owner_bridge_evidence' => 'Escribió por el enlace para el responsable que el equipo de la empresa reenvió (código :codigo).',
+    'opt_out_evidence' => 'El contacto pidió no recibir estos mensajes.',
 ];

@@ -103,7 +103,10 @@
                             <div>
                                 <dt class="inline font-medium">{{ __('autonomy.purpose_'.$purpose) }}:</dt>
                                 <dd class="inline">
-                                    @if (!$permission)
+                                    @if (!$permission && $purpose === \App\Models\ContactPermission::PURPOSE_PROSPECTING
+                                        && app(\App\Services\Prospecting\ContactPermissionService::class)->legitimateInterest($empresa->id, $lead->telefone_e164))
+                                        <span class="text-emerald-300">{{ __('autonomy.permission_legit_interest') }}</span>
+                                    @elseif (!$permission)
                                         {{ __('autonomy.permission_none') }}
                                     @elseif ($permission->isActive())
                                         <span class="text-emerald-300">{{ __('autonomy.permission_granted') }}</span>

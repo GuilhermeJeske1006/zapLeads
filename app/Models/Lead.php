@@ -75,6 +75,7 @@ class Lead extends Model
         'reuniao_combinada_em',
         'canal_responsavel_id',
         'atribuido_em',
+        'ponte_codigo',
         'jornada_estado',
         'jornada_motivo',
         'jornada_desde',

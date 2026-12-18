@@ -4,6 +4,8 @@ namespace App\Services\Prospecting;
 
 use App\Models\ContactPermission;
 use App\Models\Empresa;
+use App\Models\LeadContact;
+use App\Services\Scoring\LeadScoringService;
 use App\Support\Phone;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +14,10 @@ use Illuminate\Validation\ValidationException;
 /**
  * Permissions by purpose: prospecting a number needs a recorded "prospecting" permission, a
  * campaign needs "marketing". A contact who wrote first only allows being answered ("support").
+ *
+ * An empresa that confirmed a legitimate interest assessment (empresas.legitimo_interesse_em) may
+ * prospect, without a recorded permission, a company's number from a public business source
+ * (config prospecting.legitimate_interest_origins). An opt-out still blocks it for good.
  */
 class ContactPermissionService
 {
@@ -40,13 +46,57 @@ class ContactPermissionService
         }
 
         $mustHave = match ($purpose) {
-            ContactPermission::PURPOSE_PROSPECTING => self::required(),
+            ContactPermission::PURPOSE_PROSPECTING => self::required() && !$this->legitimateInterest($empresaId, $phone),
             ContactPermission::PURPOSE_MARKETING => true,
             default => false,
         };
 
         return $mustHave || ContactPermission::where('empresa_id', $empresaId)
             ->where('telefone_e164', $phone)->where('purpose', $purpose)->whereNotNull('revoked_at')->exists();
+    }
+
+    /**
+     * Whether prospecting $phone rests on the empresa's legitimate interest: turned on, and the number
+     * is a company lead's contact from a public business source. Says nothing about opt-outs.
+     */
+    public function legitimateInterest(int $empresaId, ?string $phone): bool
+    {
+        if ($phone === null || !Empresa::whereKey($empresaId)->whereNotNull('legitimo_interesse_em')->exists()) {
+            return false;
+        }
+
+        return self::publicBusinessContact(LeadContact::query()->where('lead_contacts.empresa_id', $empresaId)
+            ->where('lead_contacts.valor_e164', $phone))->exists();
+    }
+
+    /** The legal basis a prospecting message to $phone goes out on, for the record; null when none. */
+    public function prospectingBasis(int $empresaId, ?string $phone): ?string
+    {
+        $permission = $phone === null ? null : ContactPermission::where('empresa_id', $empresaId)->where('telefone_e164', $phone)
+            ->where('purpose', ContactPermission::PURPOSE_PROSPECTING)->where('granted_at', '<=', now())->whereNull('revoked_at')
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))->latest('id')->first();
+
+        return $permission?->base_legal ?? ($this->legitimateInterest($empresaId, $phone) ? 'legitimo_interesse' : null);
+    }
+
+    /**
+     * Narrows a lead_contacts query to company leads' numbers from a public business source.
+     *
+     * @param \Illuminate\Database\Eloquent\Builder|\Illuminate\Database\Query\Builder $query
+     */
+    public static function publicBusinessContact($query)
+    {
+        $origins = (array) config('prospecting.legitimate_interest_origins');
+
+        return $query
+            ->whereExists(fn ($lead) => $lead->selectRaw('1')->from('leads')->whereColumn('leads.id', 'lead_contacts.lead_id')
+                ->whereIn('leads.source', LeadScoringService::SOURCES))
+            ->where(function ($q) use ($origins) {
+                $q->whereIn('lead_contacts.origem', $origins);
+                foreach ($origins as $origin) {
+                    $q->orWhereJsonContains('lead_contacts.origens', $origin);
+                }
+            });
     }
 
     /**
@@ -84,7 +134,7 @@ class ContactPermissionService
 
         return DB::transaction(function () use ($empresa, $phone, $source, $evidence, $actorId, $expiresAt, $purposes, $base, $text, $version, $terms) {
             Empresa::whereKey($empresa->id)->lockForUpdate()->firstOrFail();
-            $this->revoke($empresa->id, $phone, $purposes);
+            $this->revoke($empresa->id, $phone, $purposes, remember: false);
 
             $granted = array_map(fn (string $purpose) => ContactPermission::create([
                 'empresa_id' => $empresa->id, 'telefone_e164' => $phone, 'purpose' => $purpose,
@@ -113,12 +163,31 @@ class ContactPermissionService
             purposes: [ContactPermission::PURPOSE_SUPPORT]);
     }
 
-    /** @param list<string>|null $purposes null: every purpose */
-    public function revoke(int $empresaId, string $phone, ?array $purposes = null): void
+    /**
+     * Ends the permissions of $phone. With $remember, a purpose that had none still gets a revoked
+     * row: an opt-out must also block what legitimate interest would otherwise allow.
+     *
+     * @param list<string>|null $purposes null: every purpose
+     */
+    public function revoke(int $empresaId, string $phone, ?array $purposes = null, bool $remember = true): void
     {
         ContactPermission::where('empresa_id', $empresaId)->where('telefone_e164', $phone)
             ->when($purposes !== null, fn ($q) => $q->whereIn('purpose', $purposes))
             ->whereNull('revoked_at')->update(['revoked_at' => now()]);
+
+        if (!$remember || $phone === '') {
+            return;
+        }
+
+        foreach ($purposes ?? ContactPermission::PURPOSES as $purpose) {
+            if (!ContactPermission::where('empresa_id', $empresaId)->where('telefone_e164', $phone)->where('purpose', $purpose)->exists()) {
+                ContactPermission::create([
+                    'empresa_id' => $empresaId, 'telefone_e164' => $phone, 'purpose' => $purpose,
+                    'base_legal' => 'legitimo_interesse', 'source' => ContactPermission::SOURCE_OPT_OUT,
+                    'evidence' => __('autonomy.opt_out_evidence'), 'granted_at' => now(), 'revoked_at' => now(),
+                ]);
+            }
+        }
     }
 
     /** @return array<string, ContactPermission> the latest permission of each purpose */

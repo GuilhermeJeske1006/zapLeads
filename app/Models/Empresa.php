@@ -104,6 +104,8 @@ class Empresa extends Model
         'pos_venda_ativo' => 'boolean',
         'prospeccao_envio_automatico' => 'boolean',
         'indicacao_envio_automatico' => 'boolean',
+        // Set only by AutopilotPanel::alternarLegitimoInteresse (who and when are the record).
+        'legitimo_interesse_em' => 'datetime',
         'provas_sociais' => 'array',
         'contexto_comercial' => 'array',
         'abordagens_segmento' => 'array',

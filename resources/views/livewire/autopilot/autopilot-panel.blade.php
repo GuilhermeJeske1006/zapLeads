@@ -7,6 +7,7 @@
     $toggles = [
         ['action' => 'alternarEnvioAutomatico', 'on' => $empresa->prospeccao_envio_automatico, 'title' => 'autopilot_auto_send', 'hint' => 'autopilot_auto_send_hint', 'confirm' => 'autopilot_auto_send_confirm'],
         ['action' => 'alternarIndicacaoAutomatica', 'on' => (bool) $empresa->indicacao_envio_automatico, 'title' => 'autopilot_referral_auto', 'hint' => 'autopilot_referral_auto_hint', 'confirm' => 'autopilot_referral_auto_confirm'],
+        ['action' => 'alternarLegitimoInteresse', 'on' => $empresa->legitimo_interesse_em !== null, 'title' => 'autopilot_legit_interest', 'hint' => 'autopilot_legit_interest_hint', 'confirm' => 'autopilot_legit_interest_confirm'],
         ['action' => 'alternarBot', 'on' => (bool) $empresa->bot_ativo, 'title' => 'autopilot_bot', 'hint' => 'autopilot_bot_hint', 'confirm' => null],
     ];
 @endphp
@@ -59,6 +60,9 @@
                     </span>
                 </label>
             @endforeach
+            @if ($empresa->legitimo_interesse_em)
+                <p class="text-xs text-gray-500">{{ __('messages.autopilot_legit_interest_record', ['quem' => \App\Models\User::find($empresa->legitimo_interesse_por)?->name ?? '—', 'quando' => $empresa->legitimo_interesse_em->timezone($empresa->timezone ?: config('app.timezone'))->format('d/m/Y H:i'), 'versao' => $empresa->legitimo_interesse_versao]) }}</p>
+            @endif
         </div>
     </section>
 

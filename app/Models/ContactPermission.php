@@ -29,6 +29,9 @@ class ContactPermission extends Model
     /** Every source; landing comes from the opt-in page, conversa_iniciada from an inbound message. */
     public const SOURCES = [...self::MANUAL_SOURCES, 'landing', 'conversa_iniciada'];
 
+    /** A revocation with nothing to revoke (an opt-out of a number approached on legitimate interest). */
+    public const SOURCE_OPT_OUT = 'opt_out';
+
     /** A form must keep the text accepted and its version. */
     public const SOURCES_WITH_TEXT = ['landing', 'formulario_externo'];
 

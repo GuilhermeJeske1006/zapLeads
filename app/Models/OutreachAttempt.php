@@ -16,6 +16,7 @@ class OutreachAttempt extends Model
         'whatsapp_channel_id',
         'whatsapp_template_id',
         'segmento',
+        'base_legal',
         'mensagem',
         'variante',
         'etapa',

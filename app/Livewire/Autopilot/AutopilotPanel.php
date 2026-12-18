@@ -249,6 +249,20 @@ class AutopilotPanel extends Component
         $this->empresa->update(['indicacao_envio_automatico' => !$this->empresa->indicacao_envio_automatico]);
     }
 
+    /**
+     * B2B prospecting on legitimate interest: turning it on records who confirmed the assessment,
+     * when and its version; turning it off clears it, and numbers without a permission wait again.
+     */
+    public function alternarLegitimoInteresse(): void
+    {
+        $on = $this->empresa->legitimo_interesse_em === null;
+        $this->empresa->forceFill([
+            'legitimo_interesse_em' => $on ? now() : null,
+            'legitimo_interesse_por' => $on ? auth()->id() : null,
+            'legitimo_interesse_versao' => $on ? (string) config('prospecting.legitimate_interest_version') : null,
+        ])->save();
+    }
+
     public function alternarBot(): void
     {
         $this->empresa->update(['bot_ativo' => !$this->empresa->bot_ativo]);

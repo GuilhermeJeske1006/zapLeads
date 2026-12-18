@@ -287,6 +287,7 @@ class InboundMessageService
 
         if (!$optedOut) {
             $this->identity->rejectWrongRecipient($message);
+            $this->joinOwnerThroughLink($message);
             $this->learnWhoTheOwnerIs($message);
             $this->readWhoAnswers($conversation);
             $this->scheduleMemory($conversation);
@@ -302,6 +303,16 @@ class InboundMessageService
                 $opening = $this->nextBotOpeningAt($empresa)->addSeconds($delay);
                 AutoRespondJob::dispatch($conversation, (string) $message->message, $message->id)->delay($opening);
             }
+        }
+    }
+
+    /** The owner writing through the link the front desk forwarded (OwnerBridge). Never fails the job. */
+    private function joinOwnerThroughLink(Message $message): void
+    {
+        try {
+            app(\App\Services\Prospecting\OwnerBridge::class)->claim($message);
+        } catch (\Throwable $e) {
+            Log::warning('Owner link check of an inbound message failed', ['message_id' => $message->id, 'error' => $e->getMessage()]);
         }
     }
 

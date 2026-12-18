@@ -4,6 +4,16 @@ return [
     // true: cold prospecting only to numbers with a recorded permission. A revoked one blocks either way.
     'require_permission' => (bool) env('PROSPECTING_REQUIRE_PERMISSION', true),
     'contact_valid_days' => 30,
+    // B2B prospecting on legitimate interest (an empresa turns it on in /piloto, recording who and
+    // when): a number without a recorded permission may be approached when the lead is a company and
+    // the number came from one of these sources (public business listings, the company's own site
+    // or registry, its own team, or someone who wrote to us). Partners' other companies are left out.
+    'legitimate_interest_origins' => [
+        'overture', 'google_places', 'website_tel', 'website_wa_link', 'website_wa_text', 'linktree',
+        'cnpj_receita', 'cnpj_receita_mei', 'web_research', 'indicacao', 'ponte_dono', 'manual',
+    ],
+    // Version of the legitimate interest assessment the empresa confirms: change it with the text.
+    'legitimate_interest_version' => env('LEGITIMATE_INTEREST_VERSION', '2026-12-v1'),
     // Version of the text shown on /autorizar/{slug}: change it whenever the text changes.
     'optin_text_version' => env('OPTIN_TEXT_VERSION', '2026-12-v1'),
     'human_response_hours' => 4,

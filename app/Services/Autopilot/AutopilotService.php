@@ -241,7 +241,14 @@ class AutopilotService
                     ->where('granted_at', '<=', now())->whereNull('revoked_at')
                     ->where(fn ($valid) => $valid->whereNull('expires_at')->orWhere('expires_at', '>', now())))
                     ->when(!ContactPermissionService::required(), fn ($rule) => $rule
-                        ->orWhereNotExists(fn ($p) => $this->permissionRows($p)->whereNotNull('revoked_at')))),
+                        ->orWhereNotExists(fn ($p) => $this->permissionRows($p)->whereNotNull('revoked_at')))
+                    // Legitimate interest: a company's public business number, never one that opted out.
+                    ->orWhere(fn ($legit) => $legit
+                        ->whereExists(fn ($e) => $e->selectRaw('1')->from('empresas')->whereColumn('empresas.id', 'leads.empresa_id')
+                            ->whereNotNull('empresas.legitimo_interesse_em'))
+                        ->whereExists(fn ($c) => ContactPermissionService::publicBusinessContact($c->selectRaw('1')->from('lead_contacts')
+                            ->whereColumn('lead_contacts.lead_id', 'leads.id')->whereColumn('lead_contacts.valor_e164', 'leads.telefone_e164')))
+                        ->whereNotExists(fn ($p) => $this->permissionRows($p)->whereNotNull('revoked_at')))),
         ];
     }
 
