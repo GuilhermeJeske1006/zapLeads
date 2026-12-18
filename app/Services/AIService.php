@@ -235,6 +235,10 @@ TASK;
             ? trim($empresa->ai_persona)
             : 'Você é um atendente de loja virtual. Seja prestativo, cordial e objetivo.';
 
+        if ($empresa && ($identity = \App\Services\WhatsApp\SenderIdentity::assistantRule($empresa, $conversation->whatsappChannel))) {
+            $systemPrompt .= "\n\n" . $identity;
+        }
+
         if ($empresa) {
             $systemPrompt .= "\n\n" . CommercialContext::INSTRUCTIONS
                 . "\nDADOS_DA_EMPRESA:\n" . json_encode(OutreachWriter::empresaData($empresa, $conversation->whatsappChannel), JSON_UNESCAPED_UNICODE);

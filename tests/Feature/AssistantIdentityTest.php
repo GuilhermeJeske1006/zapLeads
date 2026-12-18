@@ -93,6 +93,26 @@ class AssistantIdentityTest extends TestCase
         $this->assertSame('Lia', app(SenderIdentity::class)->name($this->empresa, $this->channel->fresh()));
     }
 
+    public function test_the_support_bot_speaks_as_the_numbers_assistant_over_its_own_instructions(): void
+    {
+        $system = fn () => (new \ReflectionMethod(\App\Services\Agents\AgentEngine::class, 'system'))->invoke(
+            app(\App\Services\Agents\AgentEngine::class), $this->conversation->fresh(),
+            ['objetivo' => '', 'instrucoes' => 'Você é Alex, atendente da loja.', 'tom' => '', 'handoff' => true, 'catalogo' => false],
+        );
+
+        $this->assertStringNotContainsString('IDENTIDADE_DO_ASSISTENTE', $system());
+        $this->assertNull(SenderIdentity::assistantRule($this->empresa, $this->channel));
+
+        $this->channel->update(['funcao' => WhatsAppChannel::FUNCAO_OFICIAL, 'assistente_nome' => 'Lia']);
+
+        $prompt = $system();
+        $this->assertStringContainsString('neste número você é Lia', $prompt);
+        $this->assertGreaterThan(strpos($prompt, 'Você é Alex'), strpos($prompt, 'neste número você é Lia'));
+        // Another empresa's channel never lends its name.
+        $other = (new Empresa(['nome' => 'Outra']))->forceFill(['id' => $this->empresa->id + 1]);
+        $this->assertNull(SenderIdentity::assistantRule($other, $this->channel->fresh()));
+    }
+
     public function test_the_playbook_speaks_as_the_assistant_with_valid_prices_and_allowed_links(): void
     {
         $playbook = ReplyPlaybook::for($this->conversation);

@@ -698,6 +698,8 @@ RULES;
             $config['objetivo'] !== '' ? "OBJETIVO: {$config['objetivo']}" : null,
             "INSTRUÇÕES DA EMPRESA:\n{$config['instrucoes']}",
             $config['tom'] !== '' ? "TOM DE VOZ: {$config['tom']}" : null,
+            // The number's assistant (Lia, Caio) is who the contact already met: its name wins over the agent's.
+            \App\Services\WhatsApp\SenderIdentity::assistantRule($empresa, $conversation->whatsappChannel),
         ])))];
 
         $parts[] = self::FIXED_RULES . "\n" . ($config['handoff'] ? self::HANDOFF_RULE : self::NO_HANDOFF_RULE);
