@@ -46,14 +46,36 @@
                        class="ui-control pl-9 pr-4"/>
             </div>
             @if ($filterChannels->count() > 1)
-                <select wire:model.live="channelFilterId"
-                        aria-label="{{ __('messages.chat_filter_channel') }}"
-                        class="ui-control ui-control-sm">
-                    <option value="">{{ __('messages.chat_all_channels') }}</option>
+                <div class="flex gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="{{ __('messages.chat_filter_channel') }}">
+                    <button type="button" wire:click="$set('channelFilterId', '')"
+                            aria-pressed="{{ $channelFilterId === '' ? 'true' : 'false' }}"
+                            class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors {{ $channelFilterId === '' ? 'bg-green-600/20 border-green-500/40 text-green-300' : 'border-gray-700 text-gray-400 hover:text-gray-200' }}">
+                        {{ __('messages.chat_all_channels') }}
+                        @if ($unreadByChannel->sum() > 0)
+                            <span class="min-w-4 h-4 px-1 rounded-full bg-green-500 text-white text-[10px] font-bold inline-flex items-center justify-center">{{ $unreadByChannel->sum() > 99 ? '99+' : $unreadByChannel->sum() }}</span>
+                        @endif
+                    </button>
                     @foreach ($filterChannels as $filterChannel)
-                        <option value="{{ $filterChannel->id }}">{{ $filterChannel->nome }}</option>
+                        @php
+                            $chipState = !$filterChannel->ativo ? 'inactive' : ($filterChannel->isUnlinked() ? 'unlinked' : 'linked');
+                            $chipStateLabel = ['inactive' => __('Desativado'), 'unlinked' => __('Desconectado'), 'linked' => __('Conectado')][$chipState];
+                            $chipUnread = $unreadByChannel->get($filterChannel->id, 0);
+                            $chipActive = $channelFilterId === (string) $filterChannel->id;
+                        @endphp
+                        <button type="button" wire:key="chat-channel-{{ $filterChannel->id }}"
+                                wire:click="$set('channelFilterId', '{{ $filterChannel->id }}')"
+                                aria-pressed="{{ $chipActive ? 'true' : 'false' }}"
+                                title="{{ $filterChannel->nome }}{{ $filterChannel->numero ? ' · ' . $filterChannel->numero : '' }} · {{ $chipStateLabel }}"
+                                class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors {{ $chipActive ? 'bg-green-600/20 border-green-500/40 text-green-300' : 'border-gray-700 text-gray-400 hover:text-gray-200' }}">
+                            <span class="w-2 h-2 rounded-full {{ ['inactive' => 'bg-gray-500', 'unlinked' => 'bg-red-500', 'linked' => 'bg-green-500'][$chipState] }}" aria-hidden="true"></span>
+                            <span class="max-w-32 truncate">{{ $filterChannel->assistente_nome ?: $filterChannel->nome }}</span>
+                            <span class="sr-only">({{ $chipStateLabel }})</span>
+                            @if ($chipUnread > 0)
+                                <span class="min-w-4 h-4 px-1 rounded-full bg-green-500 text-white text-[10px] font-bold inline-flex items-center justify-center">{{ $chipUnread > 99 ? '99+' : $chipUnread }}</span>
+                            @endif
+                        </button>
                     @endforeach
-                </select>
+                </div>
             @endif
             <div class="flex items-center gap-1.5" role="group" aria-label="{{ __('operations.chat_filter_label') }}">
                 <button type="button" wire:click="$set('modeFilter', 'all')"
@@ -158,6 +180,13 @@
                         @endif
                     </p>
                 </div>
+                @if ($activeConversation->automation_mode === 'bot' && $activeConversation->status !== 'blocked')
+                    <button type="button" wire:click="takeOverConversation"
+                            class="ui-btn ui-btn-sm ui-btn-secondary shrink-0"
+                            title="{{ __('O bot para de responder este contato até você devolver a conversa.') }}">
+                        {{ __('Assumir conversa') }}
+                    </button>
+                @endif
             </div>
 
             @if ($customFieldDefs->isNotEmpty())
@@ -253,6 +282,9 @@
                                 @endif
                             </div>
                             <div class="flex {{ $msg->isFromUser() ? 'justify-end' : 'justify-start' }} mt-0.5 items-center gap-1 px-1">
+                                @if ($msg->isFromUser())
+                                    <span class="text-xs text-gray-500">{{ $msg->authorLabel() }} ·</span>
+                                @endif
                                 <span class="text-xs text-gray-500">{{ $msg->created_at->format('H:i') }}</span>
                                 @if ($msg->isFromUser())
                                     @if ($msg->status === 'sending')
@@ -303,11 +335,20 @@
 
             {{-- Input --}}
             <div class="px-6 py-4 bg-gray-900 border-t border-gray-800">
-                @if(!$activeConversation->channel_scope_id && $channels->count() > 1)
+                @php $replyChannel = $activeConversation->whatsappChannel; @endphp
+                @if (!$replyChannel || !$replyChannel->canSend())
+                    <p class="ui-alert-warning mb-2 text-xs" role="status">{{ __('Este número está desativado: a mensagem não sai. Ative o número em Canais ou escolha outro número para enviar.') }}</p>
+                @elseif ($replyChannel->isUnlinked())
+                    <p class="ui-alert-warning mb-2 text-xs" role="status">{{ __('Este número está desconectado do celular: a mensagem só sai depois de conectar de novo em Canais.') }}</p>
+                @endif
+                @if(!$activeConversation->channel_scope_id && ($channels->count() > 1 || ($channels->isNotEmpty() && !$replyChannel?->canSend())))
                     <div class="mb-2 flex items-center gap-2">
-                        <span class="text-xs text-gray-500">{{ __('Enviar de:') }}</span>
-                        <select wire:change="changeChannel($event.target.value)"
+                        <label for="chat-send-from" class="text-xs text-gray-500">{{ __('Enviar de:') }}</label>
+                        <select id="chat-send-from" wire:change="changeChannel($event.target.value)"
                                 class="ui-control ui-control-sm w-auto">
+                            @unless ($channels->contains('id', $selectedChannelId))
+                                <option value="" disabled selected>{{ __('Escolha o número') }}</option>
+                            @endunless
                             @foreach($channels as $channel)
                                 <option value="{{ $channel->id }}" {{ $selectedChannelId === $channel->id ? 'selected' : '' }}>
                                     {{ $channel->nome }} · {{ $channel->numero }}

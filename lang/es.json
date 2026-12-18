@@ -407,5 +407,16 @@
     "Pede aprovação": "Pide aprobación",
     "Proibida ao agente": "Prohibida al agente",
     "O agente pode": "El agente puede",
-    "Estorno, desconto, cobrança, pagamento, contrato, fiscal e acesso administrativo são sempre proibidos ao agente.": "Reembolso, descuento, cobro, pago, contrato, fiscal y acceso administrativo están siempre prohibidos al agente."
+    "Estorno, desconto, cobrança, pagamento, contrato, fiscal e acesso administrativo são sempre proibidos ao agente.": "Reembolso, descuento, cobro, pago, contrato, fiscal y acceso administrativo están siempre prohibidos al agente.",
+    "Pelo celular": "Desde el celular",
+    "Equipe": "Equipo",
+    "Automático": "Automático",
+    "Desativado": "Desactivado",
+    "Desconectado": "Desconectado",
+    "Conectado": "Conectado",
+    "Assumir conversa": "Asumir conversación",
+    "O bot para de responder este contato até você devolver a conversa.": "El bot deja de responder a este contacto hasta que devuelvas la conversación.",
+    "Este número está desativado: a mensagem não sai. Ative o número em Canais ou escolha outro número para enviar.": "Este número está desactivado: el mensaje no sale. Activa el número en Canales o elige otro número para enviar.",
+    "Este número está desconectado do celular: a mensagem só sai depois de conectar de novo em Canais.": "Este número está desconectado del celular: el mensaje solo sale después de conectarlo de nuevo en Canales.",
+    "Escolha o número": "Elige el número"
 }

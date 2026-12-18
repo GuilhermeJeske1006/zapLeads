@@ -184,8 +184,9 @@ class WhatsAppService
         }
 
         $messageId = self::messageIdFor($outbound);
-        if ($outbound && $outbound->provider_message_id !== $messageId) {
-            $outbound->update(['provider_message_id' => $messageId]);
+        // The number it actually leaves through (an unusable one falls back to the default).
+        if ($outbound && ($outbound->provider_message_id !== $messageId || (int) $outbound->whatsapp_channel_id !== (int) $channel->id)) {
+            $outbound->update(['provider_message_id' => $messageId, 'whatsapp_channel_id' => $channel->id]);
         }
 
         try {

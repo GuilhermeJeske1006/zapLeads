@@ -15,8 +15,14 @@ class Message extends Model
         'media_url', 'status', 'provider_message_id', 'ai_generated',
         'error_code', 'content_sid', 'content_variables',
         'outreach_draft_id', 'automation_purpose', 'meeting_id', 'transcribed_at', 'sales_material_id',
-        'automation_reply_state',
+        'automation_reply_state', 'origem', 'whatsapp_channel_id',
     ];
+
+    /** Written by a person in the chat panel. */
+    public const ORIGEM_PAINEL = 'painel';
+
+    /** Written by a person on the linked phone (WhatsApp app or Web), seen through the webhook. */
+    public const ORIGEM_CELULAR = 'celular';
 
     protected $casts = [
         'ai_generated'      => 'boolean',
@@ -48,6 +54,12 @@ class Message extends Model
     public function conversation(): BelongsTo
     {
         return $this->belongsTo(Conversation::class);
+    }
+
+    /** The number it went through (Caio's, Lia's): one conversation can span the empresa's numbers. */
+    public function whatsappChannel(): BelongsTo
+    {
+        return $this->belongsTo(WhatsAppChannel::class);
     }
 
     /**
@@ -92,7 +104,21 @@ class Message extends Model
     }
 
     /** The message as the AI reads it in the history: it must know what it heard and what it didn't. */
-    public function textForAi(): string
+    /**
+     * The text the AI reads. Given the number the bot answers on now, a message that went through
+     * another of the empresa's numbers is marked with it, so the bot knows another assistant said it.
+     */
+    public function textForAi(?WhatsAppChannel $answeringOn = null): string
+    {
+        $channel = $answeringOn && $this->whatsapp_channel_id && (int) $this->whatsapp_channel_id !== (int) $answeringOn->id
+            ? $this->whatsappChannel : null;
+        $mark = $channel && (int) $channel->empresa_id === (int) $answeringOn->empresa_id
+            ? '[pelo ' . \App\Services\WhatsApp\SenderIdentity::label($channel) . '] ' : '';
+
+        return $mark . $this->bareTextForAi();
+    }
+
+    private function bareTextForAi(): string
     {
         if ($this->isUnheardAudio()) {
             return '(áudio que não foi possível ouvir)';
@@ -118,5 +144,34 @@ class Message extends Model
     public function isFromUser(): bool
     {
         return $this->sender === 'user';
+    }
+
+    /** Who wrote a message to the contact, for the chat: the phone, the bot/automations or the team. */
+    public function authorLabel(): ?string
+    {
+        return match (true) {
+            !$this->isFromUser()                               => null,
+            $this->origem === self::ORIGEM_CELULAR             => __('Pelo celular'),
+            $this->origem === self::ORIGEM_PAINEL              => __('Equipe'),
+            $this->ai_generated || $this->automation_purpose !== null => __('Automático'),
+            default                                            => __('Equipe'),
+        };
+    }
+
+    protected static function booted(): void
+    {
+        // The chat list follows what every number says, the bot's and the phone's messages included.
+        // Inbound and sends set the number themselves; anything else went through the conversation's.
+        static::creating(function (Message $message) {
+            if ($message->whatsapp_channel_id === null && $message->conversation_id) {
+                $message->whatsapp_channel_id = Conversation::whereKey($message->conversation_id)->value('whatsapp_channel_id');
+            }
+        });
+
+        static::created(function (Message $message) {
+            if ($message->isFromUser()) {
+                \App\Events\ConversationActivity::announce($message->conversation_id);
+            }
+        });
     }
 }

@@ -79,10 +79,10 @@ class ChatPanel extends Component
 
         if ($empresaId = $this->empresa?->id) {
             $listeners["echo-private:empresa.{$empresaId}.chat,.message.received"] = 'onMessageReceived';
+            $listeners["echo-private:empresa.{$empresaId}.chat,.conversation.activity"] = 'onConversationActivity';
         }
 
         if ($this->activeConversationId) {
-            $listeners["echo-private:conversation.{$this->activeConversationId},.message.sent"] = 'onMessageStatusUpdated';
             $listeners["echo-private:conversation.{$this->activeConversationId},.message.status.updated"] = 'onMessageStatusUpdated';
         }
 
@@ -150,6 +150,7 @@ class ChatPanel extends Component
             'message' => $this->newMessage,
             'type' => 'text',
             'status' => 'sending',
+            'origem' => Message::ORIGEM_PAINEL,
         ]);
 
         $this->activeConversation->update([
@@ -193,6 +194,17 @@ class ChatPanel extends Component
         $this->activeConversation->refresh();
     }
 
+    /** Pauses the bot on this conversation without writing anything: a person answers from now on. */
+    public function takeOverConversation(): void
+    {
+        if ($this->activeConversationId) {
+            $this->activeConversation = $this->empresa->conversations()->findOrFail($this->activeConversationId);
+            if ($this->activeConversation->status !== 'blocked' && $this->activeConversation->automation_mode !== 'human') {
+                $this->activeConversation->takeOver();
+            }
+        }
+    }
+
     public function returnToBot(): void
     {
         if ($this->activeConversationId) {
@@ -228,6 +240,15 @@ class ChatPanel extends Component
             conversation: $data['conversation'],
             activeConversationId: $this->activeConversationId,
         );
+    }
+
+    /** A bot, automation, panel or phone message in any conversation: the list re-renders with it. */
+    public function onConversationActivity(array $data): void
+    {
+        if ($this->activeConversationId === (int) ($data['conversation_id'] ?? 0)) {
+            $this->activeConversation?->refresh();
+            $this->dispatch('message-sent');
+        }
     }
 
     public function onMessageStatusUpdated(array $data): void
@@ -294,6 +315,15 @@ class ChatPanel extends Component
 
         $channels = $filterChannels->filter(fn (WhatsAppChannel $channel) => $channel->canSend())->values();
 
+        $unreadByChannel = Conversation::query()
+            ->where('empresa_id', $this->empresa->id)
+            ->where('status', 'active')
+            ->where('unread_count', '>', 0)
+            ->groupBy('whatsapp_channel_id')
+            ->selectRaw('whatsapp_channel_id, SUM(unread_count) AS unread')
+            ->pluck('unread', 'whatsapp_channel_id')
+            ->map(fn ($unread) => (int) $unread);
+
         $customFieldDefs = CustomFieldDefinition::where('empresa_id', $this->empresa->id)
             ->where('entity_type', 'conversation')
             ->where('ativo', true)
@@ -304,6 +334,6 @@ class ChatPanel extends Component
             ? app(ChannelDirectory::class)->destinations($this->activeConversation)
             : [];
 
-        return view('livewire.chat.chat-panel', compact('conversations', 'messages', 'channels', 'filterChannels', 'customFieldDefs', 'redirectChannels', 'awaitingHumanCount'));
+        return view('livewire.chat.chat-panel', compact('conversations', 'messages', 'channels', 'filterChannels', 'customFieldDefs', 'redirectChannels', 'awaitingHumanCount', 'unreadByChannel'));
     }
 }

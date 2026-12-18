@@ -64,12 +64,12 @@ final class LeadMemory
 
         $blocks = [];
         foreach (self::conversations($lead)->reject(fn (Conversation $c) => $c->id === $current?->id)->take(self::MAX_CONVERSATIONS) as $conversation) {
-            $messages = $conversation->messages()->where('status', '!=', 'failed')->latest('id')->limit(self::PER_CONVERSATION)->get()->reverse();
+            $messages = $conversation->messages()->with('whatsappChannel')->where('status', '!=', 'failed')->latest('id')->limit(self::PER_CONVERSATION)->get()->reverse();
             if ($messages->isEmpty()) {
                 continue;
             }
-            $lines = $messages->map(fn (Message $m) => ($m->sender === 'lead' ? 'contato' : 'empresa') . ': ' . Str::limit(Str::squish($m->textForAi()), self::MESSAGE_CHARS))->all();
-            $blocks[] = '[conversa com ' . self::who($conversation) . ', última mensagem em ' . $when($conversation->last_message_at) . "]\n" . implode("\n", $lines);
+            $lines = $messages->map(fn (Message $m) => ($m->sender === 'lead' ? 'contato' : 'empresa') . ': ' . Str::limit(Str::squish($m->textForAi($conversation->whatsappChannel)), self::MESSAGE_CHARS))->all();
+            $blocks[] = '[conversa com ' . self::who($conversation) . self::through($conversation) . ', última mensagem em ' . $when($conversation->last_message_at) . "]\n" . implode("\n", $lines);
         }
 
         $events = array_filter([
@@ -98,6 +98,15 @@ final class LeadMemory
         return OutreachDraft::where('lead_id', $lead->id)->where('status', 'sent')->orderBy('sent_at')->limit(6)->get()
             ->map(fn (OutreachDraft $d) => ($d->etapa > 0 ? "follow-up {$d->etapa}" : ($d->indicacao ? 'primeira mensagem à pessoa indicada' : 'primeira mensagem')) . " enviada em {$when($d->sent_at)}")
             ->all();
+    }
+
+    /** Which of the empresa's numbers that conversation is on, and who speaks there (Caio, Lia). */
+    private static function through(Conversation $conversation): string
+    {
+        $channel = $conversation->whatsappChannel;
+
+        return $channel && (int) $channel->empresa_id === (int) $conversation->empresa_id
+            ? ' pelo ' . \App\Services\WhatsApp\SenderIdentity::label($channel) : '';
     }
 
     private static function who(Conversation $conversation): string

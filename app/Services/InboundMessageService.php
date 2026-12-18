@@ -131,6 +131,7 @@ class InboundMessageService
                 'type'                => $audio ? 'audio' : 'text',
                 'status'              => 'delivered',
                 'provider_message_id' => $providerMessageId,
+                'whatsapp_channel_id' => $channel->id,
             ]);
 
             $conversation->fill([

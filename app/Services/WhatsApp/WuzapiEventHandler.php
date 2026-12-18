@@ -98,14 +98,21 @@ class WuzapiEventHandler
         $info = is_array($event['Info'] ?? null) ? $event['Info'] : [];
         $message = is_array($event['Message'] ?? null) ? $event['Message'] : [];
 
-        if (!empty($info['IsFromMe'])) {
-            $this->profileNameChanged($channel, $info['PushName'] ?? null);
-        }
-
-        // Sent from the phone itself, groups, reactions (they'd count as replies and wake the bot), edits and deletions.
-        if (!empty($info['IsFromMe']) || !empty($info['IsGroup'])
+        // Groups, reactions (they'd count as replies and wake the bot), edits and deletions.
+        if (!empty($info['IsGroup'])
             || ($info['Type'] ?? null) === 'reaction'
             || isset($message['reactionMessage']) || isset($message['protocolMessage'])) {
+            if (!empty($info['IsFromMe'])) {
+                $this->profileNameChanged($channel, $info['PushName'] ?? null);
+            }
+
+            return;
+        }
+
+        if (!empty($info['IsFromMe'])) {
+            $this->profileNameChanged($channel, $info['PushName'] ?? null);
+            $this->sentFromPhone($channel, $info, $message);
+
             return;
         }
 
@@ -127,6 +134,34 @@ class WuzapiEventHandler
             isset($info['ID']) ? (string) $info['ID'] : null,
             isset($info['PushName']) && $info['PushName'] !== '' ? mb_substr((string) $info['PushName'], 0, 255) : null,
             in_array($media, ['audio', 'voice'], true) ? $this->voiceNote($message, $payload) : null,
+        );
+    }
+
+    /**
+     * Typed on the linked phone (or WhatsApp Web): the chat is with the recipient, so the contact
+     * is the chat's number, not the sender (that is the channel's own).
+     *
+     * @param array<string, mixed> $info
+     * @param array<string, mixed> $message
+     */
+    private function sentFromPhone(WhatsAppChannel $channel, array $info, array $message): void
+    {
+        $contact = $this->contactOf(['Chat' => $info['Chat'] ?? '', 'Sender' => $info['RecipientAlt'] ?? '']);
+        if ($contact === null) {
+            return;
+        }
+
+        $locale = $channel->empresa?->locale ?: 'pt_BR';
+        [$text, $media] = $this->contentOf($message, $locale, $channel->empresa?->country ?? 'BR');
+        if ($text === null && $media === null) {
+            return;
+        }
+
+        app(PhoneSentMessage::class)->record(
+            $channel,
+            $contact,
+            $text ?? __("messages.inbound_media_{$media}", [], $locale),
+            isset($info['ID']) ? (string) $info['ID'] : null,
         );
     }
 

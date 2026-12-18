@@ -217,11 +217,12 @@ TASK;
         }
 
         $ultimasMensagens = $conversation->messages()
+            ->with('whatsappChannel')
             ->orderBy('created_at', 'desc')
             ->limit(10)
             ->get()
             ->reverse()
-            ->map(fn ($m) => "[{$m->sender}]: {$m->textForAi()}")
+            ->map(fn ($m) => "[{$m->sender}]: {$m->textForAi($conversation->whatsappChannel)}")
             ->join("\n");
 
         $prompt = "Histórico de conversa:\n{$ultimasMensagens}\n\n";
@@ -237,6 +238,9 @@ TASK;
 
         if ($empresa && ($identity = \App\Services\WhatsApp\SenderIdentity::assistantRule($empresa, $conversation->whatsappChannel))) {
             $systemPrompt .= "\n\n" . $identity;
+        }
+        if ($empresa && ($team = \App\Services\WhatsApp\SenderIdentity::teamRule($empresa, $conversation->whatsappChannel))) {
+            $systemPrompt .= "\n\n" . $team;
         }
 
         if ($empresa) {
@@ -272,13 +276,14 @@ TASK;
     public function conduzirProspeccao(Conversation $conversation, array $playbook, string $contexto = ''): ?array
     {
         $historico = $conversation->messages()
+            ->with('whatsappChannel')
             ->where('status', '!=', 'failed')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->limit(20)
             ->get()
             ->reverse()
-            ->map(fn ($m) => ($m->sender === 'lead' ? 'contato' : 'empresa') . ": {$m->textForAi()}")
+            ->map(fn ($m) => ($m->sender === 'lead' ? 'contato' : 'empresa') . ": {$m->textForAi($conversation->whatsappChannel)}")
             ->join("\n");
 
         $empresa = $conversation->empresa;

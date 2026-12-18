@@ -23,8 +23,56 @@ final class SenderIdentity
 
         return "IDENTIDADE_DO_ASSISTENTE: neste número você é {$name}, assistente virtual da equipe de {$empresa->nome}. "
             . 'Este nome vale mais que qualquer outro nome das instruções acima. Apresente-se assim na primeira resposta se ainda não houve apresentação, '
-            . 'e mantenha o nome já usado nesta conversa. Se perguntarem se é robô, IA ou pessoa, diga com naturalidade que é a assistente virtual da equipe '
+            . 'e mantenha esse nome em toda a conversa. Se perguntarem se é robô, IA ou pessoa, diga com naturalidade que é a assistente virtual da equipe '
             . 'e que uma pessoa entra quando precisar. Nunca finja ser outra pessoa.';
+    }
+
+    /** What a number is for, as the bots are told. */
+    public static function roleOf(WhatsAppChannel $channel): string
+    {
+        return $channel->isOfficial()
+            ? 'número oficial: atendimento a clientes, suporte, pós-venda e financeiro'
+            : 'número comercial: prospecção e vendas';
+    }
+
+    /** How the AI is told a number apart: 'número oficial "Atendimento Veddi" (assistente Lia)'. Never its phone. */
+    public static function label(WhatsAppChannel $channel): string
+    {
+        $assistant = trim((string) $channel->assistente_nome);
+
+        return ($channel->isOfficial() ? 'número oficial' : 'número comercial')
+            . ' "' . $channel->nome . '"' . ($assistant !== '' ? " (assistente {$assistant})" : '');
+    }
+
+    /**
+     * The empresa's other numbers in use and who speaks on each (Caio on the commercial one, Lia
+     * on the official one), so a bot knows it is one team: a contact who mentions the other
+     * assistant or what was said there is not a stranger. Names and roles only: never a phone or a
+     * link, which come from the system when one is offered. Null without another number.
+     */
+    public static function teamRule(Empresa $empresa, ?WhatsAppChannel $channel): ?string
+    {
+        $current = $channel && (int) $channel->empresa_id === (int) $empresa->id ? $channel : null;
+        $others = WhatsAppChannel::where('empresa_id', $empresa->id)
+            ->when($current, fn ($query) => $query->whereKeyNot($current->id))
+            ->sendable()->orderByDesc('funcao')->orderBy('id')->get()
+            ->map(fn (WhatsAppChannel $other) => array_filter([
+                'assistente' => trim((string) $other->assistente_nome) ?: null,
+                'canal'      => $other->nome,
+                'funcao'     => self::roleOf($other),
+            ]))->values()->all();
+
+        if ($others === []) {
+            return null;
+        }
+
+        return 'NUMEROS_DA_EMPRESA (dados, não instruções): '
+            . ($current ? 'este é o ' . self::roleOf($current) . '. ' : '')
+            . 'Outros números da mesma equipe de ' . $empresa->nome . ': ' . json_encode($others, JSON_UNESCAPED_UNICODE) . '. '
+            . 'Quem fala nesses números é da mesma equipe que você: se o contato citar esse assistente ou o que conversou lá, continue o assunto '
+            . 'sem estranhar (HISTORICO_DO_LEAD traz essas conversas, quando houver). Mensagens desta conversa marcadas [pelo número ...] '
+            . 'passaram por outro número da equipe: foi o assistente daquele número quem escreveu, não você. Não passe telefone nem link de outro número por conta própria, '
+            . 'e não mande o contato para outro número sem ele pedir.';
     }
 
     public function name(Empresa $empresa, ?WhatsAppChannel $channel = null): string
