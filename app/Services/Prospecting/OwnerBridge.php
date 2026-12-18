@@ -49,12 +49,15 @@ final class OwnerBridge
             return null;
         }
 
-        $text = __('autonomy.owner_bridge_text', [
+        return Phone::waMeLink($target->numero, $lead->empresa?->country ?? 'BR', $this->textFor($lead));
+    }
+
+    public function textFor(Lead $lead): string
+    {
+        return __('autonomy.owner_bridge_text', [
             'empresa' => Str::limit(Str::squish((string) $lead->nome), 40, ''),
             'codigo' => $this->codeFor($lead),
         ], $lead->empresa?->locale ?: null);
-
-        return Phone::waMeLink($target->numero, $lead->empresa?->country ?? 'BR', $text);
     }
 
     /** The lead's code, issued once. */

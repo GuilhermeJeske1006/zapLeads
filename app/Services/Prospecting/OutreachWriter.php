@@ -254,6 +254,7 @@ class OutreachWriter
             'caps'        => 'tem palavra em CAIXA ALTA',
             'number'      => "cita o número {$detail}, que não está nos dados",
             'no_question' => 'não tem pergunta',
+            'multiple_questions' => 'mantenha uma única pergunta na abordagem',
             default       => $violation,
         };
     }

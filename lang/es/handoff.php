@@ -31,6 +31,7 @@ return [
     'gravidade_alta' => 'Alta',
     'motivo_duvida_sem_fonte' => 'Duda sin respuesta en la base',
     'motivo_resposta_contraditoria' => 'Respuesta contradictoria',
+    'motivo_privacidade' => 'Privacidad y datos personales',
     'motivo_erro_repetido' => 'Error repetido',
     'motivo_pedido_humano' => 'Pidió una persona',
     'motivo_negociacao' => 'Negociación fuera de las condiciones',

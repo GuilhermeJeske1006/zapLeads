@@ -65,7 +65,7 @@ class AIServiceTest extends TestCase
             'dor_hipotese' => 'Clientes desistem quando ninguém responde o WhatsApp',
             'variantes'    => [
                 ['angulo' => 'observacao', 'mensagem' => ' Oi! Vi a nota 4,8 de vocês. Seria absurdo te mostrar uma ideia? ', 'gancho_usado' => 'Nota 4,8'],
-                ['angulo' => 'roteamento', 'mensagem' => 'É com você que falo sobre a agenda?', 'gancho_usado' => ''],
+                ['angulo' => 'roteamento', 'mensagem' => 'É com você que falo sobre a agenda? Se não fizer sentido, me avisa aqui que não mando mais.', 'gancho_usado' => ''],
                 ['angulo' => 'roteamento', 'mensagem' => 'Duplicada?', 'gancho_usado' => null],
             ],
         ])]);

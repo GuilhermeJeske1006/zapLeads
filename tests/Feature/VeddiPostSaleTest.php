@@ -63,9 +63,22 @@ class VeddiPostSaleTest extends TestCase
     {
         $lead = Lead::create(['empresa_id' => $this->empresa->id, 'nome' => 'Cantina', 'telefone' => '+5547999990000', 'status' => 'reuniao', 'origem' => 'internet']);
 
+        $task = \App\Models\OpportunityTask::create([
+            'empresa_id' => $this->empresa->id, 'lead_id' => $lead->id, 'kind' => 'check_registration',
+            'source_key' => 'registration:1', 'due_at' => now()->addDay(), 'status' => 'open',
+        ]);
         $this->send($this->envelope('evt_1', 'trial.started', $this->contract()))->assertStatus(202);
 
         $cliente = VeddiCliente::firstOrFail();
+        $this->assertSame('done', $task->fresh()->status);
+        $this->assertSame('closed', app(\App\Services\Prospecting\OpportunityFollowUp::class)->next($lead)['kind']);
+        $watch = app(\App\Services\PostSale\ImplementationWatch::class);
+        $trial = $cliente->milestones()->firstOrFail();
+        $this->travelTo($trial->occurred_at->copy()->addHours(23));
+        $this->assertCount(0, $watch->pending($this->empresa));
+        $this->travel(5)->days();
+        $this->assertSame(['menu', 'order', 'trial'], $watch->pending($this->empresa)->sole()['issues']);
+        $this->travelBack();
         $this->assertSame(VeddiCliente::ETAPA_TRIAL, $cliente->etapa);
         $this->assertSame($lead->id, $cliente->lead_id);
         $this->assertSame('+5547999990000', $cliente->telefone_e164);
@@ -84,7 +97,7 @@ class VeddiPostSaleTest extends TestCase
         $message = Message::sole();
         $this->assertSame('post_sale', $message->automation_purpose);
         $this->assertSame($official->id, $message->conversation->whatsapp_channel_id);
-        $this->assertStringContainsString('Aqui é Lia, assistente virtual do atendimento da Veddi', $message->message);
+        $this->assertStringContainsString('Oi, Ana! Aqui é Lia, da Veddi.', $message->message);
         $this->assertStringContainsString('Cantina da Ana', $message->message);
         $this->assertNull(app(OutboundMessagePolicy::class)->reason($message, $this->empresa->id, '+5547999990000'));
         Queue::assertPushed(SendWhatsAppMessageJob::class, 1);
@@ -92,6 +105,8 @@ class VeddiPostSaleTest extends TestCase
         // Repeats and later events never welcome twice.
         $this->send($this->envelope('evt_3', 'trial.started', $this->contract()))->assertStatus(202);
         $this->assertSame(1, Message::count());
+        $this->send($this->envelope('evt_4', 'order.completed', ['id' => 'real-1']));
+        $this->assertSame('Saiu o primeiro pedido! Parabéns, pessoal! 🎉', Message::latest('id')->value('message'));
     }
 
     public function test_out_of_order_events_never_move_the_customer_back(): void

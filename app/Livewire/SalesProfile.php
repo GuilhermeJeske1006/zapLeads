@@ -21,6 +21,8 @@ class SalesProfile extends Component
     private const MAX_PROVAS = 10;
     private const MAX_LINKS = 10;
 
+    public string $linkTeste = '';
+    public string $linkContratacao = '';
     public string $feedback = '';
 
     #[Locked]
@@ -53,6 +55,8 @@ class SalesProfile extends Component
         $this->provasSociais = implode("\n", $this->empresa->provas_sociais ?? []);
         $this->ofertaDeEntrada = (string) $this->empresa->oferta_de_entrada;
         $this->segmentosExcluidos = (string) $this->empresa->segmentos_excluidos;
+        $this->linkTeste = (string) $this->empresa->link_teste;
+        $this->linkContratacao = (string) $this->empresa->link_contratacao;
         $this->linksPermitidos = implode("\n", $this->empresa->links_permitidos ?? []);
         $this->contextoComercial = array_replace(
             array_fill_keys(array_keys(CommercialContext::FIELDS), ''),
@@ -77,6 +81,8 @@ class SalesProfile extends Component
     public function salvar(): void
     {
         $this->validate([
+            'linkTeste' => 'nullable|url:https|max:200',
+            'linkContratacao' => 'nullable|url:https|max:200',
             'nomeVendedor'       => 'nullable|string|max:80',
             'descricaoEmpresa'   => 'nullable|string|max:1000',
             'tipoClienteAlvo'    => 'nullable|string|max:818',
@@ -137,6 +143,8 @@ class SalesProfile extends Component
             'segmentos_excluidos'  => self::nullable($this->segmentosExcluidos),
             'contexto_comercial'   => CommercialContext::normalize($this->contextoComercial) ?: null,
             'abordagens_segmento'  => ApproachProfile::normalize($this->abordagensSegmento) ?: null,
+            'link_teste' => self::nullable($this->linkTeste),
+            'link_contratacao' => self::nullable($this->linkContratacao),
             'links_permitidos'     => $links ?: null,
         ]);
         $this->linksPermitidos = implode("\n", $links);

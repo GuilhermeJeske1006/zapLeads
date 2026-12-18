@@ -5,6 +5,8 @@ namespace App\Livewire\Simulator;
 use App\Services\Tenancy\TenantContext;
 use App\Models\Empresa;
 use App\Services\Prospecting\OutreachException;
+use App\Services\Simulator\CompanyJourney;
+use App\Services\Simulator\ConversationSuite;
 use App\Services\Simulator\ProspectingSimulator;
 use App\Services\Simulator\SimulatorLog;
 use Closure;
@@ -20,6 +22,8 @@ class SimulatorPanel extends Component
     public array $lead = [];
 
     public bool $agenda = true;
+
+    public ?int $channelId = null;
 
     public ?string $leadId = null;
 
@@ -46,6 +50,7 @@ class SimulatorPanel extends Component
     {
         $empresa = $this->empresa();
 
+        $this->channelId = $empresa->whatsappChannels()->prospecting()->orderByDesc('is_default')->orderBy('id')->value('id');
         foreach (ProspectingSimulator::PROFILE_FIELDS as $field) {
             $this->profile[$field] = (string) $empresa->{$field};
         }
@@ -99,7 +104,7 @@ class SimulatorPanel extends Component
         ]);
 
         $this->reset('textos', 'angulos', 'resposta', 'perfilNome', 'conversa', 'eventos');
-        $this->act(fn (Empresa $empresa) => $simulator->start($empresa, $this->profile, $this->lead, $this->agenda));
+        $this->act(fn (Empresa $empresa) => $simulator->start($empresa, $this->profile, $this->lead, $this->agenda, $this->channelId));
     }
 
     public function escolherAngulo(int $draftId, string $angulo, string $mensagem): void
@@ -192,6 +197,24 @@ class SimulatorPanel extends Component
         });
     }
 
+    public function executarTeste(ConversationSuite $suite, string $key): array
+    {
+        abort_unless(config('simulator.enabled') && isset(ConversationSuite::CASES[$key]), 404);
+        set_time_limit(240);
+        try {
+            return $suite->run($this->empresa(), $key, $this->channelId);
+        } catch (\Throwable $error) {
+            report($error);
+
+            return ['ok' => false, 'error' => true, 'messages' => [], 'cost' => null];
+        }
+    }
+
+    public function avancarJornada(CompanyJourney $journey, string $step): void
+    {
+        $this->act(fn (Empresa $empresa) => $journey->advance($empresa->id, $step));
+    }
+
     public function recomecar(ProspectingSimulator $simulator): void
     {
         $simulator->reset($this->empresa()->id);
@@ -217,6 +240,10 @@ class SimulatorPanel extends Component
 
         return view('livewire.simulator.simulator-panel', [
             'estado' => $estado,
+            'channels' => $empresa->whatsappChannels()->prospecting()->get(['id', 'nome', 'assistente_nome']),
+            'empresaNome' => $empresa->nome,
+            'next' => $estado ? app(CompanyJourney::class)->next($estado['progress']) : null,
+            'checks' => app(CompanyJourney::class)->checks($empresa),
             'ativa'  => $conversas->firstWhere('telefone', $this->conversa),
             'leads'  => $empresa->leads()->orderByDesc('lead_score')->orderBy('id')->limit(50)->get(['id', 'nome']),
         ]);

@@ -2,6 +2,7 @@
 
 namespace App\Services\Prospecting;
 
+use App\Models\VeddiCliente;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Message;
@@ -91,6 +92,10 @@ class NextActionRunner
         $conversation = Conversation::where('empresa_id', $empresa->id)->find($task->payload['conversation_id'] ?? 0);
         if (!$lead || !$conversation) {
             return $this->cancel($task, 'missing');
+        }
+
+        if (VeddiCliente::registered($lead) || in_array($conversation->etapa_bot, ['cadastro', 'encerrada', 'automatica', 'retorno'], true)) {
+            return $this->cancel($task, 'new_reply');
         }
 
         // The contact wrote after the task was planned: the bot answers that instead.

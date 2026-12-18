@@ -56,6 +56,76 @@ class SimulatorTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_suite_checks_links_fallback_and_protocols_without_replacing_manual_chat(): void
+    {
+        $empresa = $this->empresa(['link_teste' => 'https://app.veddi.com.br/cadastro']);
+        $this->channel($empresa);
+        $this->actingAs($empresa->user);
+        $panel = Livewire::test(SimulatorPanel::class)->call('iniciar')->assertSet('erro', null);
+        $sim = app(ProspectingSimulator::class);
+        $before = $sim->snapshot($empresa->id)['drafts'];
+        foreach (['trial', 'purchase', 'privacy', 'outage', 'pix', 'refusal', 'auto'] as $key) {
+            $panel->call('executarTeste', $key);
+            $result = $panel->effects['returns'][0];
+            $this->assertTrue($result['ok'], $key.json_encode($result));
+        }
+        $this->assertSame($before, $sim->snapshot($empresa->id)['drafts']);
+        $this->assertSame([], glob($this->dir.'/qa-*'));
+        $this->assertDatabaseCount('messages', 0);
+        $this->assertDatabaseCount('integration_events', 0);
+    }
+
+    public function test_direct_inquiry_respects_intent_and_configured_links(): void
+    {
+        $link = 'https://app.veddi.com.br/cadastro';
+        $company = $this->empresa(['link_teste' => $link, 'link_contratacao' => 'https://user@example.org']);
+        $chat = (new Conversation)->setRelation('empresa', $company)->setRelation('whatsappChannel', null);
+        $actions = app(\App\Services\Prospecting\ConversationActions::class);
+        $this->assertNull($actions->resolve($chat, 'Não quero testar.', null));
+        $this->assertNull($actions->resolve($chat, 'E se o sistema cair?', null));
+        $this->assertStringContainsString($link, $actions->resolve($chat, 'Quero testar.', null)['message']);
+        $this->assertSame('negociacao', $actions->resolve($chat, 'Quero contratar.', null)['reason']);
+    }
+
+    public function test_quote_uses_saved_prices_and_rejects_ambiguous_quantities(): void
+    {
+        $terms = 'Plano VEDDI: R$99/mês com 1 filial; R$79/mês por filial adicional. Ativação única de R$99 após teste. Adicionais por filial/mês: PDV R$99; Fiscal R$149;';
+        $company = $this->empresa(['contexto_comercial' => ['condicoes_comerciais' => $terms]]);
+        $quote = app(\App\Services\Prospecting\VeddiQuote::class);
+        $this->assertStringContainsString('1.001/mês', $quote->estimate($company, 'quanto para 3 lojas com pdv e fiscal em todas'));
+        foreach (['-3 lojas', '2 ou 3 lojas', '3 lojas sem fiscal', '3 lojas com 2 pdv', '3 lojas com desconto'] as $input) {
+            $this->assertNull($quote->estimate($company, "quanto para $input em todas"));
+        }
+    }
+
+    public function test_company_journey_runs_in_the_sandbox_only(): void
+    {
+        $empresa = $this->empresa(['pos_venda_ativo' => false]);
+        $this->channel($empresa)->update(['assistente_nome' => 'Caio']);
+        $this->actingAs($empresa->user);
+        $panel = Livewire::test(SimulatorPanel::class)->call('iniciar')->assertSet('erro', null);
+        $sim = app(ProspectingSimulator::class);
+        $panel->assertSee('Caio')->assertSee('Configuração cadastrada');
+        $panel->call('enviar', $sim->snapshot($empresa->id)['drafts'][0]['id'])->assertSet('erro', null);
+        $panel->assertSee('Simular início do teste')
+            ->call('avancarJornada', 'order')->assertSee(__('simulator.sequence_error'));
+        $this->assertFalse($sim->snapshot($empresa->id)['progress']['order']);
+        foreach (['trial', 'activation', 'onboarding', 'menu', 'order', 'cancel'] as $step) {
+            $panel->call('avancarJornada', $step)->assertSet('erro', null);
+            $this->assertTrue($sim->snapshot($empresa->id)['progress'][$step], $step);
+        }
+        $progress = $sim->snapshot($empresa->id)['progress'];
+        $this->assertTrue($progress['handoff']);
+        $this->assertTrue($progress['welcome']);
+        $this->assertTrue($progress['congrats']);
+        $this->assertFalse($progress['meeting']);
+        $this->assertDatabaseCount('integration_events', 0);
+        $this->assertDatabaseCount('veddi_clientes', 0);
+        $this->assertDatabaseCount('messages', 0);
+        $this->assertFalse($empresa->fresh()->pos_venda_ativo);
+        $panel->call('recomecar')->assertViewHas('estado', null);
+    }
+
     public function test_a_whole_conversation_changes_stages_without_sending_or_touching_real_data(): void
     {
         $empresa = $this->empresa(['bot_ativo' => false]);
@@ -83,6 +153,7 @@ class SimulatorTest extends TestCase
         $panel->set('resposta', 'Oi! Sim, marcamos pelo WhatsApp.')->call('responder')->assertSet('erro', null);
         $state = $simulator->snapshot($empresa->id);
         $this->assertSame('respondeu', $state['lead']['status']);
+        $this->assertTrue($state['progress']['assistant']);
         $this->assertSame('replied', $state['cadence']['status']);
         $this->assertSame([], $state['drafts']);
         $this->assertSame('Entendi! Como vocês organizam a agenda hoje?', collect($state['conversations'][0]['messages'])->last()['texto']);
@@ -92,6 +163,9 @@ class SimulatorTest extends TestCase
         $state = $simulator->snapshot($empresa->id);
         $this->assertTrue($state['lead']['opted_out']);
         $this->assertTrue($state['conversations'][0]['blocked']);
+        $panel->assertDontSee('Simular início do teste')
+            ->call('avancarJornada', 'trial')->assertSee(__('simulator.sequence_error'));
+        $this->assertFalse($simulator->snapshot($empresa->id)['progress']['trial']);
 
         Http::assertNothingSent();
         $this->assertSame($before, ['leads' => Lead::count(), 'messages' => Message::count(), 'jobs' => DB::table('jobs')->count()]);

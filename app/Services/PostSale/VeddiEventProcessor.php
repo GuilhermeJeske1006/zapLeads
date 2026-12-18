@@ -66,6 +66,13 @@ class VeddiEventProcessor
             'ultimo_evento_em' => $cliente->ultimo_evento_em === null || $at->gt($cliente->ultimo_evento_em) ? $at : $cliente->ultimo_evento_em,
         ])->save();
 
+        if ($cliente->lead_id && in_array($event->evento, ['trial.started', 'subscription.activated'], true)
+            && ($lead = $cliente->lead()->where('empresa_id', $cliente->empresa_id)->first())) {
+            app(\App\Services\Prospecting\FollowUpCadence::class)->stop($lead);
+            \App\Models\OpportunityTask::where('empresa_id', $cliente->empresa_id)->where('lead_id', $lead->id)
+                ->where('kind', 'check_registration')->where('status', 'open')
+                ->update(['status' => 'done', 'completed_at' => now()]);
+        }
         if ($event->evento === 'subscription.activated' && $cliente->etapa === VeddiCliente::ETAPA_ATIVO) {
             $this->convertLead($cliente);
         }

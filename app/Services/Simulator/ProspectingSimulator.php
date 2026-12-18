@@ -47,7 +47,7 @@ class ProspectingSimulator
      * @param array<string, string> $profile  PROFILE_FIELDS
      * @param array{nome: string, cidade?: string, segmento?: string, resumo?: string, decisor?: string, gancho?: string, dor?: string, estrategia: string} $lead
      */
-    public function start(Empresa $empresa, array $profile, array $lead, bool $agenda): void
+    public function start(Empresa $empresa, array $profile, array $lead, bool $agenda, ?int $channelId = null): void
     {
         $attributes = $empresa->getAttributes();
         unset($attributes['id'], $attributes['user_id'], $attributes['slug'], $attributes['agenda_token']);
@@ -78,8 +78,12 @@ class ProspectingSimulator
         // with agent_prospecting_ativo run the real published agent instead of halting as unavailable.
         $agentBundle = $this->snapshotProspectingAgents($empresa);
 
+        $assistant = $channelId ? $empresa->whatsappChannels()->prospecting()->findOrFail($channelId)->assistente_nome : null;
+        $official = $empresa->whatsappChannels()->sendable()->where('funcao', WhatsAppChannel::FUNCAO_OFICIAL)
+            ->orderByDesc('is_default')->orderBy('id')->value('assistente_nome');
+
         $this->sandbox->create($empresa->id);
-        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $sellers, $materials, $agentBundle) {
+        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $sellers, $materials, $agentBundle, $assistant, $official) {
             $userId = DB::table('users')->insertGetId([
                 'name' => 'Simulador', 'email' => 'simulador@sandbox.invalid', 'password' => Str::random(40),
                 'created_at' => now(), 'updated_at' => now(),
@@ -98,10 +102,13 @@ class ProspectingSimulator
             $empresa = Empresa::query()->firstOrFail();
             WhatsAppChannel::create([
                 'empresa_id' => $empresa->id, 'nome' => 'Simulador', 'numero' => self::CHANNEL_PHONE,
+                'funcao' => WhatsAppChannel::FUNCAO_COMERCIAL, 'assistente_nome' => $assistant,
                 'provider' => WhatsAppChannel::PROVIDER_WUZAPI, 'provider_account_id' => 'simulador',
                 'provider_token' => 'simulador', 'webhook_hmac_key' => 'simulador', 'status' => 'connected',
                 'is_default' => true, 'ativo' => true, 'limite_diario_prospeccao' => 1000,
             ]);
+
+            app(CompanyJourney::class)->officialChannel($empresa, $official);
 
             // Asking for a referral only makes sense from a public company number: a number given
             // in the conversation then outranks it, as in production. A typed number would not be.
@@ -161,7 +168,8 @@ class ProspectingSimulator
     {
         $this->sandbox->run($empresaId, function () use ($phone, $text, $profileName, $autoReply) {
             app(InboundMessageService::class)->store(
-                WhatsAppChannel::query()->firstOrFail(),
+                WhatsAppChannel::find($this->findConversation($phone)?->whatsapp_channel_id)
+                    ?? WhatsAppChannel::prospecting()->firstOrFail(),
                 $phone,
                 $text,
                 'sim-' . Str::uuid(),
@@ -244,6 +252,7 @@ class ProspectingSimulator
             $enrollment = SequenceEnrollment::latest('id')->first();
 
             return [
+                'progress' => app(CompanyJourney::class)->progress($lead),
                 'lead' => [
                     'nome'            => $lead->nome,
                     'telefone'        => $lead->telefone_e164,

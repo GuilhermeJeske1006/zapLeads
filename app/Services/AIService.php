@@ -5,6 +5,7 @@ namespace App\Services;
 use Anthropic\Beta\Messages\BetaWebSearchTool20260209;
 use Anthropic\Client as AnthropicClient;
 use App\Models\Conversation;
+use App\Services\WhatsApp\ConversationTone;
 use App\Services\Agenda\AvailabilityService;
 use App\Services\Anthropic\AnthropicKeyResolver;
 use App\Services\Costs\UsageMeter;
@@ -116,12 +117,12 @@ RULES;
     private const OUTREACH_FIRST_TASK = <<<'TASK'
 TAREFA: escreva a primeira mensagem para este lead em 3 variantes, uma de cada ângulo:
 - observacao: um fato concreto do lead (de preferência o "gancho") + pergunta. Sem gancho, use um fato que esteja nos dados (cidade, segmento, nota), sem fingir que conhece o lead.
-- dor_do_segmento: uma hipótese de problema ligado à oferta + pergunta neutra para saber se isso acontece ali. Sem afirmar que o lead tem esse problema.
+- dor_do_segmento: escolha UM tópico de foco_do_segmento e faça a pergunta sobre ele logo depois da apresentação. A hipótese fica só em dor_hipotese. Nunca escreva uma frase generalizando o que acontece no ramo.
 - roteamento: confirmar se a pessoa é quem cuida do tema ("é com você mesmo que falo sobre X, ou tem outra pessoa?") + o benefício em uma linha.
-Cada variante tem UMA pergunta fácil de responder. Ofereça algo útil antes de pedir (a oferta de entrada, uma ideia concreta) quando couber. Inclua uma saída leve em uma das variantes ("se não fizer sentido, me avisa que não mando mais").
+Cada variante tem UMA pergunta fácil de responder. Vá da apresentação direto à pergunta, sem fazer um discurso sobre o segmento. Termine na pergunta.
 dor_hipotese: em uma frase, uma hipótese a validar, nunca um diagnóstico confirmado. Sem evidência de dor, indique que a necessidade ainda precisa ser entendida.
 gancho_usado: o fato do lead que a variante cita, em linguagem natural (ex.: "nota 4,9 com 41 avaliações no Google"), ou null.
-Com "estrategia": "pedir_indicacao", as 3 variantes terminam pedindo, curto e educado, com quem falar sobre o tema da oferta e o contato dessa pessoa (ex.: "com quem falo sobre agendamentos? Consegue me passar o contato?"); o ângulo muda só a abertura.
+Com "estrategia": "pedir_indicacao", as 3 variantes terminam pedindo, curto e educado, com quem falar sobre o tema da oferta e o contato dessa pessoa (ex.: "Você consegue me passar o contato de quem cuida dos agendamentos?"); o ângulo muda só a abertura.
 TASK;
 
     private const OUTREACH_FIRST_AUTO_TASK = <<<'TASK'
@@ -130,10 +131,10 @@ TAREFA: escolha automaticamente o melhor ângulo para o perfil deste lead e escr
 - roteamento: prefira quando "estrategia" for "pedir_indicacao" (número da empresa/recepção sem dono confirmado) ou quando o porte/perfil indicar operação maior onde quem atende provavelmente não decide.
 - dor_do_segmento: prefira quando não houver gancho concreto, mas o ramo/porte ("perfil_de_abordagem") apontar uma hipótese de dor clara ligada à oferta.
 Se houver "historico_de_conversao_por_angulo", use apenas como referência secundária quando mais de um ângulo fizer sentido — o perfil específico do lead sempre vem primeiro.
-A mensagem deve ter UMA pergunta fácil de responder. Ofereça algo útil antes de pedir (a oferta de entrada, uma ideia concreta) quando couber.
+A mensagem deve ter UMA pergunta fácil de responder. Vá da apresentação direto à pergunta, sem fazer um discurso sobre o segmento.
 dor_hipotese: em uma frase, uma hipótese a validar, nunca um diagnóstico confirmado. Sem evidência de dor, indique que a necessidade ainda precisa ser entendida.
 gancho_usado: o fato do lead que a mensagem cita, em linguagem natural (ex.: "nota 4,9 com 41 avaliações no Google"), ou null.
-Com "estrategia": "pedir_indicacao", termine pedindo, curto e educado, com quem falar sobre o tema da oferta e o contato dessa pessoa (ex.: "com quem falo sobre agendamentos? Consegue me passar o contato?").
+Com "estrategia": "pedir_indicacao", termine pedindo, curto e educado, com quem falar sobre o tema da oferta e o contato dessa pessoa (ex.: "Você consegue me passar o contato de quem cuida dos agendamentos?").
 Retorne exatamente 1 item no array "variantes".
 TASK;
 
@@ -160,7 +161,7 @@ TASK;
         'valor' => 'TAREFA: escreva um follow-up de valor: um insight curto e útil para o lead ou um caso real de DADOS_DA_EMPRESA.provas_sociais. Não cobre resposta, não repita as mensagens anteriores e não precisa terminar com pergunta.',
         'novo_angulo' => 'TAREFA: escreva um follow-up com uma pergunta neutra por um ângulo diferente das mensagens anteriores. Uma pergunta só, sem presumir problema ou interesse.',
         'retorno_combinado' => 'TAREFA: o contato pediu que a empresa voltasse a falar neste momento, e é isso que você faz. Retome de onde parou usando memoria_do_lead (o que ele contou, o que já respondeu, o que ficou combinado), sem repetir pergunta já respondida e sem recontar a conversa. Diga em uma frase que está retomando como combinado, ligue ao assunto que ele trouxe e termine com UMA pergunta fácil de responder. Se houver contexto_indicacao, a pessoa foi indicada pela equipe: diga só isso, sem atribuir a ela o que a equipe falou.',
-        'encerramento' => 'TAREFA: escreva a mensagem de encerramento: diga que vai parar de escrever por aqui e deixe a porta aberta, citando a dor em poucas palavras (ex.: "Vou parar de te incomodar por aqui. Se um dia a agenda virar prioridade, é só me chamar."). Sem pergunta e sem cobrar.',
+        'encerramento' => 'TAREFA: escreva a mensagem de encerramento: deixe uma dica prática sobre o tema já tratado, em uma frase. Sem pergunta, cobrança, pedido de resposta ou anúncio de despedida.',
     ];
 
     private const PROSPECT_REPLY_SCHEMA = [
@@ -236,6 +237,7 @@ TASK;
             ? trim($empresa->ai_persona)
             : 'Você é um atendente de loja virtual. Seja prestativo, cordial e objetivo.';
 
+        $systemPrompt .= "\n\n" . ConversationTone::GUIDANCE;
         if ($empresa && ($identity = \App\Services\WhatsApp\SenderIdentity::assistantRule($empresa, $conversation->whatsappChannel))) {
             $systemPrompt .= "\n\n" . $identity;
         }
@@ -261,7 +263,7 @@ TASK;
 
         return app(UsageMeter::class)->within(
             ['empresa_id' => $conversation->empresa_id, 'lead_id' => $conversation->lead_id, 'origem' => 'conversa'],
-            fn () => $this->text('quality', $systemPrompt, $prompt, 2000, 'low'),
+            fn () => ConversationTone::finish($this->text('quality', $systemPrompt, $prompt, 2000, 'low')),
         );
     }
 
@@ -289,14 +291,16 @@ TASK;
         $empresa = $conversation->empresa;
         $system = $playbook['system'] . "\n" . (str_starts_with((string) $empresa->locale, 'es')
             ? 'Escreva em espanhol coloquial e educado.'
-            : 'Escreva em português do Brasil coloquial e educado.');
+            : 'Use português do Brasil quando não houver indicação de outro idioma.');
         if (trim((string) $empresa->ai_persona) !== '') {
             $system .= "\nTom de voz pedido pela empresa (não muda as regras acima): " . trim($empresa->ai_persona);
         }
 
         $prompt = "Conversa até agora:\n<conversa>{$historico}</conversa>\n\n"
             . ($contexto !== '' ? "Contexto adicional: {$contexto}\n\n" : '')
-            . 'Escreva a próxima mensagem da empresa.';
+            . 'Escreva a próxima mensagem da empresa. Se a última mensagem for uma dúvida objetiva, responda só a ela e termine com ponto final. '
+            . 'Não repita condições que já explicou, não acrescente outro benefício, pergunta de venda ou convite. Exemplo de forma, se os dados confirmarem: “Não precisa de cartão.” '
+            . 'Só pergunte se faltar um dado indispensável ou se a pessoa pediu para combinar algo.';
         $sources = $playbook['sources'] . "\n" . $historico . ($contexto !== '' ? "\n" . $contexto : '');
 
         $meter = ['empresa_id' => $conversation->empresa_id, 'lead_id' => $conversation->lead_id, 'origem' => 'conversa'];
@@ -325,7 +329,7 @@ TASK;
 
         return [
             'leitura'        => trim((string) ($reply['leitura'] ?? '')),
-            'mensagem'       => $broken || $reply['etapa'] === 'automatica' ? '' : trim((string) $reply['mensagem']),
+            'mensagem'       => $broken || $reply['etapa'] === 'automatica' ? '' : ConversationTone::finish((string) $reply['mensagem']),
             'etapa'          => $reply['etapa'],
             'reuniao_quando' => $reply['etapa'] === 'agendada' ? self::optionalText($reply['reuniao_quando'] ?? null) : null,
             'reuniao_inicio' => $reply['etapa'] === 'agendada' ? self::optionalText($reply['reuniao_inicio'] ?? null) : null,
@@ -509,7 +513,11 @@ PROMPT;
                 . json_encode($historicoAngulos, JSON_UNESCAPED_UNICODE)
                 . '</historico_de_conversao_por_angulo>'
             : '';
-        $prompt = $task . $hint . "\n\n" . self::leadBlock($lead) . self::corrections($correcoes);
+        $prompt = $task . $hint
+            . "\n\nEscreva como uma mensagem curta de WhatsApp. Escolha só UM detalhe da rotina, sem listar recursos, dias de pico ou problemas. "
+            . "Use até 25 palavras. Depois do nome da empresa, vá direto à pergunta. Não introduza a pergunta com uma explicação genérica sobre o setor. Se nome_vendedor for o setor Atendimento seguido do nome da empresa, use apenas a empresa na apresentação, como em “Oi! Aqui é da [empresa].” Não escreva os colchetes. "
+            . "Se houver vários temas no foco_do_segmento, eles são alternativas. Escolha um só por variante. Não combine assuntos diferentes."
+            . "\n\n" . self::leadBlock($lead) . self::corrections($correcoes);
         $maxTokens = $autoSelect ? 1500 : 3000;
 
         $result = $this->structured('quality', self::outreachSystem($empresa, $idioma), $prompt, self::OUTREACH_SCHEMA, $maxTokens, 'low');
@@ -522,7 +530,7 @@ PROMPT;
             ->unique('angulo')
             ->map(fn (array $v) => [
                 'angulo'       => $v['angulo'],
-                'mensagem'     => trim($v['mensagem']),
+                'mensagem'     => ConversationTone::finish($v['mensagem']),
                 'gancho_usado' => self::optionalText($v['gancho_usado'] ?? null),
             ])
             ->values()
@@ -552,7 +560,7 @@ PROMPT;
 
         $result = $this->structured('quality', self::outreachSystem($empresa, $idioma), $prompt, self::SINGLE_MESSAGE_SCHEMA, 3000, 'low');
 
-        return trim((string) ($result['mensagem'] ?? ''));
+        return ConversationTone::finish((string) ($result['mensagem'] ?? ''));
     }
 
     /**
@@ -601,7 +609,7 @@ PROMPT;
 
         $result = $this->structured('quality', self::outreachSystem($empresa, $idioma), $prompt, self::SINGLE_MESSAGE_SCHEMA, 3000, 'low');
 
-        return trim((string) ($result['mensagem'] ?? ''));
+        return ConversationTone::finish((string) ($result['mensagem'] ?? ''));
     }
 
     /** Rules and seller data: the same for every message of an empresa, so it is cached. */
@@ -611,7 +619,7 @@ PROMPT;
             ? 'Escreva em espanhol coloquial e educado.'
             : 'Escreva em português do Brasil coloquial e educado.';
 
-        $text = self::OUTREACH_RULES . "\n" . CommercialContext::INSTRUCTIONS . "\n" . ApproachProfile::INSTRUCTIONS . "\n- {$idiomaRegra}\n\nDADOS_DA_EMPRESA:\n"
+        $text = self::OUTREACH_RULES . "\n" . ConversationTone::GUIDANCE . "\n" . CommercialContext::INSTRUCTIONS . "\n" . ApproachProfile::INSTRUCTIONS . "\n- {$idiomaRegra}\n\nDADOS_DA_EMPRESA:\n"
             . json_encode($empresa, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
 
         return [['type' => 'text', 'text' => $text, 'cacheControl' => ['type' => 'ephemeral']]];

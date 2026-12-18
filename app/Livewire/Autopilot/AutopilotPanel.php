@@ -356,6 +356,7 @@ class AutopilotPanel extends Component
         $funnel = $autopilot->selectionFunnel($e);
 
         return view('livewire.autopilot.autopilot-panel', [
+            'implementation' => app(\App\Services\PostSale\ImplementationWatch::class)->pending($e),
             'funnel' => $funnel,
             'outcomes' => app(\App\Services\Metrics\FunnelReport::class)->outcomes($e->id, now()->subDays(30)),
             'readiness' => app(\App\Services\Autopilot\OperationReadiness::class)->report(),

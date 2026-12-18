@@ -13,11 +13,25 @@
         <div role="alert" class="ui-alert ui-alert-error">{{ $erro }}</div>
     @endif
 
+    @include('livewire.simulator.journey')
+    @include('livewire.simulator.suite')
+
     <div class="grid grid-cols-1 gap-4 xl:grid-cols-[20rem_minmax(0,1fr)_18rem] items-start">
 
         {{-- Setup --}}
         <form wire:submit="iniciar" class="{{ $card }} space-y-3">
             <h2 class="text-sm font-semibold text-white">{{ __('simulator.setup') }}</h2>
+
+            @if ($channels->isNotEmpty())
+                <div>
+                    <label for="sim-channel" class="{{ $label }}">{{ __('simulator.channel') }}</label>
+                    <select id="sim-channel" wire:model.number="channelId" class="{{ $input }}">
+                        @foreach ($channels as $channel)
+                            <option value="{{ $channel->id }}">{{ $channel->nome }} · {{ $channel->assistente_nome ?: __('simulator.default_name') }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            @endif
 
             <div>
                 <label for="sim-lead-id" class="{{ $label }}">{{ __('simulator.real_lead') }}</label>

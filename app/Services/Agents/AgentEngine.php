@@ -633,7 +633,7 @@ RULES;
         }
 
         $handoff = $handoffToolTriggered || ($config['handoff'] && ($reply['precisa_humano'] ?? false) === true);
-        $mensagem = trim($reply['mensagem']);
+        $mensagem = \App\Services\WhatsApp\ConversationTone::finish($reply['mensagem']);
         if (mb_strlen($mensagem) > $max) {
             // Still too long: nobody gets a broken text; a person takes over when allowed.
             return ['mensagem' => '', 'handoff' => $config['handoff'], 'erro' => 'too_long'];
@@ -699,6 +699,7 @@ RULES;
             "INSTRUÇÕES DA EMPRESA:\n{$config['instrucoes']}",
             $config['tom'] !== '' ? "TOM DE VOZ: {$config['tom']}" : null,
             // The number's assistant (Lia, Caio) is who the contact already met: its name wins over the agent's.
+            \App\Services\WhatsApp\ConversationTone::GUIDANCE,
             \App\Services\WhatsApp\SenderIdentity::assistantRule($empresa, $conversation->whatsappChannel),
             \App\Services\WhatsApp\SenderIdentity::teamRule($empresa, $conversation->whatsappChannel),
         ])))];

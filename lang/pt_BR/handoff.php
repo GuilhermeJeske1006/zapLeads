@@ -3,8 +3,8 @@
 return [
     'title' => 'Casos de atendimento',
     'intro' => 'Conversas que o bot passou para uma pessoa. O bot fica fora do assunto até o caso ser resolvido ou devolvido.',
-    'contact_line' => 'Registrei o contexto no protocolo :protocolo.',
-    'contact_line_official' => 'Registrei o contexto no protocolo :protocolo. Se preferir, fale pelo atendimento oficial: :link',
+    'contact_line' => 'Seu protocolo é :protocolo.',
+    'contact_line_official' => 'Seu protocolo é :protocolo. O número do suporte é :link',
     'escalation_reason' => 'Caso :protocolo (:motivo) sem ninguém há :minutos min.',
     'filter_status' => 'Situação',
     'filter_open' => 'Abertos',
@@ -31,6 +31,7 @@ return [
     'gravidade_alta' => 'Alta',
     'motivo_duvida_sem_fonte' => 'Dúvida sem resposta na base',
     'motivo_resposta_contraditoria' => 'Resposta contraditória',
+    'motivo_privacidade' => 'Privacidade e dados pessoais',
     'motivo_erro_repetido' => 'Erro repetido',
     'motivo_pedido_humano' => 'Pediu uma pessoa',
     'motivo_negociacao' => 'Negociação fora das condições',

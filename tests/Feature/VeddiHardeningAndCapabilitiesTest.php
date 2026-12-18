@@ -99,7 +99,7 @@ class VeddiHardeningAndCapabilitiesTest extends TestCase
             'conversation_id' => $conversation->id,
             'sender' => 'user',
             'automation_purpose' => 'handover',
-            'message' => "Recebi seu alerta com prioridade. Nossa equipe já foi acionada para te atender por aqui.\n\nRegistrei o contexto no protocolo {$case->protocolo}.",
+            'message' => "Recebi seu alerta com prioridade. Nossa equipe já foi acionada para te atender por aqui.\n\nSeu protocolo é {$case->protocolo}.",
         ]);
         Notification::assertSentTo($empresa->user, ProspectNeedsYou::class);
     }

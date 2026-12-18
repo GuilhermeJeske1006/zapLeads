@@ -31,6 +31,14 @@ class OutreachMessageValidatorTest extends TestCase
         ], $violations);
     }
 
+    public function test_only_the_first_approach_is_limited_to_a_single_question(): void
+    {
+        $this->assertSame([], OutreachMessageValidator::violations('Oi! Tudo bem? Quem cuida disso?', self::SOURCES));
+        $text = 'Como funciona aí? Quem cuida disso?';
+        $this->assertSame(['multiple_questions'], OutreachMessageValidator::violations($text, self::SOURCES));
+        $this->assertSame([], OutreachMessageValidator::violations($text, self::SOURCES, false));
+    }
+
     public function test_long_messages_are_refused(): void
     {
         $this->assertContains('too_long', OutreachMessageValidator::violations(str_repeat('a', 291) . ' tudo bem?', ''));

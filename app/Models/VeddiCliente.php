@@ -31,6 +31,12 @@ class VeddiCliente extends Model
         'ultimo_evento_em' => 'datetime',
     ];
 
+    public static function registered(Lead $lead): bool
+    {
+        return self::where('empresa_id', $lead->empresa_id)->where('lead_id', $lead->id)
+            ->whereIn('etapa', [self::ETAPA_TRIAL, self::ETAPA_ATIVO, self::ETAPA_CANCELADO])->exists();
+    }
+
     public function empresa(): BelongsTo
     {
         return $this->belongsTo(Empresa::class);

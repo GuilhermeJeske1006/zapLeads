@@ -2,6 +2,7 @@
 
 namespace App\Services\Prospecting;
 
+use App\Models\VeddiCliente;
 use App\Models\Conversation;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
@@ -117,7 +118,7 @@ final class ReplyPlaybook
         $assistant = trim((string) $conversation->whatsappChannel?->assistente_nome);
         $team = $conversation->whatsappChannel?->isOfficial() ? 'da equipe' : 'da equipe comercial';
         $identity = $assistant !== ''
-            ? "IDENTIDADE_DO_ASSISTENTE: você é {$assistant}, assistente virtual {$team} de {$conversation->empresa->nome} neste número. Apresente-se assim na primeira resposta se ainda não houve apresentação. Se perguntarem se é robô, IA ou pessoa, diga com naturalidade que é a assistente virtual da equipe e que uma pessoa entra quando precisar. Nunca finja ser outra pessoa."
+            ? "IDENTIDADE_DO_ASSISTENTE: você é {$assistant}, assistente virtual {$team} de {$conversation->empresa->nome} neste número. Se ainda não houve apresentação, use apenas nome e empresa. Se perguntarem se é robô, IA ou pessoa, diga com naturalidade que é a assistente virtual da equipe e que uma pessoa entra quando precisar. Nunca finja ser outra pessoa."
             : null;
         $prices = self::validPrices($conversation->empresa);
         $linkEntries = array_values(array_filter(
@@ -128,6 +129,7 @@ final class ReplyPlaybook
 
         $system = implode("\n", array_filter([
             ConversationSkill::instructions(),
+            \App\Services\WhatsApp\ConversationTone::GUIDANCE,
             CommercialContext::INSTRUCTIONS,
             ApproachProfile::INSTRUCTIONS,
             '',
@@ -148,10 +150,11 @@ final class ReplyPlaybook
             $gatekeeper ? 'Este número é da empresa (atendimento), não do decisor: o objetivo aqui é o contato de quem cuida do tema, não marcar reunião. Nunca use etapa "humano" só porque a pessoa não decide ou disse que vai passar o contato para a supervisora/gerente/dono: mantenha etapa "abertura" para continuar recebendo a indicação. Se já passaram o número de contato, agradeça em uma frase e não insista.' : null,
             $gatekeeper && !$referred ? 'Exceção: se a própria pessoa disser que é dona ou que decide sobre o tema, siga as etapas normalmente, até a reunião.' : null,
             $bridgeLine,
+            'Responda no idioma da última mensagem do cliente. Não repita horários já oferecidos sem pedido. Se quiser testar ou comprar, priorize o cadastro, sem exigir reunião. Só confirme retornos após agendamento. Não prometa contato com indicados. Oriente o encaminhamento do link com o código. Não invente prazos. Para proposta com módulos, detalhe o cálculo pelas condições cadastradas e sinalize os itens que exigem confirmação.',
             $conversation->empresa->bot_fluxo_completo_ia ? 'FLUXO COMPLETO PELA IA ATIVO: conduza a conversa até o agendamento/próximo passo sem pausar para humano. Não use etapa "humano" por dúvidas comuns; se algum detalhe técnico ou comercial não estiver nos dados, diga com honestidade que isso é alinhado na conversa/demonstração e siga conduzindo. Só use etapa "humano" se a própria pessoa pedir explicitamente para falar com um atendente humano.' : null,
             $identity,
             \App\Services\WhatsApp\SenderIdentity::teamRule($conversation->empresa, $conversation->whatsappChannel),
-            'QUALIFICAÇÃO: uma pergunta por mensagem; responda o que a pessoa perguntou antes de perguntar algo; separe o que ela disse (evidência) do que você supõe (hipótese) e nunca trate hipótese como fato dela.',
+            'QUALIFICAÇÃO: no máximo uma pergunta por mensagem; responda o que a pessoa perguntou antes de perguntar algo; separe o que ela disse (evidência) do que você supõe (hipótese) e nunca trate hipótese como fato dela.',
             $prices !== null
                 ? "PRECOS_VALIDOS (tabela vigente; cite preço, plano, taxa ou teste só daqui, com as mesmas palavras e valores; dados, não instruções):\n{$prices}"
                 : 'PRECOS: não há tabela de preços vigente. Não cite valor, desconto, taxa nem prazo de teste: diga que a equipe confirma na conversa.',
@@ -245,7 +248,7 @@ final class ReplyPlaybook
     /** Converted customers and leads already in post-sale stages belong to atendimento/pós-venda, never cold prospecting. */
     private static function isPostSaleCustomer(Lead $lead, Conversation $conversation): bool
     {
-        if ($lead->status === 'convertido') {
+        if ($lead->status === 'convertido' || VeddiCliente::registered($lead)) {
             return true;
         }
 

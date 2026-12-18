@@ -25,7 +25,7 @@ class FollowUpCadence
     public const STEPS = [
         1 => ['objetivo' => 'valor', 'delay_hours' => 48, 'mensagem' => 'D2: valor (um insight curto ou um caso real, sem cobrar resposta)'],
         2 => ['objetivo' => 'novo_angulo', 'delay_hours' => 72, 'mensagem' => 'D5: outra pergunta, por um ângulo diferente'],
-        3 => ['objetivo' => 'encerramento', 'delay_hours' => 120, 'mensagem' => 'D10: encerramento (avisa que vai parar e deixa a porta aberta)'],
+        3 => ['objetivo' => 'encerramento', 'delay_hours' => 120, 'mensagem' => 'D10: dica prática sem cobrar resposta'],
     ];
 
     /** Lead statuses that end the cadence: the conversation moved on, or the user gave up on the lead. */

@@ -2,6 +2,7 @@
 
 namespace App\Services\Prospecting;
 
+use App\Models\VeddiCliente;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\Meeting;
@@ -51,11 +52,27 @@ class OpportunityFollowUp
                 ? $meeting->ends_at->copy()->addHours(config('prospecting.post_meeting_hours')) : $meeting->starts_at,
                 $past ? 'human' : 'bot', 'meeting:'.$meeting->id);
         }
+        if (VeddiCliente::registered($lead)) {
+            return $this->action('closed', null, 'none', 'lead:'.$lead->id.':registered');
+        }
+        if ($conversation?->etapa_bot === 'cadastro') {
+            $since = $conversation->last_inbound_at ?? $conversation->updated_at;
+
+            return $this->action('check_registration', $since->copy()->addDay(), 'human',
+                'registration:'.$conversation->id.':'.$since->timestamp);
+        }
         $last = $lead->meetings()->latest('starts_at')->first();
         if ($last && in_array($last->status, [Meeting::NO_SHOW, Meeting::CANCELLED, Meeting::DONE], true)
             && !in_array($lead->status, ['proposta'], true)) {
             return $this->action($last->status === Meeting::NO_SHOW ? 'no_show_follow_up' : 'meeting_follow_up',
                 $last->updated_at->copy()->addHours(config('prospecting.post_meeting_hours')), 'human', 'meeting:'.$last->id.':'.$last->status);
+        }
+        if ($lead->status === 'respondeu' && in_array($conversation?->etapa_bot, ['encerrada', 'automatica', 'retorno'], true)) {
+            return match ($conversation->etapa_bot) {
+                'encerrada' => $this->action('closed', null, 'none', 'lead:'.$lead->id.':closed'),
+                'retorno' => $this->action('clarify_callback', now(), 'human', 'clarify:'.$conversation->id),
+                default => $this->action('validate_contact', now(), 'human', 'automatic:'.$conversation->id),
+            };
         }
         if (in_array($lead->status, ['proposta', 'respondeu', 'reuniao'], true)) {
             $proposal = $lead->status === 'proposta';

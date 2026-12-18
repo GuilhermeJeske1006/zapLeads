@@ -77,6 +77,12 @@ final class OutreachMessageValidator
 
         if ($needsQuestion && !str_contains($message, '?')) {
             $violations[] = 'no_question';
+        } elseif ($needsQuestion) {
+            // A greeting like "Oi! Tudo bem?" is not a second sales question.
+            $body = preg_replace('/^\s*(?:(?:oi|olá|bom dia|boa tarde|boa noite)[!,.\s]+)?tudo (?:bem|certo|bom)\?\s*/iu', '', $message);
+            if (preg_match('/\?[^?]+\?/u', $body)) {
+                $violations[] = 'multiple_questions';
+            }
         }
 
         return $violations;

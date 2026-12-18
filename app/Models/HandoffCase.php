@@ -25,6 +25,7 @@ class HandoffCase extends Model
         'negociacao'             => 'media',
         'cancelamento'           => 'alta',
         'cobranca'               => 'alta',
+        'privacidade'            => 'alta',
         'operacao_parada'        => 'alta',
         'seguranca'              => 'alta',
         'reclamacao'             => 'media',

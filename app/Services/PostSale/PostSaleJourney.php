@@ -56,7 +56,7 @@ class PostSaleJourney
         $locale = $empresa->locale ?: 'pt_BR';
         $text = $next === CustomerMilestone::WELCOME_SENT
             ? __('post_sale.welcome', [
-                'nome' => $cliente->contato_nome ? ' ' . strtok($cliente->contato_nome, ' ') : '',
+                'nome' => $cliente->contato_nome ? ', ' . strtok($cliente->contato_nome, ' ') : '',
                 'apresentacao' => $channel->assistente_nome
                     ? __('post_sale.intro_named', ['assistente' => $channel->assistente_nome, 'empresa' => $empresa->nome], $locale)
                     : __('post_sale.intro', ['empresa' => $empresa->nome], $locale),

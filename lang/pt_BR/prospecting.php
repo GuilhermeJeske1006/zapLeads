@@ -55,6 +55,7 @@ return [
     'action_no_show_follow_up' => 'Definir próximo passo após ausência',
     'action_meeting_follow_up' => 'Definir próximo passo após reunião ou cancelamento',
     'action_proposal_follow_up' => 'Acompanhar proposta',
+    'action_check_registration' => 'Verificar se o cadastro foi concluído',
     'action_qualify_interest' => 'Qualificar interesse e definir próximo passo',
     'action_review_message' => 'Revisar mensagem e elegibilidade',
     'action_outreach' => 'Preparar ou enviar abordagem aprovada',

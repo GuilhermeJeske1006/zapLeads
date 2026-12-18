@@ -51,7 +51,7 @@ return [
     'last_webhook_never' => 'nunca',
     'assistant_name' => 'Nome do assistente neste número',
     'assistant_name_placeholder' => 'Ex.: Lia',
-    'assistant_name_hint' => 'O bot se apresenta com este nome e diz que é um assistente virtual. Vazio: usa a identidade da empresa.',
+    'assistant_name_hint' => 'O atendimento usa esse nome e esclarece que é automatizado se perguntarem. Vazio: usa a identidade da empresa.',
     'journey' => 'Jornada',
     'journey_since' => 'desde :data',
     'journey_pesquisado' => 'Pesquisado',

@@ -11,6 +11,7 @@ use App\Services\Agency\ProjectDeployment;
 use App\Services\Agents\AgentEngine;
 use App\Services\Agents\ProspectingAgentAdapter;
 use App\Services\Agents\ReplyExecutionPolicy;
+use App\Services\Prospecting\ConversationActions;
 use App\Services\Costs\BudgetExceeded;
 use App\Services\Autopilot\IncidentService;
 use App\Services\Autopilot\OwnerWhatsAppNotifier;
@@ -258,7 +259,19 @@ class AutoRespondJob implements ShouldQueue
             return;
         }
 
-        if ($unheard) {
+        $action = $unheard ? null : app(ConversationActions::class)->resolve($this->conversation, $this->incomingText, $playbook);
+        if ($action && ($playbook || !isset($action['reason']))) {
+            $aiResponse = $action['message'];
+            if (isset($action['reason'])) {
+                $handoffCase = $this->escalateNonProspectToHuman($empresa, $outreach, $this->incomingText, $action['reason']);
+                $handingOver = true;
+                if (!$handoffCase) {
+                    $aiResponse = __('conversation.failed', [], $empresa->locale ?: 'pt_BR');
+                }
+            } elseif (isset($action['stage'])) {
+                $this->conversation->update(['etapa_bot' => $action['stage']]);
+            }
+        } elseif ($unheard) {
             $aiResponse = __('messages.audio_not_heard', [], $empresa->locale ?: 'pt_BR');
 
         // A prospect: the conversation skill leads, and may tell us a meeting was agreed.
@@ -322,7 +335,7 @@ class AutoRespondJob implements ShouldQueue
             } elseif (!$callbackRequest && $reply && $reply['reuniao_cancelada'] && $playbook['agenda']) {
                 $meetings->cancelAll($lead);
             } elseif (!$callbackRequest && $reply && ($reply['etapa'] ?? null) === 'agendada' && !$meetings->upcoming($lead)) {
-                if ($reply['reuniao_quando'] !== null) {
+                if (!$playbook['agenda'] && $reply['reuniao_quando'] !== null) {
                     $outreach->bookMeeting($lead, $reply['reuniao_quando']);
                 }
                 // With the agenda on, "agreed" without a bookable time must not read as confirmed.
@@ -347,7 +360,7 @@ class AutoRespondJob implements ShouldQueue
                     || (($playbook['gatekeeper'] ?? false) && !$this->replyPromisesHuman($aiResponse))
                 );
             if ($unanswered || (!$callbackRequest && !$suppressSoftHandover && ($reply['etapa'] ?? null) === 'humano')) {
-                $outreach->askForHuman(
+                $handoffCase = $outreach->askForHuman(
                     $this->conversation,
                     $lead,
                     $unanswered ? 'A resposta automática falhou ou foi recusada pela revisão.' : null,
@@ -377,6 +390,10 @@ class AutoRespondJob implements ShouldQueue
                 }
                 $aiResponse = $handoffMsg;
                 $handingOver = true;
+            } elseif ($action) {
+                $handoffCase = $this->escalateNonProspectToHuman($empresa, $outreach, $this->incomingText, $action['reason']);
+                $handingOver = true;
+                $aiResponse = $handoffCase ? $action['message'] : __('conversation.failed', [], $empresa->locale ?: 'pt_BR');
             } else {
                 // The empresa's configurable agent when switched on; otherwise (and on failure) the legacy bot.
                 $answer = app(AgentEngine::class)->reply($this->conversation, $this->incomingText, $this->messageId);
@@ -390,6 +407,13 @@ class AutoRespondJob implements ShouldQueue
                     return;
                 }
             }
+        }
+
+        // A concrete promise needs a committed case, even under full AI automation.
+        if (!$handingOver && !$callbackReplaced && preg_match('/\b(?:a equipe|algu[eé]m da equipe|uma pessoa|o time) (?:vai |te |vai te )?(?:mandar?|enviar?|ligar?|chamar?|retornar?|responder)\b|\b(?:j[aá] avisei|vou avisar|vou encaminhar para) (?:a |algu[eé]m da )?equipe\b/iu', $aiResponse)) {
+            $handoffCase = $this->escalateNonProspectToHuman($empresa, $outreach, $this->incomingText, 'pedido_humano');
+            $handingOver = true;
+            $aiResponse = __($handoffCase ? 'conversation.handoff' : 'conversation.failed', [], $empresa->locale ?: 'pt_BR');
         }
 
         $this->conversation->refresh()->unsetRelation('empresa');
@@ -410,7 +434,7 @@ class AutoRespondJob implements ShouldQueue
         }
 
         // Support handovers tell the protocol (only one that was committed) and the official number.
-        if ($handingOver && !$playbook && ($handoffCase ?? null) !== null) {
+        if ($handingOver && (!$playbook || $action) && ($handoffCase ?? null) !== null) {
             $aiResponse = rtrim($aiResponse) . "\n\n" . app(HandoffService::class)->contactLine($handoffCase, $this->conversation);
         }
 

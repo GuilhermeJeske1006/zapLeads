@@ -10,6 +10,8 @@
         ['model' => 'provasSociais','label' => 'sales_provas','hint' => 'sales_provas_hint','rows' => 3, 'placeholder' => 'sales_provas_placeholder'],
         ['model' => 'ofertaDeEntrada','label' => 'sales_oferta_entrada', 'hint' => 'sales_oferta_entrada_hint', 'rows' => 0, 'placeholder' => 'sales_oferta_entrada_placeholder'],
         ['model' => 'segmentosExcluidos', 'label' => 'sales_excluidos','hint' => 'sales_excluidos_hint','rows' => 0, 'placeholder' => 'sales_excluidos_placeholder'],
+        ['model' => 'linkTeste', 'label' => 'trial_link', 'hint' => 'conversion_hint', 'rows' => 0, 'placeholder' => 'conversion_placeholder'],
+        ['model' => 'linkContratacao', 'label' => 'purchase_link', 'hint' => 'conversion_hint', 'rows' => 0, 'placeholder' => 'conversion_placeholder'],
         ['model' => 'linksPermitidos', 'label' => 'sales_links','hint' => 'sales_links_hint','rows' => 3, 'placeholder' => 'sales_links_placeholder'],
     ];
 @endphp

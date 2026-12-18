@@ -13,6 +13,16 @@
 @endphp
 
 <div class="max-w-5xl mx-auto space-y-5" wire:poll.30s.visible>
+    @if($implementation->isNotEmpty())
+        <section class="ui-card space-y-2">
+            <h2 class="font-semibold">{{ __('conversation.watch') }}</h2>
+            @foreach($implementation as $item)
+                <p class="text-sm break-words"><strong>{{ $item['name'] }}</strong>
+                    · {{ implode(' · ', array_map(fn ($issue) => __('conversation.watch_'.$issue), $item['issues'])) }}
+                </p>
+            @endforeach
+        </section>
+    @endif
     {{-- On / off --}}
     <section class="{{ $card }}" aria-labelledby="piloto-titulo">
         <div class="flex flex-wrap items-start gap-4">

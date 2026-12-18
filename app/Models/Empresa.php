@@ -59,6 +59,8 @@ class Empresa extends Model
         'segmentos_excluidos',
         'contexto_comercial',
         'abordagens_segmento',
+        'link_teste',
+        'link_contratacao',
         'links_permitidos',
         'piloto_ativo',
         'piloto_abordagens_dia',
