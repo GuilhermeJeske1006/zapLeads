@@ -140,3 +140,7 @@ $DC exec app php artisan tinker
 ```
 
 Escala: VM maior (o `deploy.sh code` recalcula pela RAM). Sinais para subir: buscas lentas, swap sempre em uso, fila acumulando em `operations:health`. Para mais VMs: mover `storage/app` para object storage e apontar `DB_HOST`/`REDIS_HOST` para este.
+
+## Sites extras no mesmo Caddy
+
+Arquivos `*.caddy` em `/opt/osrm/caddy` (ou `CADDY_EXTRA_DIR`) entram no Caddy do `web`. Ficam fora do repositório: hoje é o roteador OSRM da Veddi (container `osrm` na rede `zapleads_default`, dados em `/opt/osrm/data`, recriados por `/opt/osrm/build.sh`). Depois de mudar um arquivo: `docker exec zapleads-web-1 caddy reload --config /etc/caddy/Caddyfile`.

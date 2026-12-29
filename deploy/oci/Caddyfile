@@ -56,6 +56,10 @@
 	}
 }
 
+# Sites de outros serviços da mesma VM, mantidos fora do repositório (têm segredo no caminho).
+# Sem arquivo na pasta, o Caddy só avisa e segue.
+import /etc/caddy/extra/*.caddy
+
 # Internal plain-HTTP listener for WuzAPI's webhook (not published; only the Docker network reaches it).
 :8081 {
 	root * /var/www/html/public

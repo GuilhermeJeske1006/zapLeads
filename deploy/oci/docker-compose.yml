@@ -72,6 +72,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
       - storage:/srv/storage-app:ro
+      - ${CADDY_EXTRA_DIR:-/opt/osrm/caddy}:/etc/caddy/extra:ro
     depends_on:
       - app
       - reverb
