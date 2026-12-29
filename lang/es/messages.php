@@ -451,7 +451,11 @@ return [
     'sales_context_abordagem_preferida_placeholder' => 'Ej.: tono profesional y directo, sin apodos. Confirma al responsable antes de explicar la oferta.',
 
     'sales_profile' => 'Ventas',
-    'sales_profile_desc' => 'Qué vendes y a quién. La IA lo usa para dar score a los prospectos y escribir los mensajes, así que pon solo lo que sea verdad.',
+    'sales_details' => 'Oferta, exclusiones y nombre alternativo del vendedor',
+    'sales_link_group' => 'Enlaces de prueba, contratación y atención',
+    'sales_context_group' => 'Productos, condiciones y preguntas frecuentes',
+    'company_location' => 'Ubicación y radio de atención',
+    'sales_profile_desc' => 'Los agentes usan este perfil para evaluar prospectos y escribir mensajes. Registra la información aquí una sola vez.',
     'sales_descricao' => 'Qué hace tu empresa',
     'sales_descricao_placeholder' => 'Ej.: Sistema de turnos online para peluquerías y centros de estética.',
     'sales_cliente_ideal' => 'Cliente ideal',

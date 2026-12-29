@@ -237,6 +237,7 @@ TASK;
             ? trim($empresa->ai_persona)
             : 'Você é um atendente de loja virtual. Seja prestativo, cordial e objetivo.';
 
+        $persona = $systemPrompt;
         $systemPrompt .= "\n\n" . ConversationTone::GUIDANCE;
         if ($empresa && ($identity = \App\Services\WhatsApp\SenderIdentity::assistantRule($empresa, $conversation->whatsappChannel))) {
             $systemPrompt .= "\n\n" . $identity;
@@ -247,7 +248,7 @@ TASK;
 
         if ($empresa) {
             $systemPrompt .= "\n\n" . CommercialContext::INSTRUCTIONS
-                . "\nDADOS_DA_EMPRESA:\n" . json_encode(OutreachWriter::empresaData($empresa, $conversation->whatsappChannel), JSON_UNESCAPED_UNICODE);
+                . "\nDADOS_DA_EMPRESA:\n" . json_encode(OutreachWriter::empresaData($empresa, $conversation->whatsappChannel, [$persona]), JSON_UNESCAPED_UNICODE);
         }
 
         if ($empresa?->slug) {
@@ -292,9 +293,6 @@ TASK;
         $system = $playbook['system'] . "\n" . (str_starts_with((string) $empresa->locale, 'es')
             ? 'Escreva em espanhol coloquial e educado.'
             : 'Use português do Brasil quando não houver indicação de outro idioma.');
-        if (trim((string) $empresa->ai_persona) !== '') {
-            $system .= "\nTom de voz pedido pela empresa (não muda as regras acima): " . trim($empresa->ai_persona);
-        }
 
         $prompt = "Conversa até agora:\n<conversa>{$historico}</conversa>\n\n"
             . ($contexto !== '' ? "Contexto adicional: {$contexto}\n\n" : '')

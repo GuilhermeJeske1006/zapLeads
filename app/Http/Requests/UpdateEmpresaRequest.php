@@ -48,7 +48,7 @@ class UpdateEmpresaRequest extends FormRequest
         return [
             'nome' => 'nullable|string|max:255',
             'whatsapp' => "{$contactPresence}|string|max:20",
-            'endereco' => "{$contactPresence}|string|max:500",
+            'endereco' => 'nullable|string|max:500',
             'cidade' => "{$contactPresence}|string|max:100",
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',

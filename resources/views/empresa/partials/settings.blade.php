@@ -8,8 +8,8 @@
 
                 @include('empresa.partials.form', ['empresa' => $empresa])
 
-                <fieldset class="min-w-0 border-t border-gray-800 pt-5" aria-labelledby="panel-appearance">
-                    <h3 id="panel-appearance" class="text-base font-semibold text-white">{{ __('messages.panel_appearance') }}</h3>
+                <details class="min-w-0 border-t border-gray-800 pt-5" @if ($errors->hasAny(['painel_cor_primaria', 'painel_cor_fundo', 'painel_fonte'])) open @endif>
+                    <summary id="panel-appearance" class="cursor-pointer text-base font-semibold text-white">{{ __('messages.panel_appearance') }}</summary>
                     <p class="mt-1 text-sm text-gray-400">{{ __('messages.panel_appearance_help') }}</p>
                     <div class="mt-4 grid gap-4 sm:grid-cols-3">
                         @foreach (['painel_cor_primaria' => 'panel_primary', 'painel_cor_fundo' => 'panel_background'] as $field => $label)
@@ -34,7 +34,7 @@
                             @error('painel_fonte') <p id="painel-fonte-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                         </div>
                     </div>
-                </fieldset>
+                </details>
 
                 @php
                     $hasCustomAnthropicKey = $empresa->hasCustomAnthropicApiKey();

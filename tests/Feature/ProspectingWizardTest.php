@@ -53,6 +53,7 @@ class ProspectingWizardTest extends TestCase
             ->assertSet('raioBuscaKm', 7.0)
             ->assertSet('onde', 'empresa')
             ->assertSee('Rua XV de Novembro, 100')
+            ->assertSeeHtmlInOrder(['wire:model="descricaoEmpresa"', '</textarea>', 'wire:model="saveProfile"'])
             ->assertDontSeeHtml('wire:model="endereco"');
     }
 
@@ -296,6 +297,21 @@ class ProspectingWizardTest extends TestCase
 
         config(['places.provider' => 'google']);
         Livewire::test(ProspectingWizard::class, ['empresa' => $this->empresa])->assertSee(__('messages.filter_min_rating'));
+    }
+
+    public function test_receita_results_ignore_saved_map_ratings_even_with_google_enabled(): void
+    {
+        config(['places.provider' => 'google']);
+        $search = $this->search(['latitude' => null, 'longitude' => null, 'filtros' => ['fonte' => 'receita', 'nota_min' => '4']]);
+        $this->lead($search, 'Clínica sem avaliação');
+
+        Livewire::test(ProspectingWizard::class, ['empresa' => $this->empresa])
+            ->call('abrirBusca', $search->id)
+            ->assertSet('notaMin', '')
+            ->assertDontSee(__('messages.filter_min_rating'))
+            ->assertSee('Clínica sem avaliação')
+            ->set('notaMin', '4')
+            ->assertSet('notaMin', '');
     }
 
     public function test_filters_chosen_with_the_search_come_back_with_it(): void

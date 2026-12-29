@@ -345,7 +345,7 @@ class ProspectingWizard extends Component
     public function updated(string $property): void
     {
         if (in_array($property, ['soWhatsApp', 'semSite', 'notaMin'], true)) {
-            if (! in_array($this->notaMin, ['', ...self::RATINGS], true)) {
+            if ($this->fonte === 'receita' || ! in_array($this->notaMin, ['', ...self::RATINGS], true)) {
                 $this->notaMin = '';
             }
             $this->pushMap();
@@ -486,7 +486,8 @@ class ProspectingWizard extends Component
         $this->receitaAberturaAte = $filtros['abertura_ate'] ?? '';
         $this->soWhatsApp = (bool) ($filtros['so_whatsapp'] ?? false);
         $this->semSite = (bool) ($filtros['sem_site'] ?? false);
-        $this->notaMin = in_array((string) ($filtros['nota_min'] ?? ''), self::RATINGS, true) ? (string) $filtros['nota_min'] : '';
+        $rating = (string) ($filtros['nota_min'] ?? '');
+        $this->notaMin = $this->fonte === 'mapas' && in_array($rating, self::RATINGS, true) ? $rating : '';
     }
 
     private function filtros(): array

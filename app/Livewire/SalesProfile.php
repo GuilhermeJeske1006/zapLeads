@@ -46,7 +46,7 @@ class SalesProfile extends Component
 
     public function mount(): void
     {
-        $this->nomeVendedor = trim((string) $this->empresa->nome_vendedor) ?: 'Lucas';
+        $this->nomeVendedor = trim((string) $this->empresa->nome_vendedor);
         $this->descricaoEmpresa = (string) $this->empresa->descricao_empresa;
         $this->tipoClienteAlvo = (string) $this->empresa->tipo_cliente_alvo;
         $this->ofertaPrincipal = (string) $this->empresa->oferta_principal;
@@ -152,6 +152,7 @@ class SalesProfile extends Component
         $this->abordagensSegmento = ApproachProfile::normalize($this->abordagensSegmento);
 
         $this->provasSociais = implode("\n", $provas);
+        $this->feedback = '';
         $this->dispatch('toast', type: 'success', message: __('messages.sales_saved'));
     }
 

@@ -10,7 +10,7 @@
     {{ __('messages.filter_no_site') }}
 </label>
 {{-- Only Google places carry ratings: with the others, any minimum would hide every result. --}}
-@if (config('places.provider') === 'google' || ($notaMin ?? '') !== '')
+@if ($fonte === 'mapas' && (config('places.provider') === 'google' || $notaMin !== ''))
 <label class="inline-flex items-center gap-2 text-sm text-gray-200">
     {{ __('messages.filter_min_rating') }}
     <select {{ $model }}="notaMin"

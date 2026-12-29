@@ -28,10 +28,16 @@ class SalesProfileTest extends TestCase
         $this->empresa = Empresa::create(['user_id' => $this->user->id, 'nome' => 'Agenda Fácil', 'slug' => 'agenda-facil']);
     }
 
-    public function test_seller_name_defaults_to_lucas_and_can_be_customized(): void
+    public function test_saving_the_profile_does_not_store_the_fallback_seller_name(): void
     {
         Livewire::test(SalesProfile::class, ['empresa' => $this->empresa])
-            ->assertSet('nomeVendedor', 'Lucas')
+            ->assertSet('nomeVendedor', '')
+            ->set('ofertaPrincipal', 'Agenda')
+            ->call('salvar')
+            ->assertHasNoErrors();
+
+        $this->assertNull($this->empresa->fresh()->nome_vendedor);
+        Livewire::test(SalesProfile::class, ['empresa' => $this->empresa->fresh()])
             ->set('nomeVendedor', '  Mariana  ')
             ->call('salvar')
             ->assertHasNoErrors();
@@ -41,6 +47,16 @@ class SalesProfileTest extends TestCase
         $this->assertSame('Mariana', \App\Services\Prospecting\OutreachWriter::empresaData($empresa)['nome_vendedor']);
         Livewire::test(SalesProfile::class, ['empresa' => $empresa])
             ->assertSet('nomeVendedor', 'Mariana');
+    }
+
+    public function test_optional_fields_expand_on_validation_errors(): void
+    {
+        $component = Livewire::test(SalesProfile::class, ['empresa' => $this->empresa]);
+        $this->assertDoesNotMatchRegularExpression('/<details[^>]*\bopen\b/', $component->html());
+
+        $component->set('linkTeste', 'invalid')->call('salvar')->assertHasErrors('linkTeste');
+        $this->assertMatchesRegularExpression('/<details[^>]*\bopen\b[^>]*>\s*<summary[^>]*>'
+            . preg_quote(__('messages.sales_link_group'), '/') . '/', $component->html());
     }
 
     public function test_blank_seller_name_uses_default_and_long_names_are_rejected(): void

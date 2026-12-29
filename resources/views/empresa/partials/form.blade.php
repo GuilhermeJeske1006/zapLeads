@@ -115,40 +115,48 @@
         @error('cidade') <p id="empresa-cidade-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
     </div>
 
-    <div class="md:col-span-2">
-        <label for="empresa-endereco" class="ui-label">{{ __('messages.address') }}@if ($requireContactDetails)<span class="ui-required" aria-hidden="true">*</span>@endif</label>
-        <input id="empresa-endereco" name="endereco" type="text" @required($requireContactDetails) value="{{ old('endereco', $empresa?->endereco) }}" autocomplete="street-address"
-               class="ui-control" @error('endereco') aria-invalid="true" aria-describedby="empresa-endereco-error" @enderror>
-        @error('endereco') <p id="empresa-endereco-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
-    </div>
+    <details class="md:col-span-2" @if ($errors->hasAny(['endereco', 'latitude', 'longitude', 'raio_atendimento'])) open @endif>
+        <summary class="cursor-pointer text-sm font-medium text-gray-300">{{ __('messages.company_location') }}</summary>
+        <div class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="md:col-span-2">
+                <label for="empresa-endereco" class="ui-label">{{ __('messages.address') }}</label>
+                <input id="empresa-endereco" name="endereco" type="text" value="{{ old('endereco', $empresa?->endereco) }}" autocomplete="street-address"
+                       class="ui-control" @error('endereco') aria-invalid="true" aria-describedby="empresa-endereco-error" @enderror>
+                @error('endereco') <p id="empresa-endereco-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+            </div>
 
-    <div>
-        <label for="lat-input" class="ui-label">{{ __('messages.latitude') }}</label>
-        <input name="latitude" type="number" step="any" value="{{ old('latitude', $empresa?->latitude) }}"
-               id="lat-input" autocomplete="off"
-               class="ui-control">
-    </div>
+            <div>
+                <label for="lat-input" class="ui-label">{{ __('messages.latitude') }}</label>
+                <input name="latitude" type="number" step="any" value="{{ old('latitude', $empresa?->latitude) }}"
+                       id="lat-input" autocomplete="off"
+                       class="ui-control" @error('latitude') aria-invalid="true" aria-describedby="lat-input-error" @enderror>
+                @error('latitude') <p id="lat-input-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+            </div>
 
-    <div>
-        <label for="lon-input" class="ui-label">{{ __('messages.longitude') }}</label>
-        <input name="longitude" type="number" step="any" value="{{ old('longitude', $empresa?->longitude) }}"
-               id="lon-input" autocomplete="off"
-               class="ui-control">
-    </div>
+            <div>
+                <label for="lon-input" class="ui-label">{{ __('messages.longitude') }}</label>
+                <input name="longitude" type="number" step="any" value="{{ old('longitude', $empresa?->longitude) }}"
+                       id="lon-input" autocomplete="off"
+                       class="ui-control" @error('longitude') aria-invalid="true" aria-describedby="lon-input-error" @enderror>
+                @error('longitude') <p id="lon-input-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+            </div>
 
-    <div class="md:col-span-2">
-        <button type="button" onclick="getMyLocation()"
-                class="ui-btn ui-btn-sm ui-btn-secondary">
-            📍 {{ __('messages.use_my_location') }}
-        </button>
-    </div>
+            <div class="md:col-span-2">
+                <button type="button" onclick="getMyLocation()"
+                        class="ui-btn ui-btn-sm ui-btn-secondary">
+                    📍 {{ __('messages.use_my_location') }}
+                </button>
+            </div>
 
-    <div>
-        <label for="empresa-raio" class="ui-label">{{ __('messages.service_radius') }} (km)</label>
-        <input id="empresa-raio" name="raio_atendimento" type="number" min="1" max="500" autocomplete="off"
-               value="{{ old('raio_atendimento', $empresa?->raio_atendimento ?? 10) }}"
-               class="ui-control">
-    </div>
+            <div>
+                <label for="empresa-raio" class="ui-label">{{ __('messages.service_radius') }} (km)</label>
+                <input id="empresa-raio" name="raio_atendimento" type="number" min="1" max="500" autocomplete="off"
+                       value="{{ old('raio_atendimento', $empresa?->raio_atendimento ?? 10) }}"
+                       class="ui-control" @error('raio_atendimento') aria-invalid="true" aria-describedby="empresa-raio-error" @enderror>
+                @error('raio_atendimento') <p id="empresa-raio-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+            </div>
+        </div>
+    </details>
 
     <div>
         <label for="empresa-slug" class="ui-label">{{ __('messages.slug') }}</label>

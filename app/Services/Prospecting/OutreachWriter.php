@@ -168,8 +168,10 @@ class OutreachWriter
     }
 
     /** What the seller offers, with only the filled fields. */
-    public static function empresaData(Empresa $empresa, ?WhatsAppChannel $channel = null): array
+    public static function empresaData(Empresa $empresa, ?WhatsAppChannel $channel = null, array $existingInstructions = []): array
     {
+        $tone = trim((string) $empresa->ai_persona);
+
         return array_filter([
             'nome'                 => $empresa->nome,
             'nome_vendedor'        => ProspectingPlaybook::for($empresa, $channel)?->assistant ?? app(SenderIdentity::class)->name($empresa, $channel),
@@ -182,7 +184,7 @@ class OutreachWriter
             'provas_sociais'       => $empresa->provas_sociais ?: null,
             'oferta_de_entrada'    => $empresa->oferta_de_entrada,
             'contexto_comercial'   => CommercialContext::data($empresa) ?: null,
-            'tom_de_voz'           => trim((string) $empresa->ai_persona) ?: null,
+            'tom_de_voz'           => in_array($tone, $existingInstructions, true) ? null : $tone,
         ], fn ($value) => $value !== null && $value !== '');
     }
 

@@ -28,6 +28,16 @@ class EmpresaUpdateTest extends TestCase
         ]);
     }
 
+    public function test_city_is_enough_for_location_and_omitted_address_is_preserved(): void
+    {
+        $contact = ['whatsapp' => '+55 47 99999-8888', 'cidade' => 'Blumenau'];
+        $this->actingAs($this->user)->put(route('empresa.update'), $contact)->assertSessionHasNoErrors();
+        $this->assertSame('Rua XV, 100', $this->user->empresa()->firstOrFail()->endereco);
+
+        $this->put(route('empresa.update'), $contact + ['endereco' => ''])->assertSessionHasNoErrors();
+        $this->assertNull($this->user->empresa()->firstOrFail()->endereco);
+    }
+
     public function test_tenant_update_ignores_ai_persona_and_keeps_the_slug(): void
     {
         $this->actingAs($this->user)->put(route('empresa.update'), [

@@ -306,6 +306,26 @@ class AgentEngineTest extends TestCase
         $this->assertStringNotContainsString('INSTRUCAO_NAO_USADA_EM_PROSPECCAO', $this->sentBody()['system']);
     }
 
+    public function test_company_persona_is_sent_once_in_legacy_and_cloned_agent_prompts(): void
+    {
+        $persona = 'Use frases bem curtas.';
+        $this->fakeClaude([
+            $this->answer('Resposta legada'),
+            $this->answer(['mensagem' => 'Resposta do agente', 'precisa_humano' => false]),
+        ]);
+        [$empresa, $conversation] = $this->customerConversation(['ai_persona' => $persona]);
+        config(['agents.engine_enabled' => false]);
+        AutoRespondJob::dispatchSync($conversation, 'Oi');
+        $this->assertSame(1, substr_count($this->sentBody(0)['system'], $persona));
+
+        config(['agents.engine_enabled' => true]);
+        $empresa->update(['agent_engine_ativo' => true]);
+        $service = app(AgentService::class);
+        $service->publish($service->create($empresa, 'Atendimento', ['instrucoes' => $persona]));
+        app(AgentEngine::class)->reply($conversation->fresh(), 'Tudo bem?');
+        $this->assertSame(1, substr_count($this->sentBody(1)['system'], $persona));
+    }
+
     public function test_versioning_is_immutable_and_rollback_is_reversible(): void
     {
         config(['agents.engine_enabled' => true]);

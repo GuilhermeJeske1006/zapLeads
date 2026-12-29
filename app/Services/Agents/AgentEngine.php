@@ -705,8 +705,11 @@ RULES;
         ])))];
 
         $parts[] = self::FIXED_RULES . "\n" . ($config['handoff'] ? self::HANDOFF_RULE : self::NO_HANDOFF_RULE);
+        $companyData = OutreachWriter::empresaData($empresa, $conversation->whatsappChannel, [
+            trim($config['instrucoes']), trim($config['tom']),
+        ]);
         $parts[] = CommercialContext::INSTRUCTIONS
-            . "\nDADOS_DA_EMPRESA:\n" . json_encode(OutreachWriter::empresaData($empresa, $conversation->whatsappChannel), JSON_UNESCAPED_UNICODE);
+            . "\nDADOS_DA_EMPRESA:\n" . json_encode($companyData, JSON_UNESCAPED_UNICODE);
 
         $contactContext = $this->contactContext($conversation);
         if ($contactContext !== null) {

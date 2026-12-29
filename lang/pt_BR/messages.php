@@ -452,7 +452,11 @@ return [
     'sales_context_abordagem_preferida_placeholder' => 'Ex.: usar você, tom profissional e direto, sem apelidos. Confirmar responsável antes de explicar a oferta.',
 
     'sales_profile' => 'Vendas',
-    'sales_profile_desc' => 'O que você vende e para quem. A IA usa isso para dar score aos leads e escrever as abordagens, então coloque só o que for verdade.',
+    'sales_details' => 'Oferta, exclusões e nome alternativo do vendedor',
+    'sales_link_group' => 'Links de teste, contratação e atendimento',
+    'sales_context_group' => 'Produtos, condições e dúvidas frequentes',
+    'company_location' => 'Localização e raio de atendimento',
+    'sales_profile_desc' => 'Os agentes usam este perfil para avaliar leads e escrever mensagens. Cadastre as informações aqui uma única vez.',
     'sales_descricao' => 'O que sua empresa faz',
     'sales_descricao_placeholder' => 'Ex.: Sistema de agendamento online para salões e clínicas de estética.',
     'sales_cliente_ideal' => 'Cliente ideal',

@@ -298,7 +298,7 @@
                         <input id="agent-objetivo" type="text" wire:model="objetivo" placeholder="O que este agente deve alcançar na conversa?" class="{{ $input }}">
                     </div>
                     <div class="min-w-0 md:col-span-2">
-                        <label for="agent-instrucoes" class="ui-label">{{ __('Instruções') }} (Prompt principal)</label>
+                        <label for="agent-instrucoes" class="ui-label">{{ __('Instruções') }}</label>
                         <textarea id="agent-instrucoes" rows="5" wire:model="instrucoes" class="{{ $input }}"
                                   @error('instrucoes') aria-invalid="true" aria-describedby="agent-instrucoes-error" @enderror></textarea>
                         @error('instrucoes') <p id="agent-instrucoes-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
@@ -313,6 +313,7 @@
                     <div class="min-w-0">
                         <label for="agent-idioma" class="ui-label">{{ __('Idioma') }}</label>
                         <select id="agent-idioma" wire:model="idioma" class="{{ $input }}">
+                            <option value="">{{ __('Empresa') }} ({{ str_starts_with((string) $empresa->locale, 'es') ? 'Espanhol' : 'Português (BR)' }})</option>
                             <option value="pt_BR">Português (BR)</option>
                             <option value="es">Espanhol</option>
                         </select>
@@ -547,11 +548,12 @@
             </summary>
             <div class="px-4 pb-4 pt-2 border-t border-gray-800 space-y-3">
                 <p class="text-xs text-gray-400">
-                    Instruções usadas quando o Motor de Agentes Configuráveis está desativado ou entra em fallback para esta empresa.
+                    O bot legado usa estas instruções quando os agentes estão desativados ou indisponíveis.
+                    Os agentes de atendimento também recebem este texto como referência de tom de voz da empresa.
                 </p>
                 <form wire:submit="saveAiPersona" class="space-y-3">
                     <div>
-                        <label for="admin-ai-persona" class="ui-label">Instruções da persona legada</label>
+                        <label for="admin-ai-persona" class="ui-label">Personalidade da empresa</label>
                         <textarea id="admin-ai-persona" rows="4" wire:model="aiPersona"
                                   placeholder="Ex.: Você é a Ana, atendente da {{ $empresa->nome }}. Seja objetiva e foque em entender a necessidade do cliente."
                                   class="{{ $input }}" @error('aiPersona') aria-invalid="true" aria-describedby="admin-ai-persona-error" @enderror></textarea>
@@ -560,7 +562,7 @@
                     </div>
                     <div class="flex justify-end">
                         <button type="submit" wire:loading.attr="disabled" wire:target="saveAiPersona" class="ui-btn ui-btn-sm ui-btn-primary">
-                            Salvar Personalidade Legada
+                            Salvar personalidade da empresa
                         </button>
                     </div>
                 </form>

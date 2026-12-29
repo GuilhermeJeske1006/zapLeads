@@ -125,16 +125,17 @@
                         {{ __('messages.prospecting_describe_hint') }}
                         <a href="{{ route('empresa.edit') }}#vendas" class="text-emerald-300 hover:text-emerald-200 underline">{{ __('messages.sales_profile_link') }}</a>
                     </p>
-                    <textarea id="descricao-empresa" wire:model="descricaoEmpresa" rows="2" maxlength="2000" aria-describedby="descricao-hint"
+                    <textarea id="descricao-empresa" wire:model="descricaoEmpresa" rows="2" maxlength="2000"
+                              aria-describedby="descricao-hint{{ $errors->has('descricaoEmpresa') ? ' descricao-empresa-error' : '' }}"
                               placeholder="{{ __('messages.sales_descricao_placeholder') }}"
-                              class="ui-control resize-y" @if ($empresa->descricao_empresa || $empresa->tipo_cliente_alvo)
+                              class="ui-control resize-y" @error('descricaoEmpresa') aria-invalid="true" @enderror></textarea>
+                    @error('descricaoEmpresa') <p id="descricao-empresa-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                    @if ($empresa->descricao_empresa || $empresa->tipo_cliente_alvo)
                         <label class="mt-3 flex items-start gap-2 text-sm text-gray-300">
                             <input type="checkbox" wire:model="saveProfile">
                             {{ __('Salvar descrição e cliente ideal como padrão da empresa') }}
                         </label>
                     @endif
-                    @error('descricaoEmpresa') aria-invalid="true" @enderror></textarea>
-                    @error('descricaoEmpresa') <p id="descricao-empresa-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                 </div>
 
                 @if ($fonte === 'receita')

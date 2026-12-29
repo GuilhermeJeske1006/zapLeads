@@ -57,7 +57,7 @@ class AgentsManager extends Component
     public string $objetivo = '';
     public string $instrucoes = '';
     public string $tom = '';
-    public string $idioma = 'pt_BR';
+    public string $idioma = '';
     public string $tier = 'quality';
     public int $maxCaracteres = 300;
     public bool $catalogo = true;
@@ -219,7 +219,7 @@ class AgentsManager extends Component
         $this->objetivo = (string) ($cfg['objetivo'] ?? '');
         $this->instrucoes = (string) ($cfg['instrucoes'] ?? '');
         $this->tom = (string) ($cfg['tom'] ?? '');
-        $this->idioma = (string) ($cfg['idioma'] ?? 'pt_BR');
+        $this->idioma = (string) ($cfg['idioma'] ?? '');
         $this->tier = (string) ($cfg['tier'] ?? 'quality');
         $this->maxCaracteres = (int) ($cfg['max_caracteres'] ?? 300);
         $this->catalogo = (bool) ($cfg['catalogo'] ?? true);
