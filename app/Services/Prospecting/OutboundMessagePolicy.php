@@ -52,6 +52,13 @@ class OutboundMessagePolicy
             return 'opted_out';
         }
         if ($purpose === 'prospecting') {
+            // An approach still in the queue must not cross what the contact wrote meanwhile, on any number.
+            if ($draft && ProspectingPlaybook::forConversation($conversation) && $conversation->telefone_e164
+                && Message::where('sender', 'lead')->where('created_at', '>=', $draft->created_at)
+                    ->whereHas('conversation', fn ($q) => $q->where('empresa_id', $empresaId)->where('telefone_e164', $phone))
+                    ->exists()) {
+                return 'contact_replied';
+            }
             if (!$lead || ($draft && $lead->telefone_e164 !== $phone)) {
                 return 'recipient_mismatch';
             }

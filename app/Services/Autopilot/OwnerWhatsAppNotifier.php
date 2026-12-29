@@ -56,9 +56,7 @@ class OwnerWhatsAppNotifier
             return false;
         }
 
-        $sender = $empresa->whatsappChannels()->sendable()->orderByDesc('is_default')->orderBy('id')->get()
-            ->first(fn ($candidate) => !$candidate->isUnlinked());
-        if (!$sender) {
+        if (!$this->sender($empresa)) {
             return false;
         }
 
@@ -67,6 +65,17 @@ class OwnerWhatsAppNotifier
             if (!Cache::add($cacheKey, true, now()->addMinutes($cooldownMinutes))) {
                 return false;
             }
+        }
+
+        return $this->sendTo($empresa, $phone, $text);
+    }
+
+    /** To a number of the team the caller chose (a handover's destination); false when it didn't leave. */
+    public function sendTo(Empresa $empresa, string $phone, string $text): bool
+    {
+        $sender = $this->sender($empresa);
+        if (!$sender) {
+            return false;
         }
 
         try {
@@ -81,6 +90,12 @@ class OwnerWhatsAppNotifier
 
             return false;
         }
+    }
+
+    private function sender(Empresa $empresa): ?WhatsAppChannel
+    {
+        return $empresa->whatsappChannels()->sendable()->orderByDesc('is_default')->orderBy('id')->get()
+            ->first(fn ($candidate) => !$candidate->isUnlinked());
     }
 
     public function notifyHumanNeeded(

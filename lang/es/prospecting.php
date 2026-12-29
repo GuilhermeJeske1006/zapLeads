@@ -60,6 +60,7 @@ return [
     'action_review_message' => 'Revisar mensaje y elegibilidad',
     'action_outreach' => 'Preparar o enviar contacto aprobado',
     'action_cadence' => 'Seguimiento automático dentro de la política',
+    'action_d30_review' => 'Revisión interna a los 30 días (sin enviar mensaje)',
     'action_collect_permission' => 'Obtener autorización por un medio permitido',
     'action_revalidate_contact' => 'Actualizar evidencias del contacto',
     'action_ready' => 'Contacto apto; espera capacidad de contacto',

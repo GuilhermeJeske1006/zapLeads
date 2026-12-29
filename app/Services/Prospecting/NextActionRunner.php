@@ -109,6 +109,10 @@ class NextActionRunner
         if (!$empresa->bot_ativo) {
             return $this->toPerson($task, 'bot_disabled');
         }
+        // Turned on after the task was planned: a playbook's only take-ups are its cadence.
+        if (ProspectingPlaybook::forConversation($conversation)) {
+            return $this->toPerson($task, 'playbook');
+        }
         $channel = $conversation->whatsappChannel;
         if ($channel?->isOfficial()) {
             return $this->toPerson($task, 'official_channel');

@@ -441,11 +441,22 @@ class OutreachService
             return;
         }
 
-        OutreachAttempt::where('outreach_draft_id', $draft->id)->delete();
+        // Held back because the contact wrote meanwhile: not a failure to try again.
+        $answered = Message::where('outreach_draft_id', $draft->id)->where('error_code', 'contact_replied')->exists();
+        $attempts = OutreachAttempt::where('outreach_draft_id', $draft->id);
+        $repliedAt = $answered ? (clone $attempts)->value('responded_at') : null;
+        $attempts->delete();
+        if ($repliedAt) {
+            // The reply answers what did reach them.
+            OutreachAttempt::where('lead_id', $draft->lead_id)->whereNull('responded_at')->latest('id')->first()
+                ?->update(['responded_at' => $repliedAt]);
+        }
         if (!$draft->isFollowUp()) {
             $this->cadence->stop($draft->lead, 'stopped');
         }
-        $draft->update(['status' => 'failed', 'erro' => 'send_failed', 'sent_at' => null]);
+        $draft->update($answered
+            ? ['status' => 'skipped', 'erro' => 'lead_moved', 'sent_at' => null]
+            : ['status' => 'failed', 'erro' => 'send_failed', 'sent_at' => null]);
     }
 
     /** A failed draft goes back: rewritten when generation failed, otherwise to review with its text. */

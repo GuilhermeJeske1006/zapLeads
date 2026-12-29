@@ -82,8 +82,15 @@ class ProspectingSimulator
         $official = $empresa->whatsappChannels()->sendable()->where('funcao', WhatsAppChannel::FUNCAO_OFICIAL)
             ->orderByDesc('is_default')->orderBy('id')->value('assistente_nome');
 
+        // The playbook is bound to a real channel's id; in the sandbox that channel is the fake one.
+        $playbookChannel = $empresa->playbook_prospeccao['canal_id'] ?? null;
+        $remap = $playbookChannel !== null && ($channelId === null || $channelId === (int) $playbookChannel);
+        if ($remap && $channelId === null) {
+            $assistant = $empresa->whatsappChannels()->whereKey($playbookChannel)->value('assistente_nome');
+        }
+
         $this->sandbox->create($empresa->id);
-        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $sellers, $materials, $agentBundle, $assistant, $official) {
+        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $sellers, $materials, $agentBundle, $assistant, $official, $remap) {
             $userId = DB::table('users')->insertGetId([
                 'name' => 'Simulador', 'email' => 'simulador@sandbox.invalid', 'password' => Str::random(40),
                 'created_at' => now(), 'updated_at' => now(),
@@ -100,13 +107,17 @@ class ProspectingSimulator
             $this->seedProspectingAgents($empresaId, $agentBundle);
 
             $empresa = Empresa::query()->firstOrFail();
-            WhatsAppChannel::create([
+            $simulated = WhatsAppChannel::create([
                 'empresa_id' => $empresa->id, 'nome' => 'Simulador', 'numero' => self::CHANNEL_PHONE,
                 'funcao' => WhatsAppChannel::FUNCAO_COMERCIAL, 'assistente_nome' => $assistant,
                 'provider' => WhatsAppChannel::PROVIDER_WUZAPI, 'provider_account_id' => 'simulador',
                 'provider_token' => 'simulador', 'webhook_hmac_key' => 'simulador', 'status' => 'connected',
                 'is_default' => true, 'ativo' => true, 'limite_diario_prospeccao' => 1000,
             ]);
+
+            if ($remap) {
+                $empresa->forceFill(['playbook_prospeccao' => [...$empresa->playbook_prospeccao, 'canal_id' => $simulated->id]])->save();
+            }
 
             app(CompanyJourney::class)->officialChannel($empresa, $official);
 

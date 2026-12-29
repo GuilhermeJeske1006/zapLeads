@@ -2,6 +2,7 @@
 
 namespace App\Services\Prospecting;
 
+use App\Models\Conversation;
 use App\Models\VeddiCliente;
 use App\Models\Empresa;
 use App\Models\Lead;
@@ -96,6 +97,9 @@ class OpportunityFollowUp
         if ($enrollment) {
             return $this->action('cadence', $enrollment->next_send_at, 'bot', 'sequence:'.$enrollment->id);
         }
+        if ($review = $this->finishedSequence($lead, $conversation)) {
+            return $review;
+        }
         $reason = app(ContactEligibility::class)->reason($lead, $conversation);
         $kind = match ($reason) {
             'permission_required' => 'collect_permission',
@@ -105,6 +109,25 @@ class OpportunityFollowUp
         };
 
         return $this->action($kind, $lead->created_at, 'human', 'lead:'.$lead->id.':'.$kind) + ['reason' => $reason];
+    }
+
+    /**
+     * A playbook's sequence ran out without an answer: one internal look on day 30, when the lead
+     * may still be contacted. No message, and the sequence never starts over.
+     */
+    private function finishedSequence(Lead $lead, ?Conversation $conversation): ?array
+    {
+        if ($lead->status !== 'abordado' || !app(FollowUpCadence::class)->playbookFor($lead)
+            || !SequenceEnrollment::where('lead_id', $lead->id)->where('status', 'completed')
+                ->whereHas('sequence', fn ($q) => $q->where('trigger', FollowUpCadence::TRIGGER))->exists()) {
+            return null;
+        }
+        $first = $lead->outreachAttempts()->where('etapa', 0)->latest('id')->first();
+        if (!$first || app(ContactEligibility::class)->reason($lead, $conversation) !== null) {
+            return $this->action('closed', null, 'none', 'lead:'.$lead->id.':closed');
+        }
+
+        return $this->action('d30_review', $first->created_at->copy()->addDays(30), 'human', 'd30:'.$first->id);
     }
 
     public function reconcile(Empresa $empresa): void
@@ -141,7 +164,8 @@ class OpportunityFollowUp
      */
     private function botMayFollowUp(Lead $lead, ?\App\Models\Conversation $conversation): bool
     {
-        if (!$conversation?->last_inbound_at || !$conversation->botMayReply() || !$lead->empresa?->bot_ativo) {
+        if (!$conversation?->last_inbound_at || !$conversation->botMayReply() || !$lead->empresa?->bot_ativo
+            || ProspectingPlaybook::forConversation($conversation)) {
             return false;
         }
         $channel = $conversation->whatsappChannel;

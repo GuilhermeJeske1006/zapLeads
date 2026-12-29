@@ -92,6 +92,7 @@ class Empresa extends Model
         'brand_id',
         'modulos_habilitados',
         'pos_venda_ativo',
+        'playbook_prospeccao',
     ];
 
     protected $hidden = [
@@ -104,6 +105,7 @@ class Empresa extends Model
         'anthropic_api_key' => 'encrypted',
         'veddi_webhook_secret' => 'encrypted',
         'pos_venda_ativo' => 'boolean',
+        'playbook_prospeccao' => 'array',
         'prospeccao_envio_automatico' => 'boolean',
         'indicacao_envio_automatico' => 'boolean',
         // Set only by AutopilotPanel::alternarLegitimoInteresse (who and when are the record).

@@ -17,7 +17,7 @@ class Conversation extends Model
         'empresa_id', 'channel_scope_id', 'whatsapp_channel_id', 'agent_id', 'lead_id', 'telefone', 'telefone_e164', 'provider_user_id', 'nome_contato',
         'last_message', 'last_message_at', 'last_inbound_at', 'unread_count', 'status', 'perfil_nome',
         'papel_contato', 'papel_declarado', 'automation_mode', 'human_requested_at', 'human_taken_at',
-        'silencio_message_id', 'silencio_desde', 'silencio_cutucado_em', 'silencio_avisado_em', 'etapa_bot',
+        'silencio_message_id', 'silencio_desde', 'silencio_cutucado_em', 'silencio_avisado_em', 'etapa_bot', 'qualificacao',
         'handoff_case_id',
     ];
 
@@ -30,6 +30,7 @@ class Conversation extends Model
         'silencio_desde' => 'datetime',
         'silencio_cutucado_em' => 'datetime',
         'silencio_avisado_em' => 'datetime',
+        'qualificacao' => 'array',
     ];
 
     protected $attributes = ['automation_mode' => 'bot', 'channel_scope_id' => 0];

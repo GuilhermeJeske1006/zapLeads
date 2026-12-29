@@ -93,4 +93,5 @@ return [
     'badge_human' => 'Atención manual',
     'full_ai_flow' => 'Flujo completo por IA (evitar pausas automáticas para humano)',
     'full_ai_flow_hint' => 'Cuando está activo, el bot conduce la conversación hasta el final y solo pausa si el cliente pide hablar con una persona o si ocurre un error.',
+    'incident_handoff_destino' => 'Una derivación no llegó al número de destino. El caso sigue abierto.',
 ];

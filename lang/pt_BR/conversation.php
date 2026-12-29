@@ -17,4 +17,11 @@ return [
     'watch_order' => 'Primeiro pedido sem confirmação após 72 h',
     'watch_trial' => 'Teste há 5 dias ou mais sem ativação',
     'watch_meeting' => 'Cancelou e ainda tem reunião marcada',
+    'demo_preference' => 'Posso pedir pro vendedor, sim. Qual dia e período ficam melhor pra você?',
+    'handoff_demo' => 'Anotei sua preferência, aguardando confirmação do vendedor. Protocolo :protocolo, o contato dele é :link',
+    'handoff_demo_no_contact' => 'Anotei sua preferência, aguardando confirmação do vendedor. Protocolo :protocolo.',
+    'handoff_sales' => 'Passei pro nosso vendedor, protocolo :protocolo. O contato dele é :link',
+    'handoff_sales_no_contact' => 'Registrei seu pedido pro nosso vendedor, protocolo :protocolo.',
+    'handoff_support' => 'Isso é com o nosso suporte. Protocolo :protocolo, o número é :link',
+    'handoff_support_no_contact' => 'Isso é com o nosso suporte. Registrei no protocolo :protocolo.',
 ];

@@ -304,14 +304,24 @@ TASK;
         $sources = $playbook['sources'] . "\n" . $historico . ($contexto !== '' ? "\n" . $contexto : '');
 
         $meter = ['empresa_id' => $conversation->empresa_id, 'lead_id' => $conversation->lead_id, 'origem' => 'conversa'];
+        // An empresa's playbook asks for more fields and holds the message to more rules.
+        $campos = $playbook['campos'] ?? [];
+        $schema = self::PROSPECT_REPLY_SCHEMA;
+        $schema['properties'] += $campos;
+        $schema['required'] = [...$schema['required'], ...array_keys($campos)];
+        $regras = $playbook['regras'] ?? null;
+        $lastInbound = $regras ? (string) $conversation->messages()->where('sender', 'lead')->latest('id')->value('message') : '';
         $ask = fn (array $correcoes) => app(UsageMeter::class)->within($meter, fn () => $this->structured(
-            'quality', $system, $prompt . self::corrections($correcoes), self::PROSPECT_REPLY_SCHEMA, 3000, 'low',
+            'quality', $system, $prompt . self::corrections($correcoes), $schema, 3000, 'low',
         ));
         // Dates and times of the agenda may be quoted; any other number must come from the data.
         $times = array_values(array_filter([...($playbook['slots'] ?? []), $playbook['booked'] ?? null]));
         $violations = fn (array $reply) => ($reply['etapa'] ?? null) === 'automatica'
             ? []
-            : OutreachMessageValidator::violations(AvailabilityService::withoutTimes(self::withoutBridgeLink(trim((string) ($reply['mensagem'] ?? '')), $playbook['bridge_link'] ?? null), $times), $sources, false, $playbook['links'] ?? []);
+            : [
+                ...OutreachMessageValidator::violations(AvailabilityService::withoutTimes(self::withoutBridgeLink(trim((string) ($reply['mensagem'] ?? '')), $playbook['bridge_link'] ?? null), $times), $sources, false, $playbook['links'] ?? []),
+                ...($regras?->replyViolations(trim((string) ($reply['mensagem'] ?? '')), $lastInbound) ?? []),
+            ];
 
         $reply = $ask([]);
         if ($reply !== null && ($broken = $violations($reply))) {
@@ -340,6 +350,7 @@ TASK;
                 ? ['material_id' => (int) $reply['material_id']] : [],
             ...in_array($reply['retorno']['acao'] ?? null, ['agendar', 'cancelar'], true)
                 ? ['retorno' => $reply['retorno']] : [],
+            ...array_intersect_key($reply, $campos),
         ];
     }
 
@@ -554,7 +565,7 @@ PROMPT;
     {
         $enviadas = implode("\n", array_map(fn (string $m, int $i) => ($i + 1) . ". {$m}", $historico, array_keys($historico)));
 
-        $prompt = (self::FOLLOW_UP_TASKS[$objetivo] ?? self::FOLLOW_UP_TASKS['novo_angulo'])
+        $prompt = ($empresa['tarefas_follow_up'][$objetivo] ?? self::FOLLOW_UP_TASKS[$objetivo] ?? self::FOLLOW_UP_TASKS['novo_angulo'])
             . "\n\nMensagens já enviadas, sem resposta:\n<enviadas>{$enviadas}</enviadas>\n\n"
             . self::leadBlock($lead) . self::corrections($correcoes);
 
@@ -619,7 +630,11 @@ PROMPT;
             ? 'Escreva em espanhol coloquial e educado.'
             : 'Escreva em português do Brasil coloquial e educado.';
 
-        $text = self::OUTREACH_RULES . "\n" . ConversationTone::GUIDANCE . "\n" . CommercialContext::INSTRUCTIONS . "\n" . ApproachProfile::INSTRUCTIONS . "\n- {$idiomaRegra}\n\nDADOS_DA_EMPRESA:\n"
+        // An empresa's playbook: its rules go with ours, not inside the data.
+        $regras = isset($empresa['regras_do_playbook']) ? "\n{$empresa['regras_do_playbook']}" : '';
+        unset($empresa['regras_do_playbook'], $empresa['tarefas_follow_up']);
+
+        $text = self::OUTREACH_RULES . "\n" . ConversationTone::GUIDANCE . "\n" . CommercialContext::INSTRUCTIONS . "\n" . ApproachProfile::INSTRUCTIONS . "\n- {$idiomaRegra}{$regras}\n\nDADOS_DA_EMPRESA:\n"
             . json_encode($empresa, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
 
         return [['type' => 'text', 'text' => $text, 'cacheControl' => ['type' => 'ephemeral']]];

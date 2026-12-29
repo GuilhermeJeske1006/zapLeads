@@ -6,6 +6,7 @@ use App\Jobs\DraftFollowUpJob;
 use App\Jobs\GenerateOutreachDraftJob;
 use App\Models\Empresa;
 use App\Models\Lead;
+use App\Models\OutreachAttempt;
 use App\Models\OutreachDraft;
 use App\Models\Sequence;
 use App\Models\SequenceEnrollment;
@@ -16,6 +17,9 @@ use App\Models\SequenceEnrollment;
  * from when the previous message actually went out. A due step becomes a draft in the review queue
  * like any prospect message (nothing goes out unreviewed). Any reply, opt-out or a lead marked
  * interested, converted or discarded ends it.
+ *
+ * With a ProspectingPlaybook the D10 goodbye is on, days count from the first message (D2, D5,
+ * D10, at least a day apart) and a number gets one sequence only.
  */
 class FollowUpCadence
 {
@@ -30,6 +34,9 @@ class FollowUpCadence
 
     /** Lead statuses that end the cadence: the conversation moved on, or the user gave up on the lead. */
     public const FINAL_STATUSES = ['respondeu', 'reuniao', 'proposta', 'convertido', 'descartado'];
+
+    /** A playbook's follow-up pushed late by review still leaves this long after the previous one. */
+    private const PLAYBOOK_MIN_GAP_HOURS = 24;
 
     /** The empresa's "Prospecção fria" sequence, created with the default steps the first time. */
     public function sequenceFor(Empresa $empresa): Sequence
@@ -54,6 +61,13 @@ class FollowUpCadence
         if ($draft->etapa === 0) {
             $sequence = $this->sequenceFor($draft->empresa);
             if ($sequence->status !== 'active') {
+                return;
+            }
+            // A second first message to someone already approached does not start the sequence over
+            // (a referred contact is another person; a send that failed left no attempt).
+            if (!$draft->indicacao && ProspectingPlaybook::for($draft->empresa, $draft->whatsappChannel)
+                && OutreachAttempt::where('lead_id', $draft->lead_id)->where('etapa', 0)
+                    ->where('outreach_draft_id', '!=', $draft->id)->exists()) {
                 return;
             }
 
@@ -87,8 +101,11 @@ class FollowUpCadence
         if ($enrollment->status !== 'active' || $enrollment->current_step !== $step) {
             return null;
         }
+        $lead = $enrollment->lead;
+        $playbook = $this->playbookFor($lead);
+
         // Turned off after it was scheduled: the cadence moves past it.
-        if (!self::enabled($step)) {
+        if (!self::enabled($step, $playbook)) {
             $this->scheduleAfter($enrollment, $step);
 
             return null;
@@ -98,7 +115,6 @@ class FollowUpCadence
             return null;
         }
 
-        $lead = $enrollment->lead;
         if ($lead->empresa?->operacao_pausada_at) {
             return null;
         }
@@ -113,6 +129,12 @@ class FollowUpCadence
 
         $pending = OutreachDraft::where('lead_id', $lead->id)->whereIn('status', OutreachDraft::PENDING)->exists();
         if ($pending) {
+            return null;
+        }
+
+        // The job ran again after this step's draft left the queue (failed, skipped).
+        if ($playbook && OutreachDraft::where('sequence_enrollment_id', $enrollment->id)->where('etapa', $step)
+            ->where('created_at', '>=', $enrollment->next_send_at)->exists()) {
             return null;
         }
 
@@ -155,16 +177,32 @@ class FollowUpCadence
         return $step?->objetivo ?? self::STEPS[$draft->etapa]['objetivo'] ?? 'novo_angulo';
     }
 
-    /** A step is on unless config('prospecting.cadence') turns it off (D10 starts off). */
-    public static function enabled(int $ordem): bool
+    /**
+     * A step is on unless config('prospecting.cadence') turns it off (D10 starts off). A
+     * playbook decides its own goodbye (step 3).
+     */
+    public static function enabled(int $ordem, ?ProspectingPlaybook $playbook = null): bool
     {
+        if ($playbook && $ordem === 3) {
+            return $playbook->lastGoodbye;
+        }
+
         return (bool) config("prospecting.cadence.{$ordem}.ativo", true);
+    }
+
+    /** The playbook of the number the lead was last written from. */
+    public function playbookFor(Lead $lead): ?ProspectingPlaybook
+    {
+        $last = OutreachDraft::where('lead_id', $lead->id)->where('status', 'sent')->latest('id')->first();
+
+        return ProspectingPlaybook::for($lead->empresa, $last?->whatsappChannel);
     }
 
     private function scheduleAfter(SequenceEnrollment $enrollment, int $doneStep): void
     {
+        $playbook = $this->playbookFor($enrollment->lead);
         $next = $enrollment->sequence->steps->sortBy('ordem')
-            ->first(fn ($step) => $step->ordem > $doneStep && self::enabled((int) $step->ordem));
+            ->first(fn ($step) => $step->ordem > $doneStep && self::enabled((int) $step->ordem, $playbook));
 
         if (!$next) {
             $enrollment->update(['status' => 'completed', 'current_step' => $doneStep]);
@@ -172,6 +210,14 @@ class FollowUpCadence
         }
 
         $at = now()->addHours($next->delay_hours);
+        $first = $playbook ? OutreachDraft::where('lead_id', $enrollment->lead_id)->where('etapa', 0)
+            ->where('status', 'sent')->latest('id')->first()?->sent_at : null;
+        if ($first) {
+            $planned = $first->copy()->addHours((int) $enrollment->sequence->steps
+                ->where('ordem', '<=', $next->ordem)->sum('delay_hours'));
+            $floor = now()->addHours(self::PLAYBOOK_MIN_GAP_HOURS);
+            $at = $planned->gt($floor) ? $planned : $floor;
+        }
         $enrollment->update(['current_step' => $next->ordem, 'next_send_at' => $at]);
 
         DraftFollowUpJob::dispatch($enrollment->id, $next->ordem)->delay($at);

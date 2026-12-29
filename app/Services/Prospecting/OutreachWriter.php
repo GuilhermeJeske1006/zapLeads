@@ -28,18 +28,19 @@ class OutreachWriter
      */
     public function firstMessage(Lead $lead, ?WhatsAppChannel $channel = null, bool $autoSelect = false, ?array $angleHint = null): ?array
     {
-        [$empresa, $leadData, $sources, $idioma] = $this->inputs($lead, channel: $channel);
+        [$empresa, $leadData, $sources, $idioma, $playbook] = $this->inputs($lead, channel: $channel);
+        $extra = $playbook ? $playbook->openingViolations(...) : null;
 
         $first = $autoSelect
             ? $this->ai->gerarAbordagem($empresa, $leadData, $idioma, [], true, $angleHint)
             : $this->ai->gerarAbordagem($empresa, $leadData, $idioma);
-        $valid = $this->passing($first['variantes'] ?? [], $sources);
+        $valid = $this->passing($first['variantes'] ?? [], $sources, $extra);
 
         if ($autoSelect) {
             $retry = null;
             if ($first !== null && $valid === []) {
-                $retry = $this->ai->gerarAbordagem($empresa, $leadData, $idioma, $this->reasons($first['variantes'] ?? [], $sources), true, $angleHint);
-                $valid = $this->passing($retry['variantes'] ?? [], $sources);
+                $retry = $this->ai->gerarAbordagem($empresa, $leadData, $idioma, $this->reasons($first['variantes'] ?? [], $sources, $extra), true, $angleHint);
+                $valid = $this->passing($retry['variantes'] ?? [], $sources, $extra);
             }
 
             if ($valid === []) {
@@ -55,8 +56,8 @@ class OutreachWriter
         $missing = array_diff(AIService::ANGULOS, array_column($valid, 'angulo'));
 
         if ($first !== null && $missing) {
-            $retry = $this->ai->gerarAbordagem($empresa, $leadData, $idioma, $this->reasons($first['variantes'], $sources));
-            foreach ($this->passing($retry['variantes'] ?? [], $sources) as $variante) {
+            $retry = $this->ai->gerarAbordagem($empresa, $leadData, $idioma, $this->reasons($first['variantes'], $sources, $extra));
+            foreach ($this->passing($retry['variantes'] ?? [], $sources, $extra) as $variante) {
                 if (in_array($variante['angulo'], $missing, true)) {
                     $valid[] = $variante;
                 }
@@ -82,14 +83,16 @@ class OutreachWriter
      */
     public function followUp(Lead $lead, string $objetivo, array $historico, ?string $dorHipotese, ?WhatsAppChannel $channel = null): ?string
     {
-        [$empresa, $leadData, $sources, $idioma] = $this->inputs($lead, array_filter(['dor_hipotese' => $dorHipotese]), channel: $channel);
+        [$empresa, $leadData, $sources, $idioma, $playbook] = $this->inputs($lead, array_filter(['dor_hipotese' => $dorHipotese]), channel: $channel);
         // What the user already said to the lead may be repeated.
         $sources .= ' ' . implode(' ', $historico);
 
         return $this->single(
             fn (array $correcoes) => $this->ai->gerarFollowUp($empresa, $leadData, $objetivo, $historico, $idioma, $correcoes),
             $sources,
-            $objetivo === 'novo_angulo',
+            // The playbook's second touch is a question and its third an example, no question required.
+            $playbook ? $objetivo === 'valor' : $objetivo === 'novo_angulo',
+            $playbook ? fn (string $text) => $playbook->followUpViolations($text, $objetivo) : null,
         );
     }
 
@@ -99,7 +102,7 @@ class OutreachWriter
      */
     public function referralMessage(Lead $lead, ?string $dorHipotese, ?WhatsAppChannel $channel = null): ?string
     {
-        [$empresa, $leadData, $sources, $idioma] = $this->inputs(
+        [$empresa, $leadData, $sources, $idioma, $playbook] = $this->inputs(
             $lead,
             array_filter([
                 'dor_hipotese' => $dorHipotese,
@@ -110,7 +113,8 @@ class OutreachWriter
             channel: $channel,
         );
 
-        return $this->single(fn (array $correcoes) => $this->ai->gerarMensagemIndicacao($empresa, $leadData, $idioma, $correcoes), $sources, needsQuestion: true);
+        return $this->single(fn (array $correcoes) => $this->ai->gerarMensagemIndicacao($empresa, $leadData, $idioma, $correcoes), $sources, needsQuestion: true,
+            extra: $playbook ? $playbook->openingViolations(...) : null);
     }
 
     /**
@@ -144,21 +148,23 @@ class OutreachWriter
      *
      * @param  callable(list<string>): string  $write  '' when the call failed
      */
-    private function single(callable $write, string $sources, bool $needsQuestion): ?string
+    private function single(callable $write, string $sources, bool $needsQuestion, ?callable $extra = null): ?string
     {
+        $check = fn (string $text) => [...OutreachMessageValidator::violations($text, $sources, $needsQuestion), ...($extra ? $extra($text) : [])];
+
         $text = $write([]);
         if ($text === '') {
             return null;
         }
 
-        $violations = OutreachMessageValidator::violations($text, $sources, $needsQuestion);
+        $violations = $check($text);
         if ($violations === []) {
             return $text;
         }
 
         $text = $write(array_map(self::describe(...), $violations));
 
-        return $text !== '' && OutreachMessageValidator::violations($text, $sources, $needsQuestion) === [] ? $text : null;
+        return $text !== '' && $check($text) === [] ? $text : null;
     }
 
     /** What the seller offers, with only the filled fields. */
@@ -166,7 +172,7 @@ class OutreachWriter
     {
         return array_filter([
             'nome'                 => $empresa->nome,
-            'nome_vendedor'        => app(SenderIdentity::class)->name($empresa, $channel),
+            'nome_vendedor'        => ProspectingPlaybook::for($empresa, $channel)?->assistant ?? app(SenderIdentity::class)->name($empresa, $channel),
             'cidade'               => $empresa->cidade,
             'o_que_faz'            => $empresa->descricao_empresa,
             'oferta_principal'     => $empresa->oferta_principal,
@@ -212,28 +218,37 @@ class OutreachWriter
 
     /**
      * @param  list<string>  $without  lead data the message must not use
-     * @return array{0: array, 1: array, 2: string, 3: string} empresa data, lead data, sources text, language
+     * @return array{0: array, 1: array, 2: string, 3: string, 4: ?ProspectingPlaybook} empresa data, lead data, sources text, language, playbook
      */
     private function inputs(Lead $lead, array $extra = [], array $without = [], ?WhatsAppChannel $channel = null): array
     {
         $empresa = self::empresaData($lead->empresa, $channel);
         $leadData = array_diff_key(self::leadData($lead, $extra), array_flip($without));
 
-        return [$empresa, $leadData, json_encode([$empresa, $leadData], JSON_UNESCAPED_UNICODE), (string) ($lead->empresa->locale ?: 'pt_BR')];
+        $sources = json_encode([$empresa, $leadData], JSON_UNESCAPED_UNICODE);
+        // Added after the sources: rules are not facts a message may quote.
+        $playbook = ProspectingPlaybook::for($lead->empresa, $channel);
+        if ($playbook) {
+            $empresa['regras_do_playbook'] = $playbook->openingRules();
+            $empresa['tarefas_follow_up'] = ProspectingPlaybook::FOLLOW_UP_TASKS;
+        }
+
+        return [$empresa, $leadData, $sources, (string) ($lead->empresa->locale ?: 'pt_BR'), $playbook];
     }
 
     /** @return list<array{angulo: string, mensagem: string, gancho_usado: ?string}> */
-    private function passing(array $variantes, string $sources): array
+    private function passing(array $variantes, string $sources, ?callable $extra = null): array
     {
-        return array_values(array_filter($variantes, fn (array $v) => OutreachMessageValidator::violations($v['mensagem'], $sources) === []));
+        return array_values(array_filter($variantes, fn (array $v) => OutreachMessageValidator::violations($v['mensagem'], $sources) === []
+            && (!$extra || $extra($v['mensagem']) === [])));
     }
 
     /** @return list<string> */
-    private function reasons(array $variantes, string $sources): array
+    private function reasons(array $variantes, string $sources, ?callable $extra = null): array
     {
         $reasons = [];
         foreach ($variantes as $variante) {
-            foreach (OutreachMessageValidator::violations($variante['mensagem'], $sources) as $violation) {
+            foreach ([...OutreachMessageValidator::violations($variante['mensagem'], $sources), ...($extra ? $extra($variante['mensagem']) : [])] as $violation) {
                 $reasons[] = "variante {$variante['angulo']}: " . self::describe($violation);
             }
         }
@@ -255,6 +270,11 @@ class OutreachWriter
             'number'      => "cita o número {$detail}, que não está nos dados",
             'no_question' => 'não tem pergunta',
             'multiple_questions' => 'mantenha uma única pergunta na abordagem',
+            'apresentacao' => 'não se apresentou exatamente como pedem as regras da empresa',
+            'apresentacao_repetida' => 'repetiu a apresentação, que já foi feita',
+            'horario'     => 'ofereceu ou confirmou horário, o que só o vendedor faz',
+            'pergunta_no_encerramento' => 'é uma mensagem de encerramento: não faça pergunta',
+            'telefone'    => 'escreveu um número de telefone; o contato vem do sistema',
             default       => $violation,
         };
     }

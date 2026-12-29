@@ -80,7 +80,9 @@ class SilenceFollowUp
 
         // A prospect who goes quiet is not chased nor reported, except while choosing a time.
         $commercial = !config('prospecting.silence_commercial') && $this->isProspect($conversation);
-        if ($commercial && !$this->choosingTime($conversation)) {
+        // A playbook's only take-ups are its cadence; it offers no times either.
+        if (($commercial && !$this->choosingTime($conversation))
+            || ($this->isProspect($conversation) && ProspectingPlaybook::forConversation($conversation))) {
             $this->stop($conversation);
 
             return 0;

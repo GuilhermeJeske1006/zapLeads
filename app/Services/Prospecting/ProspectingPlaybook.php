@@ -1,0 +1,178 @@
+<?php
+
+namespace App\Services\Prospecting;
+
+use App\Models\Conversation;
+use App\Models\Empresa;
+use App\Models\WhatsAppChannel;
+use App\Support\Phone;
+
+/**
+ * An empresa's own way of prospecting (today only Veddi's), turned on per empresa with
+ * `php artisan prospeccao:playbook`. It changes how a selected lead is talked to and handed over,
+ * never which leads are selected. Without it nothing here applies.
+ */
+final class ProspectingPlaybook
+{
+    public const VEDDI = 'veddi';
+
+    public const SALES = 'vendas';
+    public const SUPPORT = 'suporte';
+
+    /** What each step of the cold cadence asks of the AI, instead of the default tasks. */
+    public const FOLLOW_UP_TASKS = [
+        'valor' => 'TAREFA: segunda tentativa, sem resposta até aqui. Faça UMA pergunta mais específica que a anterior sobre a rotina, ou ofereça duas opções plausíveis de como funciona hoje. Sem cobrar resposta, sem se apresentar de novo e sem afirmar problema.',
+        'novo_angulo' => 'TAREFA: mostre em uma ou duas frases um exemplo útil de um recurso que está em contexto_comercial, sem atribuir problema ao lead nem prometer resultado. Sem se apresentar de novo. Uma pergunta curta é opcional.',
+        'encerramento' => 'TAREFA: encerramento cordial em uma ou duas frases: deixe a porta aberta, sem urgência, sem cobrança, sem pergunta e sem se apresentar de novo.',
+    ];
+
+    private const SKILL = 'ai/skills/veddi-prospeccao/';
+
+    private function __construct(
+        public readonly string $assistant,
+        public readonly string $brand,
+        private readonly array $phones,
+        public readonly bool $lastGoodbye,
+    ) {}
+
+    /**
+     * Null when the empresa has no playbook, or $channel isn't its prospecting number (the
+     * official one never prospects; another commercial one when canal_id names a different one).
+     */
+    public static function for(?Empresa $empresa, ?WhatsAppChannel $channel = null): ?self
+    {
+        $config = $empresa?->playbook_prospeccao;
+        if (($config['chave'] ?? null) !== self::VEDDI) {
+            return null;
+        }
+        if ($channel && ((int) $channel->empresa_id !== (int) $empresa->id || $channel->isOfficial()
+            || (!empty($config['canal_id']) && (int) $config['canal_id'] !== (int) $channel->id))) {
+            return null;
+        }
+        $region = $empresa->country ?: 'BR';
+        $phone = fn (string $key) => filled($config[$key] ?? null) ? Phone::canonical((string) $config[$key], $region) : null;
+
+        return new self(
+            trim((string) ($config['assistente'] ?? '')) ?: 'Ana',
+            trim((string) ($config['marca'] ?? '')) ?: 'Veddi',
+            [self::SALES => $phone('vendas_telefone'), self::SUPPORT => $phone('suporte_telefone')],
+            (bool) ($config['d10'] ?? true),
+        );
+    }
+
+    public static function forConversation(?Conversation $conversation): ?self
+    {
+        return $conversation ? self::for($conversation->empresa, $conversation->whatsappChannel) : null;
+    }
+
+    /** "Ana da Veddi": how the first message introduces whoever writes. */
+    public function introduction(): string
+    {
+        return "{$this->assistant} da {$this->brand}";
+    }
+
+    /** Rules added to the writing of first messages and follow-ups. */
+    public function openingRules(): string
+    {
+        return str_replace('{apresentacao}', $this->introduction(), trim((string) file_get_contents(resource_path(self::SKILL . 'ABERTURA.md'))));
+    }
+
+    /** Rules added to the replies; they prevail over the general conversation skill. */
+    public function replyRules(): string
+    {
+        return trim(preg_replace('/\A---\R.*?\R---\R/s', '', (string) file_get_contents(resource_path(self::SKILL . 'SKILL.md'))));
+    }
+
+    /**
+     * What a first message (also to a referred contact) must do beyond the general rules: introduce
+     * as "Ana da Veddi".
+     *
+     * @return list<string>
+     */
+    public function openingViolations(string $message): array
+    {
+        return [
+            ...(str_contains(mb_strtolower($message), mb_strtolower($this->introduction())) ? [] : ['apresentacao']),
+            ...$this->phoneViolations($message),
+        ];
+    }
+
+    /**
+     * A follow-up never introduces again, asks one thing at most and, when it closes, nothing.
+     *
+     * @return list<string>
+     */
+    public function followUpViolations(string $message, string $objetivo): array
+    {
+        $questions = substr_count($message, '?');
+
+        return [
+            ...($this->introducesItself($message) ? ['apresentacao_repetida'] : []),
+            ...($questions > 1 ? ['multiple_questions'] : []),
+            ...($objetivo === 'encerramento' && $questions > 0 ? ['pergunta_no_encerramento'] : []),
+            ...$this->phoneViolations($message),
+        ];
+    }
+
+    /**
+     * A reply: one question at most, no second introduction (unless asked who is writing), no time
+     * offered or confirmed, which is the seller's to do, and no phone number.
+     *
+     * @return list<string>
+     */
+    public function replyViolations(string $message, string $lastInbound): array
+    {
+        $violations = [];
+        $body = preg_replace('/^\s*(?:(?:oi|olá|bom dia|boa tarde|boa noite)[!,.\s]+)?tudo (?:bem|certo|bom)\?\s*/iu', '', $message);
+        if (preg_match('/\?[^?]+\?/u', $body)) {
+            $violations[] = 'multiple_questions';
+        }
+        if ($this->introducesItself($message) && !preg_match('/\b(quem|rob[oô]|bot|ia|pessoa|humano|falando)\b/iu', $lastInbound)) {
+            $violations[] = 'apresentacao_repetida';
+        }
+        if ($this->setsATime($message)) {
+            $violations[] = 'horario';
+        }
+
+        return [...$violations, ...$this->phoneViolations($message)];
+    }
+
+    /** A time offered or confirmed. Talking about the restaurant's own hours is not that. */
+    private function setsATime(string $message): bool
+    {
+        if (preg_match('/\b(agendei|marquei|reservei|confirmei)\b|\b(demonstra[cç][aã]o|reuni[aã]o)\b[^.!?]{0,40}\b(confirmad[oa]|agendad[oa]|marcad[oa]|reservad[oa])\b|\bhor[aá]rio\s+(?:(?:est[aá]|ficou|foi)\s+)?(confirmado|agendado|marcado|reservado)\b|\b(pode ser|tenho|que tal|fica bom)\b[^.!?]{0,30}\b(às|as)\s*\d{1,2}\s*(h\b|:\d{2})/iu', $message)) {
+            return true;
+        }
+        $day = '/\b(hoje|amanh[ãa]|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo|semana que vem|pr[oó]xima semana)\b/iu';
+        $hour = '/\d{1,2}\s*h\b|\d{1,2}:\d{2}|\b(de manh[ãa]|pela manh[ãa]|[àa] tarde|de tarde|[àa] noite)\b/iu';
+        $scheduling = '/funciona (?:pra|para) voc[eê]|\b(pode ser|fica bom|serve (?:pra|para)|que tal)\b|\btenho (?:um )?(?:hor[aá]rio|vaga)|\bposso (?:te )?(?:mostrar|ligar|chamar|apresentar)\b|\bvendedor (?:te |vai te )?(?:chama|liga|chamar|ligar)\b|\bte (?:chamo|ligo)\b|\b(combinado|fechado)[,!]|\b(?:est[aá]|fica|ficou|ent[aã]o) (?:marcado|agendado|confirmado|reservado|combinado)\b/iu';
+        foreach (preg_split('/(?<=[.!?])\s+/u', $message) as $sentence) {
+            if (preg_match($day, $sentence) && preg_match($hour, $sentence) && preg_match($scheduling, $sentence)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Who to call is the system's to say: a written number may be anyone's. Links aside. @return list<string> */
+    private function phoneViolations(string $message): array
+    {
+        $text = preg_replace('~https?://\S+|\bwa\.me/\S+~iu', '', $message);
+
+        return preg_match('/\d(?:[\s().\-]*\d){7,}/', $text) ? ['telefone'] : [];
+    }
+
+    private function introducesItself(string $message): bool
+    {
+        $name = preg_quote($this->assistant, '/');
+
+        return preg_match("/\b(sou|aqui (?:é|e|quem fala é)|me chamo)\b[^.!?]{0,12}\b{$name}\b|\b" . preg_quote($this->introduction(), '/') . '\b/iu', $message) === 1;
+    }
+
+    /** E.164 of the people who take over (SALES or SUPPORT); null when not configured. */
+    public function phone(string $destination): ?string
+    {
+        return $this->phones[$destination] ?? null;
+    }
+}

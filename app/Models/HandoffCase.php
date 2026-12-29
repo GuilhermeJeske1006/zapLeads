@@ -18,6 +18,7 @@ class HandoffCase extends Model
 
     /** Closed list of reasons (spec §7) => default severity. */
     public const MOTIVOS = [
+        'demonstracao'           => 'media',
         'duvida_sem_fonte'       => 'baixa',
         'resposta_contraditoria' => 'media',
         'erro_repetido'          => 'media',
@@ -37,7 +38,7 @@ class HandoffCase extends Model
 
     protected $fillable = [
         'empresa_id', 'conversation_id', 'lead_id', 'whatsapp_channel_id', 'motivo', 'gravidade', 'resumo',
-        'tentativas', 'protocolo', 'status', 'chave_dedupe', 'atendente_id', 'assumido_em', 'encerrado_em', 'escalado_em',
+        'tentativas', 'protocolo', 'status', 'chave_dedupe', 'atendente_id', 'assumido_em', 'encerrado_em', 'escalado_em', 'destino', 'detalhes',
     ];
 
     protected $attributes = [
@@ -51,6 +52,7 @@ class HandoffCase extends Model
         'assumido_em'  => 'datetime',
         'encerrado_em' => 'datetime',
         'escalado_em'  => 'datetime',
+        'detalhes'     => 'array',
     ];
 
     /** A free-text reason (a workflow's, a person's) read into the closed list. */
