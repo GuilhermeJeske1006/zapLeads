@@ -13,6 +13,42 @@ final class RegistryName
 
     private const CNPJ_ROOT = '/^\s*\d{2}\.\d{3}\.\d{3}\s+/';
 
+    /**
+     * For data already stored, where an 11-digit run may be a phone: only numbers whose CPF check
+     * digits are right are removed, with the space before them.
+     */
+    public static function withoutCpf(?string $text): ?string
+    {
+        if ($text === null) {
+            return null;
+        }
+
+        return preg_replace_callback(
+            '/ ?(?<![\d.\/-])\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?![\d\/]|-\d)/',
+            fn (array $m) => self::isCpf($m[0]) ? '' : $m[0],
+            $text,
+        ) ?? $text;
+    }
+
+    private static function isCpf(string $value): bool
+    {
+        $digits = preg_replace('/\D/', '', $value);
+        if (strlen($digits) !== 11 || count(array_unique(str_split($digits))) === 1) {
+            return false;
+        }
+        foreach ([9, 10] as $length) {
+            $sum = 0;
+            for ($i = 0; $i < $length; $i++) {
+                $sum += (int) $digits[$i] * ($length + 1 - $i);
+            }
+            if ($sum * 10 % 11 % 10 !== (int) $digits[$length]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public static function clean(?string $name): ?string
     {
         if ($name === null) {

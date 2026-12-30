@@ -49,7 +49,7 @@ class LeadMessenger
             return self::INVALID_PHONE;
         }
 
-        $conversation ??= Conversation::where('empresa_id', $lead->empresa_id)->where('telefone_e164', $phone)->latest('last_message_at')->first();
+        $conversation ??= Conversation::forAutomation()->where('empresa_id', $lead->empresa_id)->where('telefone_e164', $phone)->latest('last_message_at')->first();
         if ($reason = app(\App\Services\Prospecting\ContactEligibility::class)->reason($lead, $conversation, in_array($purpose, ['prospecting', 'journey_follow_up'], true))) {
             return $reason;
         }
@@ -58,7 +58,7 @@ class LeadMessenger
         }
 
         $channel = $this->channelFor($lead, $conversation);
-        if (!$channel) {
+        if (!$channel || $channel->isManual()) {
             return self::NO_CHANNEL;
         }
 

@@ -250,7 +250,7 @@ class WuzapiEventHandler
         }
 
         Message::whereIn('provider_message_id', $ids)
-            ->whereHas('conversation', fn ($q) => $q->where('empresa_id', $channel->empresa_id))
+            ->onChannel($channel)
             ->get()
             ->each(function (Message $message) use ($status) {
                 if ($message->advanceStatus($status)) {

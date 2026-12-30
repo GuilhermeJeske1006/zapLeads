@@ -40,7 +40,7 @@ final class LeadMemory
         $numbers = $lead->contacts()->whereIn('tipo', ['whatsapp', 'telefone'])->pluck('valor_e164')
             ->push($lead->telefone_e164)->filter()->unique()->values()->all();
 
-        return Conversation::where('empresa_id', $lead->empresa_id)
+        return Conversation::forAutomation()->where('empresa_id', $lead->empresa_id)
             ->where('status', '!=', 'blocked')
             ->where(fn ($q) => $q->where('lead_id', $lead->id)->orWhereIn('telefone_e164', $numbers))
             ->orderByDesc('last_message_at')->get();

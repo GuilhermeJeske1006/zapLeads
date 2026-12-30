@@ -4,6 +4,7 @@ namespace App\Services\Prospecting;
 
 use App\Models\Conversation;
 use App\Models\Empresa;
+use App\Support\AutomaticReply;
 use Illuminate\Support\Str;
 
 /** Decisions that depend on a saved action or an exact value, before free-form generation. */
@@ -38,7 +39,8 @@ final class ConversationActions
             return $this->registration($company, $input, $say);
         }
 
-        if (preg_match('/^(?:ola[!, ]+)?(?:agradecemos (?:o |seu )?contato|obrigad[oa] pelo contato).{0,160}horario de atendimento.{0,120}(?:responderemos|retornaremos) em breve[.! ]*$/', $input)) {
+        // An away notice has nobody behind it: no answer to it.
+        if (AutomaticReply::isAwayNotice($text)) {
             return ['message' => '', 'stage' => 'automatica'];
         }
         $lead = $playbook['lead'];

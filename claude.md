@@ -28,6 +28,7 @@ Receita (local CNPJ data, Postgres): `docker compose up -d receita-db`, then `ph
 Deployed app (no local import): `php artisan receita:publicar` copies the local "atual" to `RECEITA_PUBLISH_URL` into a new schema and swaps when complete
 Places (prospecting search, free): `brew install duckdb` once, then `php artisan places:import` (Overture Maps Places for `PLACES_UFS` into `storage/app/places/places.sqlite`; monthly via the scheduler)
 Master admin: `php artisan make:master-admin`
+CPFs saved before the registry names were cleaned: `php artisan leads:remove-cpf --dry-run`, then without it (cannot be undone)
 
 ## Production (Hostinger VPS or Oracle Cloud)
 
@@ -172,6 +173,8 @@ app/
 
 - `AutopilotService` (`autopilot:run` → `RunAutopilotJob`, unique per empresa) is a workflow in code, not an LLM agent: each round queues the day's first messages for qualified leads never drafted (`OutreachService::request()`) and, with less than a day's stock, starts a search (customer types in turn, radius ×1/×2/×4, `filtros.apenas_novos` skips known places and numbers). It stops on blockers (`blockers()`), the daily US$ cap (`api_usages`), Sunday, or a full review queue. It never bypasses `OutreachService`: sending without review is still only `prospeccao_envio_automatico`. Replies to prospects are not capped by the budget. Off by default.
 - Meetings are free text: when the bot sees the contact accept a period, `OutreachService::bookMeeting()` moves the lead to `reuniao` with `leads.reuniao_quando`; a person confirms the time. There is no calendar.
+- `autopilot:supervise` also runs with the autopilot off (never while paused): stuck drafts, lost sends and lost follow-ups (up to 7 days late) are recovered; an approval more than 3 days past its slot goes back to the queue (`stale_approval`).
+- The contact's own away message or greeting (`App\Support\AutomaticReply`) is not a reply: the lead stays `abordado` and the cadence goes on; an away notice gets no answer.
 - `AutoRespondJob` answers a burst of messages once and hands over after 15 bot replies in 24h. It only answers prospects (`ReplyPlaybook`); any other contact goes to a person (`HandoffCase`, bot paused).
 - Silence (`SilenceFollowUp`, `conversations:silence` every minute): a bot reply ending in "?" is watched; unanswered after `empresas.silencio_cutucar_min` (15) the bot asks once if the contact is still there, after `silencio_avisar_min` (60) the owner gets `ContactWentSilent` by e-mail (0 turns a step off; set in `/piloto`). Anything written afterwards or a requested callback ends it. Prospects are left alone unless `prospecting.silence_commercial` is true. At most one nudge per conversation per 24h, only 08–21h (and within the bot's hours).
 
@@ -186,7 +189,7 @@ Plan: `docs/PLANO_TRES_NUMEROS_VEDDI.md` (one official number, two commercial on
 - A send whose outcome is unknown (timeout after the request left) becomes `messages.status = unknown` and is never resent; `messages:reconcile-unknown` (5 min) waits for a status webhook, then flags the draft and opens an incident.
 - Journey `leads.jornada_estado` is derived from facts (`LeadJourney`, `JourneyObserver`), never typed; `journey:run` (every minute, `NextActionRunner`) runs the bot's own next actions under the per-lead lock.
 - Knowledge: prices only from a valid knowledge document of type preço (validity dates); links in replies only to hosts in `empresas.links_permitidos` (`/empresa` → Vendas); first messages still allow no links.
-- Handover (`HandoffCase`, `HandoffService`): every handover opens or reuses one open case per conversation (protocol `VED-XXXXXX`, reason, severity that only rises); support conversations get the protocol (and the official number's link when on another number), prospects don't. `/atendimento/casos` takes, resolves or hands back; `handoff:escalate` (10 min) e-mails the team once per case after 15/60/240 min by severity, 08–20h. No SLA is promised.
+- Handover (`HandoffCase`, `HandoffService`): every handover opens or reuses one open case per conversation (protocol `VED-XXXXXX`, reason, severity that only rises); support conversations get the protocol (and the official number's link when on another number), prospects don't. `/atendimento/casos` takes, resolves or hands back; `handoff:escalate` (10 min) tells the owner once per case after 15/60/240 min by severity, 08–20h, by WhatsApp and by e-mail (`HandoffUnattended`, sent even with the WhatsApp alert off). No SLA is promised.
 - Metrics: `FunnelReport::outcomes()` adds commercial opt-ins, handoffs by reason and related outcomes (panel `/piloto` and the digest). `AngleExperiment` runs per segment (`outreach_attempts.segmento` = the lead's ramo) once that segment has a winner. Score weights by variant in `config/scoring.php` (`ai_insights.score_variant`).
 
 ## Prospecting playbook (Veddi)
@@ -196,6 +199,7 @@ Per empresa: `empresas.playbook_prospeccao` (`ProspectingPlaybook`; `php artisan
 - Writing: rules in `resources/ai/skills/veddi-prospeccao/` (`ABERTURA.md` for first messages/follow-ups, `SKILL.md` over the general conversation skill). Code enforces "Ana da Veddi" in first messages, no re-introduction, one question, no time offered or confirmed.
 - Handover: clear cases are decided before the AI (`PlaybookConversation::rules`: discount, demo, seller, customer with a failure), the rest from extra reply fields. `ProspectingHandoff` keeps one `HandoffCase` per conversation (`destino`, `detalhes`), sends it to the sales or support number, gives the contact that number and pauses the bot (if the contact writes again, one "já avisei" per case, only when the notice left and nobody took it; "ok"/"obrigado"/emoji alone don't use it); an unreachable destination leaves the case open with an incident. A demo asks day/period once; the seller is told at that opening and again with the preference. Ana never books a meeting and never writes a phone number (the handover text does).
 - Cadence: D2/D5/D10 counted from the first send (D10 on unless `d10: false`; the global default stays off), D30 is only an internal review task; no silence nudge or opportunity follow-up.
+- Wording: `ProspectingPlaybook::polish()` drops whole sentences that praise the contact's current system or are stock openers. A monthly total for several branches is added up in code (`VeddiQuote`), only when every price used is also in the current price sheet.
 - Invite A/B (`InviteExperiment`): after a confirmed difficulty; `--relatorio` reads it, `--realizada=VED-XXXXXX` records a demo that happened. No automatic winner.
 
 ## Voice notes and bot images

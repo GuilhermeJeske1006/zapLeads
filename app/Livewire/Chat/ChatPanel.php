@@ -32,6 +32,7 @@ class ChatPanel extends Component
     public string $modeFilter = 'all';
     public string $aiSuggestion = '';
     public bool $loadingAI = false;
+    #[Locked]
     public ?int $selectedChannelId = null;
     /** @var array<string, mixed> */
     public array $customFieldValues = [];
@@ -70,7 +71,17 @@ class ChatPanel extends Component
     {
         $this->activeConversationId = null;
         $this->activeConversation = null;
+        $this->selectedChannelId = null;
+        $this->newMessage = '';
         $this->aiSuggestion = '';
+        $this->resetValidation();
+    }
+
+    public function updatedChannelFilterId(): void
+    {
+        if ($this->channelFilterId !== '' && $this->channelFilterId !== (string) $this->activeConversation?->whatsapp_channel_id) {
+            $this->closeConversation();
+        }
     }
 
     public function getListeners(): array
@@ -93,13 +104,16 @@ class ChatPanel extends Component
     {
         // Only the empresa's own conversations: the id comes from the browser.
         $this->activeConversation = $this->empresa->conversations()->with('messages')->findOrFail($id);
+        if ($this->activeConversationId !== $id) {
+            $this->newMessage = '';
+            $this->resetValidation();
+        }
         $this->activeConversationId = $this->activeConversation->id;
         $this->conversationRepo->markAsRead($this->activeConversation);
         $this->aiSuggestion = '';
         $this->customFieldValues = app(CustomFieldService::class)->allFor($this->empresa, 'conversation', $this->activeConversation->id);
 
-        $this->selectedChannelId = $this->activeConversation->whatsapp_channel_id
-            ?? $this->empresa->defaultChannel()?->id;
+        $this->selectedChannelId = $this->activeConversation->whatsapp_channel_id;
 
         $this->dispatch('conversation-selected', id: $id);
     }
@@ -115,7 +129,7 @@ class ChatPanel extends Component
 
     public function changeChannel(int $channelId): void
     {
-        if (!$this->activeConversation || $this->activeConversation->channel_scope_id) {
+        if (!$this->activeConversation || $this->activeConversation->channel_scope_id || $this->activeConversation->whatsappChannel?->isManual()) {
             return;
         }
 
@@ -124,10 +138,13 @@ class ChatPanel extends Component
             ->sendable()
             ->first();
 
-        if (!$channel) {
+        if (!$channel || $channel->isManual()) {
             return;
         }
 
+        if ($this->channelFilterId !== '') {
+            $this->channelFilterId = (string) $channelId;
+        }
         $this->selectedChannelId = $channelId;
         $this->activeConversation->update(['whatsapp_channel_id' => $channelId]);
         $this->activeConversation->refresh();
@@ -142,10 +159,19 @@ class ChatPanel extends Component
         }
 
         $this->activeConversation = $this->empresa->conversations()->findOrFail($this->activeConversation->id);
+        $channel = $this->activeConversation->whatsappChannel;
+        if (!$channel || !$channel->canSend() || $channel->isUnlinked()
+            || $channel->id !== $this->selectedChannelId
+            || ($this->activeConversation->channel_scope_id && $channel->id !== $this->activeConversation->channel_scope_id)) {
+            $this->addError('newMessage', __('operations.chat_check_sender'));
+
+            return;
+        }
         $this->activeConversation->takeOver();
 
         $message = Message::create([
             'conversation_id' => $this->activeConversation->id,
+            'whatsapp_channel_id' => $channel->id,
             'sender' => 'user',
             'message' => $this->newMessage,
             'type' => 'text',
@@ -163,7 +189,6 @@ class ChatPanel extends Component
 
         $phone     = $this->activeConversation->telefone;
         $empresaId = $this->activeConversation->empresa_id;
-        $channel   = $this->activeConversation->whatsappChannel;
 
         $result = match ($message->type) {
             'image' => $this->whatsApp->sendImageMessage($phone, $message->media_url, $message->message, $empresaId, $channel, $message),
@@ -177,14 +202,14 @@ class ChatPanel extends Component
             $message->advanceStatus('failed', $result['code'] ?? null);
         }
 
-        if ($result['success']) {
+        if ($result['success'] && !$channel->isManual()) {
             $e164 = $this->activeConversation->telefone_e164;
             $lead = $this->activeConversation->lead_id
                 ? $this->activeConversation->lead
                 : ($e164 ? Lead::where('empresa_id', $empresaId)->where('telefone_e164', $e164)->first() : null);
 
             $lead?->markApproached();
-        } else {
+        } elseif (!$result['success']) {
             Log::warning('WhatsApp message failed', ['message_id' => $message->id]);
         }
 
@@ -215,7 +240,7 @@ class ChatPanel extends Component
 
     public function suggestWithAI(): void
     {
-        if (!$this->activeConversation) {
+        if (!$this->activeConversation || $this->activeConversation->whatsappChannel?->isManual()) {
             return;
         }
 
@@ -313,7 +338,7 @@ class ChatPanel extends Component
             ? $this->activeConversation->messages()->orderBy('created_at')->get()
             : collect();
 
-        $channels = $filterChannels->filter(fn (WhatsAppChannel $channel) => $channel->canSend())->values();
+        $channels = $filterChannels->filter(fn (WhatsAppChannel $channel) => $channel->canSend() && !$channel->isManual())->values();
 
         $unreadByChannel = Conversation::query()
             ->where('empresa_id', $this->empresa->id)

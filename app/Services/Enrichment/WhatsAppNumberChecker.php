@@ -46,7 +46,7 @@ class WhatsAppNumberChecker
 
         // Only a linked device answers this: the Cloud API has no lookup, and its token must not
         // reach the WuzAPI server.
-        $channel = $empresa->whatsappChannels()->sendable()
+        $channel = $empresa->whatsappChannels()->automatable()->sendable()
             ->where('provider', WhatsAppChannel::PROVIDER_WUZAPI)
             ->where('status', 'ready')
             ->orderByDesc('is_default')->orderBy('id')

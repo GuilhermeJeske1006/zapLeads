@@ -16,7 +16,7 @@ class SuperviseAutopilot extends Command
     public function handle(AutopilotSupervisor $supervisor): int
     {
         $failed = false;
-        Empresa::where('piloto_ativo', true)->when($this->option('empresa'), fn ($q, $id) => $q->whereKey($id))
+        Empresa::query()->when($this->option('empresa'), fn ($q, $id) => $q->whereKey($id))
             ->eachById(function ($empresa) use ($supervisor, &$failed) {
                 try {
                     $supervisor->supervise($empresa);

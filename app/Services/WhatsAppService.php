@@ -47,6 +47,9 @@ class WhatsAppService
      */
     public function typing(string $phone, ?int $empresaId, ?WhatsAppChannel $channel, bool $on = true): bool
     {
+        if ($channel?->isManual()) {
+            return false;
+        }
         $channel = $this->resolveChannel($channel, $empresaId);
         $to = $channel?->canSend() ? $this->dialable($phone, $channel) : null;
         if ($to === null) {
@@ -153,6 +156,11 @@ class WhatsAppService
     private function deliver(string $phone, ?int $empresaId, ?WhatsAppChannel $channel, ?Message $outbound, string $tipo, string $logText, Closure $send): array
     {
         $scopeId = $outbound?->conversation?->channel_scope_id;
+        if ($channel?->isManual() && (!$outbound || $outbound->origem !== Message::ORIGEM_PAINEL
+            || $outbound->sender !== 'user' || $outbound->ai_generated || $outbound->automation_purpose
+            || $outbound->outreach_draft_id || $scopeId !== (int) $channel->id)) {
+            return ['success' => false, 'code' => 'manual_channel', 'error' => 'manual_channel'];
+        }
         if ($scopeId && ((int) $channel?->id !== $scopeId || !$channel->canSend() || $channel->isUnlinked())) {
             return ['success' => false, 'code' => 'assigned_channel_unavailable', 'error' => __('messages.whatsapp_assigned_channel_unavailable')];
         }

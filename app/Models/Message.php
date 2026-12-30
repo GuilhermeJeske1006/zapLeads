@@ -51,6 +51,14 @@ class Message extends Model
      */
     private const STATUS_RANK = ['failed' => -1, 'sending' => 0, 'unknown' => 1, 'sent' => 2, 'delivered' => 3, 'read' => 4];
 
+    /** Older messages may have no recorded channel. Never match those to a new manual inbox. */
+    public function scopeOnChannel(\Illuminate\Database\Eloquent\Builder $query, WhatsAppChannel $channel): void
+    {
+        $query->whereHas('conversation', fn ($threads) => $threads->where('empresa_id', $channel->empresa_id))
+            ->where(fn ($messages) => $messages->where('whatsapp_channel_id', $channel->id)
+                ->when(!$channel->isManual(), fn ($legacy) => $legacy->orWhereNull('whatsapp_channel_id')));
+    }
+
     public function conversation(): BelongsTo
     {
         return $this->belongsTo(Conversation::class);

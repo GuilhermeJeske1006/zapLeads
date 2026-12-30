@@ -263,7 +263,7 @@ class Empresa extends Model
     public function defaultChannel(): ?WhatsAppChannel
     {
         return $this->whatsappChannels()
-            ->sendable()
+            ->automatable()->sendable()
             ->orderByDesc('is_default')
             ->orderBy('id')
             ->first();

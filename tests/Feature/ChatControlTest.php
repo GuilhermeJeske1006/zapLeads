@@ -8,6 +8,8 @@ use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Message;
 use App\Models\WhatsAppChannel;
+use App\Services\AIService;
+use App\Services\WhatsAppService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Livewire\Livewire;
@@ -47,6 +49,25 @@ class ChatControlTest extends TestCase
             ->set('channelFilterId', (string) $this->lia->id)
             ->assertSee('Pizzaria Bella')
             ->assertDontSee('Restaurante Sabor');
+    }
+
+    public function test_unread_filter_respects_the_selected_number(): void
+    {
+        $support = $this->channel('Equipe', '', ['funcao' => WhatsAppChannel::FUNCAO_SUPORTE]);
+        $this->conversation($support, 'Resolvido', unread: 0);
+        $ticket = $this->conversation($support, 'Ajuda urgente', unread: 2);
+        $this->conversation($this->caio, 'Outro número', unread: 1);
+
+        Livewire::test(ChatPanel::class)
+            ->assertSee('Não lidas')
+            ->set('modeFilter', 'unread')
+            ->set('channelFilterId', (string) $support->id)
+            ->assertSee('Ajuda urgente')
+            ->assertDontSee('Resolvido')
+            ->assertDontSee('Outro número')
+            ->call('selectConversation', $ticket->id)
+            ->call('closeConversation')
+            ->assertDontSee('Ajuda urgente');
     }
 
     public function test_each_message_says_who_wrote_it(): void
@@ -106,6 +127,83 @@ class ChatControlTest extends TestCase
         $this->say($conversation, 'user', 'Posso te ligar amanhã?', ['ai_generated' => true]);
         $panel->call('onConversationActivity', ['conversation_id' => $conversation->id])
             ->assertSee('Posso te ligar amanhã?');
+    }
+
+    public function test_manual_chats_have_no_ai_or_sender_switch_and_drafts_do_not_cross_chats(): void
+    {
+        $this->mock(AIService::class)->shouldNotReceive('gerarMensagem');
+        $support = $this->channel('Equipe', '', ['funcao' => WhatsAppChannel::FUNCAO_SUPORTE]);
+        $sales = $this->channel('Equipe', '', ['funcao' => WhatsAppChannel::FUNCAO_VENDAS]);
+        $ticket = $this->conversation($support, 'Pedido de ajuda');
+        $ticket->update(['automation_mode' => 'human']);
+        $quote = $this->conversation($sales, 'Cotação');
+        $automatic = $this->conversation($this->caio, 'Prospecção');
+
+        Livewire::test(ChatPanel::class)
+            ->call('selectConversation', $ticket->id)
+            ->assertSee(__('autonomy.channel_role_suporte'))
+            ->assertSee($support->numero)
+            ->assertDontSee('wire:click="returnToBot"', false)
+            ->assertDontSee('wire:click="suggestWithAI"', false)
+            ->assertDontSee('chat-send-from')
+            ->call('returnToBot')
+            ->call('suggestWithAI')
+            ->call('changeChannel', $this->caio->id)
+            ->set('newMessage', 'Resposta do suporte')
+            ->set('channelFilterId', (string) $sales->id)
+            ->assertSet('activeConversationId', null)
+            ->assertSet('newMessage', '')
+            ->assertDontSee('Pedido de ajuda')
+            ->assertSee('Cotação')
+            ->call('selectConversation', $quote->id)
+            ->set('newMessage', 'Um orçamento')
+            ->set('channelFilterId', '')
+            ->call('selectConversation', $automatic->id)
+            ->assertSet('newMessage', '')
+            ->call('changeChannel', $sales->id);
+
+        $this->assertSame('human', $ticket->fresh()->automation_mode);
+        $this->assertSame($support->id, $ticket->fresh()->whatsapp_channel_id);
+        $this->assertSame($this->caio->id, $automatic->fresh()->whatsapp_channel_id);
+    }
+
+    public function test_panel_uses_only_the_manual_number_and_does_not_advance_prospecting(): void
+    {
+        $sales = $this->channel('Equipe', '', ['funcao' => WhatsAppChannel::FUNCAO_VENDAS]);
+        $quote = $this->conversation($sales, 'Cotação');
+        $lead = $this->lead($this->empresa);
+        $quote->update(['channel_scope_id' => $sales->id, 'telefone' => $lead->telefone_e164]);
+        $this->mock(WhatsAppService::class)->shouldReceive('sendTextMessage')->once()
+            ->withArgs(fn ($phone, $text, $empresaId, $channel, $message) =>
+                $phone === $quote->telefone && $text === 'Olá' && $empresaId === $this->empresa->id
+                && $channel->is($sales) && $message->origem === Message::ORIGEM_PAINEL)
+            ->andReturn(['success' => true, 'data' => ['id' => 'manual-01', 'status' => 'sent']]);
+
+        $panel = Livewire::test(ChatPanel::class)->call('selectConversation', $quote->id)
+            ->set('newMessage', 'Olá')->call('sendMessage')->assertHasNoErrors();
+        $this->assertSame($sales->id, Message::sole()->whatsapp_channel_id);
+        $this->assertSame('novo', $lead->fresh()->status);
+
+        $sales->update(['ativo' => false]);
+        $panel->set('newMessage', 'Orçamento')->call('sendMessage')
+            ->assertHasErrors('newMessage')->assertSet('newMessage', 'Orçamento');
+        $this->assertSame(1, Message::count());
+    }
+
+    public function test_a_concurrent_sender_change_cannot_redirect_a_draft(): void
+    {
+        $this->mock(WhatsAppService::class)->shouldNotReceive('sendTextMessage');
+        $conversation = $this->conversation($this->caio, 'Cliente');
+        $panel = Livewire::test(ChatPanel::class)
+            ->call('selectConversation', $conversation->id)
+            ->set('newMessage', 'Olá');
+
+        $other = $this->channel('Outro', 'Pedro');
+        $conversation->update(['whatsapp_channel_id' => $other->id]);
+
+        $panel->call('sendMessage')->assertHasErrors('newMessage')->assertSet('newMessage', 'Olá');
+        $this->assertSame(0, Message::count());
+        $this->assertSame('bot', $conversation->fresh()->automation_mode);
     }
 
     private function assertInOrder(string $html, array $needles): void

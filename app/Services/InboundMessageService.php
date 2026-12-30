@@ -29,6 +29,7 @@ use App\Services\Prospecting\ReferralService;
 use App\Services\Transcription\AudioTranscriber;
 use App\Services\WhatsApp\ContactTypingTracker;
 use App\Services\WhatsApp\WhatsAppCloudProvider;
+use App\Support\AutomaticReply;
 use App\Support\Phone;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -78,13 +79,13 @@ class InboundMessageService
         $matchesContact = fn ($query) => $query->where($identity)
             ->when($userId !== null, fn ($query) => $query->orWhere('provider_user_id', $userId));
         $scoped = (clone $threads)->where('channel_scope_id', $channel->id)->where($matchesContact)->first();
-        $scopeId = $channel->agent_id || $scoped ? $channel->id : 0;
+        $scopeId = $channel->isManual() || $channel->agent_id || $scoped ? $channel->id : 0;
 
         // Retries can arrive after the channel was assigned an agent.
         $saved = $providerMessageId === null ? null : Message::where('provider_message_id', $providerMessageId)
             ->where('sender', 'lead')
             ->whereHas('conversation', fn ($query) => $query->where('empresa_id', $empresa->id)
-                ->whereIn('channel_scope_id', [0, $channel->id])->where($matchesContact))
+                ->whereIn('channel_scope_id', $channel->isManual() ? [$channel->id] : [0, $channel->id])->where($matchesContact))
             ->first();
 
         if ($saved) {
@@ -101,6 +102,7 @@ class InboundMessageService
             ['empresa_id' => $empresa->id, 'channel_scope_id' => $scopeId, ...$identity],
             [
                 'telefone'            => $contact,
+                'automation_mode'     => $channel->isManual() ? 'human' : 'bot',
                 'nome_contato'        => $profileName,
                 'whatsapp_channel_id' => $channel->id,
                 'status'              => (clone $threads)->where($matchesContact)->where('status', 'blocked')->exists() ? 'blocked' : 'active',
@@ -155,8 +157,11 @@ class InboundMessageService
         broadcast(new NewMessageReceived($message, $conversation));
 
         // A hidden number can't be matched to a lead.
-        if ($conversation->telefone_e164) {
-            $this->outreach->markReplied($empresa->id, $conversation->telefone_e164, $conversation->lead_id);
+        if (!$channel->isManual() && $conversation->telefone_e164) {
+            // Their WhatsApp answering by itself is not a reply: the follow-ups go on.
+            if (!AutomaticReply::is($text)) {
+                $this->outreach->markReplied($empresa->id, $conversation->telefone_e164, $conversation->lead_id);
+            }
             $this->claimLeads($channel, $conversation->telefone_e164);
             $this->recordInitiated($channel, $conversation);
         }
@@ -199,6 +204,14 @@ class InboundMessageService
     /** The webhook saved $message: the rest runs in the background. */
     public function received(Message $message, ?array $audio = null, bool $dispatchAutoReply = true): void
     {
+        if ($message->conversation->whatsappChannel?->isManual()) {
+            // Keep explicit opt-outs global, without AI classification, confirmation or queued work.
+            if ($message->conversation->status !== 'blocked') {
+                $this->checkOptOut($message->conversation->empresa, $message->conversation, (string) $message->message, true);
+            }
+            return;
+        }
+
         ProcessInboundMessageJob::dispatch($message->id, $audio, $dispatchAutoReply);
     }
 
@@ -214,7 +227,7 @@ class InboundMessageService
         $empresa = $conversation?->empresa;
 
         // Nothing of a contact who opted out is passed on to the transcription provider.
-        if (!$empresa || $conversation->status === 'blocked' || $message->transcribed_at || !$this->transcriber->isConfigured()) {
+        if (!$empresa || $conversation->whatsappChannel?->isManual() || $conversation->status === 'blocked' || $message->transcribed_at || !$this->transcriber->isConfigured()) {
             return;
         }
 
@@ -278,7 +291,7 @@ class InboundMessageService
     {
         $conversation = $message->conversation;
         $empresa = $conversation?->empresa;
-        if (!$empresa || $conversation->status === 'blocked') {
+        if (!$empresa || $conversation->whatsappChannel?->isManual() || $conversation->status === 'blocked') {
             return;
         }
 
@@ -365,9 +378,9 @@ class InboundMessageService
      * conversation stays open for it. "Pare de mandar" blocks every message: a booked meeting is
      * not cancelled behind the contact's back, the owner is told to decide.
      */
-    private function checkOptOut(Empresa $empresa, Conversation $conversation, string $text): bool
+    private function checkOptOut(Empresa $empresa, Conversation $conversation, string $text, bool $manual = false): bool
     {
-        $kind = $this->optOut->kind($text);
+        $kind = $this->optOut->kind($text, classify: !$manual);
         if ($kind === null) {
             return false;
         }
@@ -382,7 +395,9 @@ class InboundMessageService
         $leadIds = $leads->pluck('id');
 
         // Before recording it: afterwards nothing can be sent to the number.
-        $this->confirmOptOut($empresa, $conversation);
+        if (!$manual) {
+            $this->confirmOptOut($empresa, $conversation);
+        }
 
         if ($conversation->telefone_e164) {
             $this->permissions->revoke($empresa->id, $conversation->telefone_e164, $kind === OptOutDetector::STOP_ALL

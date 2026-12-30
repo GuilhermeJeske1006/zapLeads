@@ -105,19 +105,23 @@
                     <div>
                         <label for="channel-role" class="ui-label">{{ __('autonomy.channel_role') }}</label>
                         <select id="channel-role" wire:model.live="funcao" class="ui-control" aria-describedby="channel-role-hint">
-                            <option value="comercial">{{ __('autonomy.channel_role_comercial') }}</option>
-                            <option value="oficial">{{ __('autonomy.channel_role_oficial') }}</option>
+                            @foreach (\App\Models\WhatsAppChannel::FUNCOES as $role)
+                                <option value="{{ $role }}">{{ __('autonomy.channel_role_' . $role) }}</option>
+                            @endforeach
                         </select>
-                        <p id="channel-role-hint" class="text-xs text-gray-400 mt-1">{{ __('autonomy.channel_role_hint') }}</p>
+                        <p id="channel-role-hint" class="text-xs text-gray-400 mt-1">{{ __($manual ? 'autonomy.manual_role_hint' : 'autonomy.channel_role_hint') }}</p>
+                        @error('funcao') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
-                    <div>
-                        <label for="channel-assistant" class="ui-label">{{ __('autonomy.assistant_name') }}</label>
-                        <input id="channel-assistant" wire:model="assistenteNome" type="text" maxlength="40" placeholder="{{ __('autonomy.assistant_name_placeholder') }}"
-                            class="ui-control" aria-describedby="channel-assistant-hint @error('assistenteNome') channel-assistant-error @enderror" @error('assistenteNome') aria-invalid="true" @enderror>
-                        <p id="channel-assistant-hint" class="text-xs text-gray-400 mt-1">{{ __('autonomy.assistant_name_hint') }}</p>
-                        @error('assistenteNome') <p id="channel-assistant-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                    </div>
-                    @if ($funcao !== 'oficial')
+                    @unless ($manual)
+                        <div>
+                            <label for="channel-assistant" class="ui-label">{{ __('autonomy.assistant_name') }}</label>
+                            <input id="channel-assistant" wire:model="assistenteNome" type="text" maxlength="40" placeholder="{{ __('autonomy.assistant_name_placeholder') }}"
+                                class="ui-control" aria-describedby="channel-assistant-hint @error('assistenteNome') channel-assistant-error @enderror" @error('assistenteNome') aria-invalid="true" @enderror>
+                            <p id="channel-assistant-hint" class="text-xs text-gray-400 mt-1">{{ __('autonomy.assistant_name_hint') }}</p>
+                            @error('assistenteNome') <p id="channel-assistant-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                    @endunless
+                    @if ($funcao === 'comercial')
                     <div>
                         <label for="channel-daily-limit" class="ui-label">{{ __('messages.daily_prospecting_limit') }}</label>
                         <input id="channel-daily-limit" wire:model="limiteDiario" type="number" min="1" max="1000"
@@ -128,31 +132,33 @@
                     @endif
                 </div>
 
-                <label class="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
-                    <input wire:model="isDefault" type="checkbox" class="rounded border-gray-600 bg-gray-800 text-green-500">
-                    {{ __('messages.channel_default') }}
-                </label>
+                @unless ($manual)
+                    <label class="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
+                        <input wire:model="isDefault" type="checkbox" class="rounded border-gray-600 bg-gray-800 text-green-500">
+                        {{ __('messages.channel_default') }}
+                    </label>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                        <label for="channel-agent" class="ui-label">{{ __('messages.whatsapp_channel_agent') }}</label>
-                        <select id="channel-agent" wire:model="agentId" class="ui-control">
-                            <option value="">{{ __('messages.whatsapp_channel_agent_default') }}</option>
-                            @foreach ($agents as $agent)
-                                <option value="{{ $agent->id }}">{{ $agent->nome }} · {{ __($agent->tipo === 'prospeccao' ? 'messages.whatsapp_channel_agent_prospecting' : 'messages.whatsapp_channel_agent_support') }}</option>
-                            @endforeach
-                        </select>
-                        <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_agent_hint') }}</p>
-                        @error('agentId') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label for="channel-agent" class="ui-label">{{ __('messages.whatsapp_channel_agent') }}</label>
+                            <select id="channel-agent" wire:model="agentId" class="ui-control">
+                                <option value="">{{ __('messages.whatsapp_channel_agent_default') }}</option>
+                                @foreach ($agents as $agent)
+                                    <option value="{{ $agent->id }}">{{ $agent->nome }} · {{ __($agent->tipo === 'prospeccao' ? 'messages.whatsapp_channel_agent_prospecting' : 'messages.whatsapp_channel_agent_support') }}</option>
+                                @endforeach
+                            </select>
+                            <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_agent_hint') }}</p>
+                            @error('agentId') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label for="channel-handoff-whatsapp" class="ui-label">{{ __('messages.whatsapp_channel_handoff_phone') }}</label>
+                            <input id="channel-handoff-whatsapp" wire:model="handoffWhatsapp" type="tel" inputmode="tel" maxlength="32" placeholder="(47) 99999-0000"
+                                class="ui-control" @error('handoffWhatsapp') aria-invalid="true" aria-describedby="channel-handoff-whatsapp-error" @enderror>
+                            <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_handoff_phone_hint') }}</p>
+                            @error('handoffWhatsapp') <p id="channel-handoff-whatsapp-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        </div>
                     </div>
-                    <div>
-                        <label for="channel-handoff-whatsapp" class="ui-label">{{ __('messages.whatsapp_channel_handoff_phone') }}</label>
-                        <input id="channel-handoff-whatsapp" wire:model="handoffWhatsapp" type="tel" inputmode="tel" maxlength="32" placeholder="(47) 99999-0000"
-                            class="ui-control" @error('handoffWhatsapp') aria-invalid="true" aria-describedby="channel-handoff-whatsapp-error" @enderror>
-                        <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_handoff_phone_hint') }}</p>
-                        @error('handoffWhatsapp') <p id="channel-handoff-whatsapp-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                    </div>
-                </div>
+                @endunless
 
                 @unless ($editingId)
                     <div>
@@ -212,19 +218,23 @@
                     <div>
                         <label for="cloud-role" class="ui-label">{{ __('autonomy.channel_role') }}</label>
                         <select id="cloud-role" wire:model.live="funcao" class="ui-control" aria-describedby="cloud-role-hint">
-                            <option value="comercial">{{ __('autonomy.channel_role_comercial') }}</option>
-                            <option value="oficial">{{ __('autonomy.channel_role_oficial') }}</option>
+                            @foreach (\App\Models\WhatsAppChannel::FUNCOES as $role)
+                                <option value="{{ $role }}">{{ __('autonomy.channel_role_' . $role) }}</option>
+                            @endforeach
                         </select>
-                        <p id="cloud-role-hint" class="text-xs text-gray-400 mt-1">{{ __('autonomy.channel_role_hint') }}</p>
+                        <p id="cloud-role-hint" class="text-xs text-gray-400 mt-1">{{ __($manual ? 'autonomy.manual_role_hint' : 'autonomy.channel_role_hint') }}</p>
+                        @error('funcao') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
-                    <div>
-                        <label for="cloud-assistant" class="ui-label">{{ __('autonomy.assistant_name') }}</label>
-                        <input id="cloud-assistant" wire:model="assistenteNome" type="text" maxlength="40" placeholder="{{ __('autonomy.assistant_name_placeholder') }}"
-                            class="ui-control" aria-describedby="cloud-assistant-hint @error('assistenteNome') cloud-assistant-error @enderror" @error('assistenteNome') aria-invalid="true" @enderror>
-                        <p id="cloud-assistant-hint" class="text-xs text-gray-400 mt-1">{{ __('autonomy.assistant_name_hint') }}</p>
-                        @error('assistenteNome') <p id="cloud-assistant-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                    </div>
-                    @if ($funcao !== 'oficial')
+                    @unless ($manual)
+                        <div>
+                            <label for="cloud-assistant" class="ui-label">{{ __('autonomy.assistant_name') }}</label>
+                            <input id="cloud-assistant" wire:model="assistenteNome" type="text" maxlength="40" placeholder="{{ __('autonomy.assistant_name_placeholder') }}"
+                                class="ui-control" aria-describedby="cloud-assistant-hint @error('assistenteNome') cloud-assistant-error @enderror" @error('assistenteNome') aria-invalid="true" @enderror>
+                            <p id="cloud-assistant-hint" class="text-xs text-gray-400 mt-1">{{ __('autonomy.assistant_name_hint') }}</p>
+                            @error('assistenteNome') <p id="cloud-assistant-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                    @endunless
+                    @if ($funcao === 'comercial')
                     <div>
                         <label for="cloud-limit" class="ui-label">{{ __('messages.daily_prospecting_limit') }}</label>
                         <input id="cloud-limit" wire:model="limiteDiario" type="number" min="1" max="1000"
@@ -237,29 +247,33 @@
                             class="ui-control" @error('cloudAccessToken') aria-invalid="true" aria-describedby="cloud-token-error" @enderror>
                         @error('cloudAccessToken') <p id="cloud-token-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                     </div>
-                    <div>
-                        <label for="cloud-agent" class="ui-label">{{ __('messages.whatsapp_channel_agent') }}</label>
-                        <select id="cloud-agent" wire:model="agentId" class="ui-control">
-                            <option value="">{{ __('messages.whatsapp_channel_agent_default') }}</option>
-                            @foreach ($agents as $agent)
-                                <option value="{{ $agent->id }}">{{ $agent->nome }} · {{ __($agent->tipo === 'prospeccao' ? 'messages.whatsapp_channel_agent_prospecting' : 'messages.whatsapp_channel_agent_support') }}</option>
-                            @endforeach
-                        </select>
-                        <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_agent_hint') }}</p>
-                        @error('agentId') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
-                    </div>
-                    <div>
-                        <label for="cloud-handoff-whatsapp" class="ui-label">{{ __('messages.whatsapp_channel_handoff_phone') }}</label>
-                        <input id="cloud-handoff-whatsapp" wire:model="handoffWhatsapp" type="tel" inputmode="tel" maxlength="32" placeholder="+5511999990000"
-                            class="ui-control" @error('handoffWhatsapp') aria-invalid="true" aria-describedby="cloud-handoff-whatsapp-error" @enderror>
-                        <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_handoff_phone_hint') }}</p>
-                        @error('handoffWhatsapp') <p id="cloud-handoff-whatsapp-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                    </div>
+                    @unless ($manual)
+                        <div>
+                            <label for="cloud-agent" class="ui-label">{{ __('messages.whatsapp_channel_agent') }}</label>
+                            <select id="cloud-agent" wire:model="agentId" class="ui-control">
+                                <option value="">{{ __('messages.whatsapp_channel_agent_default') }}</option>
+                                @foreach ($agents as $agent)
+                                    <option value="{{ $agent->id }}">{{ $agent->nome }} · {{ __($agent->tipo === 'prospeccao' ? 'messages.whatsapp_channel_agent_prospecting' : 'messages.whatsapp_channel_agent_support') }}</option>
+                                @endforeach
+                            </select>
+                            <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_agent_hint') }}</p>
+                            @error('agentId') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label for="cloud-handoff-whatsapp" class="ui-label">{{ __('messages.whatsapp_channel_handoff_phone') }}</label>
+                            <input id="cloud-handoff-whatsapp" wire:model="handoffWhatsapp" type="tel" inputmode="tel" maxlength="32" placeholder="+5511999990000"
+                                class="ui-control" @error('handoffWhatsapp') aria-invalid="true" aria-describedby="cloud-handoff-whatsapp-error" @enderror>
+                            <p class="mt-1 text-xs text-gray-400">{{ __('messages.whatsapp_channel_handoff_phone_hint') }}</p>
+                            @error('handoffWhatsapp') <p id="cloud-handoff-whatsapp-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                    @endunless
                 </div>
-                <label class="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
-                    <input wire:model="isDefault" type="checkbox" class="rounded border-gray-600 bg-gray-800 text-green-500">
-                    {{ __('messages.channel_default') }}
-                </label>
+                @unless ($manual)
+                    <label class="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
+                        <input wire:model="isDefault" type="checkbox" class="rounded border-gray-600 bg-gray-800 text-green-500">
+                        {{ __('messages.channel_default') }}
+                    </label>
+                @endunless
                 <div class="flex gap-2">
                     <button type="submit" wire:loading.attr="disabled"
                         class="ui-btn ui-btn-primary">
@@ -337,9 +351,9 @@
                                     @else
                                         <span class="italic">{{ __('messages.whatsapp_number_pending') }}</span>
                                     @endif
-                                    @unless ($channel->isOfficial())
+                                    @if ($channel->isCommercial())
                                         <span class="block text-gray-400">{{ __('messages.daily_limit_short', ['limit' => $channel->limite_diario_prospeccao]) }}</span>
-                                    @endunless
+                                    @endif
                                     @if ($channel->saude_verificada_em || $channel->limite_mensagens)
                                         <span class="block text-xs text-gray-400">{{ __('Limite do provedor') }} · {{ $channel->limite_mensagens ?: __('Não informado') }}</span>
                                         <span class="block text-xs text-gray-400">{{ __('Última verificação') }} · {{ $channel->saude_verificada_em?->format('d/m/Y H:i') ?? '—' }}</span>
@@ -363,7 +377,7 @@
                                         @endif
                                     @endif
 
-                                    @if ($channel->isProspectingPaused())
+                                    @if ($channel->isCommercial() && $channel->isProspectingPaused())
                                         <div class="mt-1.5 text-xs text-amber-300">
                                             {{ __('messages.channel_prospecting_paused', ['motivo' => __('messages.channel_pause_reason_' . $channel->pausa_motivo)]) }}
                                             <button wire:click="retomarProspeccao({{ $channel->id }})"
@@ -385,7 +399,7 @@
                                 <td>
                                     <div class="flex flex-wrap items-center gap-3 justify-end">
                                         @unless ($legacy)
-                                            @if (!$channel->is_default)
+                                            @if (!$channel->is_default && !$channel->isManual())
                                                 <button wire:click="setDefault({{ $channel->id }})"
                                                     class="text-xs text-gray-400 hover:text-green-400 transition-colors focus-visible:underline">
                                                     {{ __('messages.whatsapp_set_default') }}

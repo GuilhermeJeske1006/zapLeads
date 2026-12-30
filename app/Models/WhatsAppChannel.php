@@ -19,7 +19,10 @@ class WhatsAppChannel extends Model
     public const FUNCAO_OFICIAL = 'oficial';
     /** Runs a prospecting agent: first messages, follow-ups, scheduling. */
     public const FUNCAO_COMERCIAL = 'comercial';
-    public const FUNCOES = [self::FUNCAO_OFICIAL, self::FUNCAO_COMERCIAL];
+    public const FUNCAO_SUPORTE = 'suporte';
+    public const FUNCAO_VENDAS = 'vendas';
+    public const FUNCOES_MANUAIS = [self::FUNCAO_SUPORTE, self::FUNCAO_VENDAS];
+    public const FUNCOES = [self::FUNCAO_OFICIAL, self::FUNCAO_COMERCIAL, ...self::FUNCOES_MANUAIS];
 
     protected $fillable = [
         'empresa_id', 'agent_id', 'provider', 'provider_account_id', 'provider_token', 'webhook_hmac_key',
@@ -41,7 +44,12 @@ class WhatsAppChannel extends Model
             if (!in_array($channel->funcao, self::FUNCOES, true)) {
                 $channel->funcao = self::FUNCAO_COMERCIAL;
             }
-            if ($channel->funcao === self::FUNCAO_OFICIAL) {
+            if ($channel->isManual()) {
+                $channel->agent_id = null;
+                $channel->assistente_nome = null;
+                $channel->is_default = false;
+            }
+            if (!$channel->isCommercial()) {
                 $channel->limite_diario_prospeccao = 0;
             }
         });
@@ -62,6 +70,21 @@ class WhatsAppChannel extends Model
         'prospeccao_retomada_em'   => 'datetime',
         'ultimo_webhook_em'        => 'datetime',
     ];
+
+    public function isManual(): bool
+    {
+        return in_array($this->funcao, self::FUNCOES_MANUAIS, true);
+    }
+
+    public function isCommercial(): bool
+    {
+        return $this->funcao === self::FUNCAO_COMERCIAL;
+    }
+
+    public function scopeAutomatable(Builder $query): void
+    {
+        $query->whereIn('funcao', [self::FUNCAO_OFICIAL, self::FUNCAO_COMERCIAL]);
+    }
 
     public function scopeSendable(Builder $query): void
     {
@@ -96,7 +119,7 @@ class WhatsAppChannel extends Model
     /** May send cold prospecting right now: commercial, sendable, linked and not paused. */
     public function mayProspect(): bool
     {
-        return !$this->isOfficial() && $this->canSend() && !$this->isUnlinked() && !$this->isProspectingPaused();
+        return $this->isCommercial() && $this->canSend() && !$this->isUnlinked() && !$this->isProspectingPaused();
     }
 
     /** Active and with a sendable provider (WuzAPI or official WhatsApp Cloud API). */
@@ -135,7 +158,7 @@ class WhatsAppChannel extends Model
 
     public function conversations(): HasMany
     {
-        return $this->hasMany(Conversation::class);
+        return $this->hasMany(Conversation::class, 'whatsapp_channel_id');
     }
 
     /** No cold outreach leaves this number until the user resumes it (ChannelHealthService). */

@@ -3,3 +3,4 @@ REGRAS DA VEDDI (prevalecem sobre as anteriores):
 - Primeira mensagem: UM fato verificável dos dados + UMA pergunta simples sobre a rotina. A dor provável é só hipótese e nunca vira afirmação. Sem fato que ligue à oferta, faça uma pergunta neutra sobre como funciona hoje.
 - Número da empresa (recepção): descubra quem cuida da operação, sem vender.
 - Até 300 caracteres, no máximo uma pergunta, sem links, sem listar recursos.
+- Frase de gente: sem "Outra dúvida sobre o dia a dia do", "Queria saber", "Um recurso do Veddi é" e sem elogiar o que a pessoa já usa. Não repita o nome completo do negócio.

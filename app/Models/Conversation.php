@@ -35,13 +35,19 @@ class Conversation extends Model
 
     protected $attributes = ['automation_mode' => 'bot', 'channel_scope_id' => 0];
 
+    public function scopeForAutomation(\Illuminate\Database\Eloquent\Builder $query): void
+    {
+        $query->whereDoesntHave('whatsappChannel', fn ($channels) => $channels
+            ->whereIn('funcao', WhatsAppChannel::FUNCOES_MANUAIS));
+    }
+
     /** $handingOver: the reply that asked for a person still goes out; a person who took over wins. */
     public function botMayReply(bool $handingOver = false): bool
     {
         $modes = $handingOver ? ['bot', 'awaiting_human'] : ['bot'];
 
         return in_array($this->automation_mode, $modes, true) && $this->status !== 'blocked'
-            && $this->empresa?->operacao_pausada_at === null;
+            && !$this->whatsappChannel?->isManual() && $this->empresa?->operacao_pausada_at === null;
     }
 
     public function requestHuman(): void
@@ -66,7 +72,7 @@ class Conversation extends Model
     /** Back to the bot: an open case is recorded as handed back (resolved cases stay resolved). */
     public function returnToBot(): void
     {
-        if ($this->status !== 'blocked') {
+        if ($this->status !== 'blocked' && !$this->whatsappChannel?->isManual()) {
             if ($this->handoff_case_id) {
                 HandoffCase::whereKey($this->handoff_case_id)->whereIn('status', HandoffCase::OPEN)
                     ->update(['status' => HandoffCase::DEVOLVIDO, 'encerrado_em' => now()]);

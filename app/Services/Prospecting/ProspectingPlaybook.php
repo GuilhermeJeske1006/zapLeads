@@ -45,7 +45,7 @@ final class ProspectingPlaybook
         if (($config['chave'] ?? null) !== self::VEDDI) {
             return null;
         }
-        if ($channel && ((int) $channel->empresa_id !== (int) $empresa->id || $channel->isOfficial()
+        if ($channel && ((int) $channel->empresa_id !== (int) $empresa->id || !$channel->isCommercial()
             || (!empty($config['canal_id']) && (int) $config['canal_id'] !== (int) $channel->id))) {
             return null;
         }
@@ -139,6 +139,21 @@ final class ProspectingPlaybook
         }
 
         return [...$violations, ...$this->phoneViolations($message)];
+    }
+
+    /**
+     * Drops whole sentences Ana should not say: praise for the system the contact already uses and
+     * stock openers. A question is never dropped, nor a message that would end up empty.
+     */
+    public function polish(string $message): string
+    {
+        $stock = '/^\W*(?:(?:beleza|certo|entendi|[oó]timo|legal|show)[,!]? )?(?:.{0,60}\b(?:[eé] |parece )?(?:uma |um )?(?:boa|[oó]tima|excelente|[oó]timo|bom) (?:escolha|op[cç][aã]o|sistema|ferramenta|plataforma)\b'
+            . '|que (?:bom|[oó]timo|legal) (?:ter voc[eê] por aqui|falar com voc[eê]|saber|que voc[eê])|(?:boa|[oó]tima|excelente) (?:pergunta|escolha))/iu';
+        $sentences = preg_split('/(?<=[.!?])\s+/u', trim($message));
+        $kept = array_filter($sentences, fn (string $s) => str_contains($s, '?') || str_contains($s, $this->brand)
+            || preg_match('/R\$|\d/', $s) || preg_match($stock, $s) !== 1);
+
+        return $kept === [] || count($kept) === count($sentences) ? $message : implode(' ', $kept);
     }
 
     /** A time offered or confirmed. Talking about the restaurant's own hours is not that. */

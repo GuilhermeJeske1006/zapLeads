@@ -5,6 +5,7 @@ namespace App\Services\Handoff;
 use App\Models\Conversation;
 use App\Models\HandoffCase;
 use App\Models\Lead;
+use App\Notifications\HandoffUnattended;
 use App\Services\Operations\AuditLogger;
 use App\Services\Autopilot\OwnerWhatsAppNotifier;
 use App\Services\WhatsApp\ChannelDirectory;
@@ -163,6 +164,12 @@ class HandoffService
                 // The alert sent when the case was opened holds the same key for 30 min, longer than a grave case waits.
                 Cache::forget("owner_wa_notify:{$empresa->id}:handoff:conv:{$case->conversation_id}");
                 app(OwnerWhatsAppNotifier::class)->notifyHumanNeeded($empresa, $case->conversation, $case->lead, $reason);
+                // By e-mail too: with the WhatsApp alert off, nobody would know.
+                try {
+                    $empresa->user?->notify((new HandoffUnattended($case, $reason))->locale($empresa->locale ?: 'pt_BR'));
+                } catch (\Throwable $e) {
+                    Log::warning('Unattended case e-mail failed', ['case_id' => $case->id, 'error_class' => $e::class]);
+                }
                 $escalated++;
             });
 

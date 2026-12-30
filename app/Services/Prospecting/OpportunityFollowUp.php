@@ -27,7 +27,7 @@ class OpportunityFollowUp
         }
         // Without a phone there is no conversation to match: a null would pick any hidden number's.
         $conversation = $lead->telefone_e164
-            ? $lead->empresa->conversations()->where('telefone_e164', $lead->telefone_e164)->first()
+            ? $lead->empresa->conversations()->forAutomation()->where('telefone_e164', $lead->telefone_e164)->first()
             : null;
         if ($conversation && !$conversation->botMayReply()) {
             $kind = $conversation->status === 'blocked' ? 'validate_contact' : 'human_review';
@@ -49,7 +49,9 @@ class OpportunityFollowUp
             return $this->action('check_registration', $since->copy()->addDay(), 'human',
                 'registration:'.$conversation->id.':'.$since->timestamp);
         }
-        if ($lead->status === 'respondeu' && in_array($conversation?->etapa_bot, ['encerrada', 'automatica', 'retorno'], true)) {
+        // An automatic reply leaves the lead approached; someone still checks the number.
+        if (($lead->status === 'respondeu' && in_array($conversation?->etapa_bot, ['encerrada', 'automatica', 'retorno'], true))
+            || ($lead->status === 'abordado' && $conversation?->etapa_bot === 'automatica')) {
             return match ($conversation->etapa_bot) {
                 'encerrada' => $this->action('closed', null, 'none', 'lead:'.$lead->id.':closed'),
                 'retorno' => $this->action('clarify_callback', now(), 'human', 'clarify:'.$conversation->id),
@@ -150,7 +152,7 @@ class OpportunityFollowUp
             return false;
         }
         $channel = $conversation->whatsappChannel;
-        if (!$channel || $channel->isOfficial() || !$channel->canSend() || $channel->isUnlinked()) {
+        if (!$channel || !$channel->isCommercial() || !$channel->canSend() || $channel->isUnlinked()) {
             return false;
         }
         if ($conversation->messages()->latest('id')->value('sender') !== 'user') {

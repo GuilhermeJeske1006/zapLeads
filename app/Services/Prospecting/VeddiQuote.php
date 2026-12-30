@@ -5,7 +5,10 @@ namespace App\Services\Prospecting;
 use App\Models\Empresa;
 use Illuminate\Support\Str;
 
-/** Only quote the published per-branch structure when all quantities are unambiguous. */
+/**
+ * The monthly total of a per-branch quote, added up in code: only when all quantities are
+ * unambiguous and every price used is also in the current price sheet, when there is one.
+ */
 final class VeddiQuote
 {
     public function estimate(Empresa $company, string $input): ?string
@@ -17,11 +20,9 @@ final class VeddiQuote
             || !preg_match('/\b(\d{1,3}|duas|tres) (?:lojas|filiais|unidades)\b/', $input, $m)
             || !preg_match('/quanto|valor|mensal|preco|orcamento/', $input)
             || !preg_match('/\b(?:em |nas |para )?todas\b/', $input)
-            || preg_match('/desconto|garcom|totem|maquininha|estoque|apenas|somente|exceto|menos|parcial|so em|\d+ (?:pdv|fiscal)/', $input)) {
-            return null;
-        }
-        // A current price sheet takes precedence over the profile estimate.
-        if (app(\App\Services\Knowledge\KnowledgeService::class)->validPrices($company)->isNotEmpty()) {
+            || preg_match('/desconto|totem|maquininha|estoque|apenas|somente|exceto|menos|parcial|so em|\d+ (?:pdv|fiscal)/', $input)
+            // The waiter module only runs with the till: asked alone, the AI explains it.
+            || (preg_match('/\bgarcom\b/', $input) && !preg_match('/\bpdv\b/', $input))) {
             return null;
         }
         $count = match ($m[1]) { 'duas' => 2, 'tres' => 3, default => (int) $m[1] };
@@ -29,9 +30,9 @@ final class VeddiQuote
             return null;
         }
         $monthly = (int) $base[1] + ($count - 1) * (int) $base[2];
-        $items = ["plano base para {$count} filiais"];
-        foreach (['PDV', 'Fiscal', 'Financeiro'] as $name) {
-            $key = strtolower($name);
+        $items = ['o plano base'];
+        $used = [];
+        foreach (['PDV' => 'pdv', 'Garçom' => 'garcom', 'Fiscal' => 'fiscal', 'Financeiro' => 'financeiro'] as $name => $key) {
             if (!preg_match("/\\b{$key}\\b/", $input)) {
                 continue;
             }
@@ -39,10 +40,41 @@ final class VeddiQuote
                 return null;
             }
             $monthly += $count * (int) $price[1];
-            $items[] = "{$name} em cada filial";
+            $used[$name] = (int) $price[1];
+            $items[] = $name;
+        }
+        if (!$this->matchesPriceSheet($company, (int) $base[1], (int) $base[2], $used)) {
+            return null;
         }
         $total = number_format($monthly, 0, ',', '.');
+        $what = count($items) === 1 ? $items[0]
+            : implode(', ', array_slice($items, 0, -1)).' e '.end($items);
 
-        return 'Estimativa para '.implode(', ', $items).": R\$ {$total}/mês e R\$ {$base[3]} de ativação única após o teste. Confirme as condições vigentes antes de contratar.";
+        return "Para as {$count} lojas, com ".($used === [] ? $what : "{$what} em todas")
+            .", fica R\$ {$total} por mês. A ativação é R\$ {$base[3]}, cobrada uma vez só, depois do teste.";
+    }
+
+    /** A current price sheet rules: a total with a price it doesn't show is left to the AI. */
+    private function matchesPriceSheet(Empresa $company, int $first, int $extra, array $addOns): bool
+    {
+        $docs = app(\App\Services\Knowledge\KnowledgeService::class)->validPrices($company);
+        if ($docs->isEmpty()) {
+            return true;
+        }
+        $sheet = Str::lower(Str::ascii($docs->pluck('content')->implode("\n")));
+        $price = fn (int $value) => 'r\$\s?'.$value.'(?![\d.,]\d)';
+        if (!preg_match('/'.$price($first).' por mes com 1 filial/', $sheet)
+            || !preg_match('/filial a mais: '.$price($extra).'/', $sheet)) {
+            return false;
+        }
+        foreach ($addOns as $name => $value) {
+            // The add-on's own item: from its bullet to the next one (a sheet may be saved as one line).
+            $item = '(?:^|[-*]\s)(?:modulo )?'.preg_quote(Str::lower(Str::ascii($name)), '/').'\b(?:(?!\s[-*]\s)[^\n])*?';
+            if (!preg_match('/'.$item.$price($value).'/m', $sheet)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

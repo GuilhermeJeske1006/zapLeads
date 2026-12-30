@@ -90,10 +90,10 @@ class SimulatorTest extends TestCase
         $terms = 'Plano VEDDI: R$99/mês com 1 filial; R$79/mês por filial adicional. Ativação única de R$99 após teste. Adicionais por filial/mês: PDV R$99; Fiscal R$149;';
         $company = $this->empresa(['contexto_comercial' => ['condicoes_comerciais' => $terms]]);
         $quote = app(\App\Services\Prospecting\VeddiQuote::class);
-        $this->assertStringContainsString('1.001/mês', $quote->estimate($company, 'quanto para 3 lojas com pdv e fiscal em todas'));
+        $this->assertStringContainsString('1.001 por mês', $quote->estimate($company, 'quanto para 3 lojas com pdv e fiscal em todas'));
         $this->assertNull($quote->estimate($company, 'quanto para 3 lojas com financeiro em todas'));
         $company->contexto_comercial = ['condicoes_comerciais' => $terms.' Financeiro R$49;'];
-        $this->assertStringContainsString('404/mês', $quote->estimate($company, 'quanto para 3 lojas com financeiro em todas'));
+        $this->assertStringContainsString('404 por mês', $quote->estimate($company, 'quanto para 3 lojas com financeiro em todas'));
         foreach (['-3 lojas', '2 ou 3 lojas', '3 lojas sem fiscal', '3 lojas com 2 pdv', '3 lojas com desconto'] as $input) {
             $this->assertNull($quote->estimate($company, "quanto para $input em todas"));
         }

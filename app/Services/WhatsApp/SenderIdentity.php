@@ -55,7 +55,7 @@ final class SenderIdentity
         $current = $channel && (int) $channel->empresa_id === (int) $empresa->id ? $channel : null;
         $others = WhatsAppChannel::where('empresa_id', $empresa->id)
             ->when($current, fn ($query) => $query->whereKeyNot($current->id))
-            ->sendable()->orderByDesc('funcao')->orderBy('id')->get()
+            ->automatable()->sendable()->orderByDesc('funcao')->orderBy('id')->get()
             ->map(fn (WhatsAppChannel $other) => array_filter([
                 'assistente' => trim((string) $other->assistente_nome) ?: null,
                 'canal'      => $other->nome,

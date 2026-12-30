@@ -68,7 +68,11 @@
                                 title="{{ $filterChannel->nome }}{{ $filterChannel->numero ? ' · ' . $filterChannel->numero : '' }} · {{ $chipStateLabel }}"
                                 class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors {{ $chipActive ? 'bg-green-600/20 border-green-500/40 text-green-300' : 'border-gray-700 text-gray-400 hover:text-gray-200' }}">
                             <span class="w-2 h-2 rounded-full {{ ['inactive' => 'bg-gray-500', 'unlinked' => 'bg-red-500', 'linked' => 'bg-green-500'][$chipState] }}" aria-hidden="true"></span>
-                            <span class="max-w-32 truncate">{{ $filterChannel->assistente_nome ?: $filterChannel->nome }}</span>
+                            @if ($filterChannel->isManual())
+                                <span>{{ __('autonomy.channel_role_' . $filterChannel->funcao) }} · {{ $filterChannel->numero ?: $filterChannel->nome }}</span>
+                            @else
+                                <span class="max-w-32 truncate">{{ $filterChannel->assistente_nome ?: $filterChannel->nome }}</span>
+                            @endif
                             <span class="sr-only">({{ $chipStateLabel }})</span>
                             @if ($chipUnread > 0)
                                 <span class="min-w-4 h-4 px-1 rounded-full bg-green-500 text-white text-[10px] font-bold inline-flex items-center justify-center">{{ $chipUnread > 99 ? '99+' : $chipUnread }}</span>
@@ -77,11 +81,16 @@
                     @endforeach
                 </div>
             @endif
-            <div class="flex items-center gap-1.5" role="group" aria-label="{{ __('operations.chat_filter_label') }}">
+            <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="{{ __('operations.chat_filter_label') }}">
                 <button type="button" wire:click="$set('modeFilter', 'all')"
                         aria-pressed="{{ $modeFilter === 'all' ? 'true' : 'false' }}"
                         class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors {{ $modeFilter === 'all' ? 'bg-green-600/20 border-green-500/40 text-green-300' : 'border-gray-700 text-gray-400 hover:text-gray-200' }}">
                     {{ __('operations.chat_filter_all') }}
+                </button>
+                <button type="button" wire:click="$set('modeFilter', 'unread')"
+                        aria-pressed="{{ $modeFilter === 'unread' ? 'true' : 'false' }}"
+                        class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors {{ $modeFilter === 'unread' ? 'bg-green-600/20 border-green-500/40 text-green-300' : 'border-gray-700 text-gray-400 hover:text-gray-200' }}">
+                    {{ __('operations.chat_filter_unread') }}
                 </button>
                 <button type="button" wire:click="$set('modeFilter', 'awaiting_human')"
                         aria-pressed="{{ $modeFilter === 'awaiting_human' ? 'true' : 'false' }}"
@@ -129,7 +138,11 @@
                         <p class="text-xs {{ $conv->unread_count > 0 ? 'text-gray-200 font-medium' : 'text-gray-400' }} truncate mt-0.5">
                             {{ $conv->last_message }}
                         </p>
-                        @if ($conv->automation_mode === 'awaiting_human')
+                        @if ($conv->whatsappChannel?->isManual())
+                            <span class="mt-1 inline-flex rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-300">
+                                {{ __('autonomy.channel_role_' . $conv->whatsappChannel->funcao) }}
+                            </span>
+                        @elseif ($conv->automation_mode === 'awaiting_human')
                             <span class="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
                                 {{ __('operations.badge_awaiting_human') }}
                             </span>
@@ -156,7 +169,15 @@
     {{-- Chat Area --}}
     <div class="{{ $activeConversation ? 'flex' : 'hidden lg:flex' }} flex-1 flex-col min-w-0 min-h-0">
         @if ($activeConversation)
-            @if ($activeConversation->automation_mode !== 'bot')
+            @php
+                $replyChannel = $activeConversation->whatsappChannel;
+                $manual = $replyChannel?->isManual();
+            @endphp
+            @if ($manual)
+                <div class="px-4 py-2 text-sm text-sky-300 bg-gray-900">
+                    {{ __('autonomy.channel_role_' . $replyChannel->funcao) }} · {{ $replyChannel->numero }}
+                </div>
+            @elseif ($activeConversation->automation_mode !== 'bot')
                 <div class="p-3 text-sm text-yellow-300 bg-gray-900 flex items-center justify-between gap-2">
                     <span>{{ __('operations.mode_' . $activeConversation->automation_mode) }}</span>
                     <button type="button" wire:click="returnToBot" class="px-3 py-2 border border-gray-700 rounded-lg">{{ __('operations.return_bot') }}</button>
@@ -181,7 +202,7 @@
                         @endif
                     </p>
                 </div>
-                @if ($activeConversation->automation_mode === 'bot' && $activeConversation->status !== 'blocked')
+                @if (!$manual && $activeConversation->automation_mode === 'bot' && $activeConversation->status !== 'blocked')
                     <button type="button" wire:click="takeOverConversation"
                             class="ui-btn ui-btn-sm ui-btn-secondary shrink-0"
                             title="{{ __('O bot para de responder este contato até você devolver a conversa.') }}">
@@ -319,7 +340,7 @@
             </div>
 
             {{-- AI Suggestion --}}
-            @if ($aiSuggestion)
+            @if (!$manual && $aiSuggestion)
                 <div class="px-6 py-3 bg-gray-900/50 border-t border-gray-800">
                     <div class="flex items-start gap-3 bg-gray-800 rounded-xl p-3">
                         <span class="text-lg shrink-0">✨</span>
@@ -337,13 +358,14 @@
 
             {{-- Input --}}
             <div class="px-6 py-4 bg-gray-900 border-t border-gray-800">
-                @php $replyChannel = $activeConversation->whatsappChannel; @endphp
-                @if (!$replyChannel || !$replyChannel->canSend())
+                @if (($manual || $activeConversation->channel_scope_id) && !$replyChannel?->canSend())
+                    <p class="ui-alert-warning mb-2 text-xs" role="status">{{ __('messages.whatsapp_assigned_channel_unavailable') }}</p>
+                @elseif (!$replyChannel || !$replyChannel->canSend())
                     <p class="ui-alert-warning mb-2 text-xs" role="status">{{ __('Este número está desativado: a mensagem não sai. Ative o número em Canais ou escolha outro número para enviar.') }}</p>
                 @elseif ($replyChannel->isUnlinked())
                     <p class="ui-alert-warning mb-2 text-xs" role="status">{{ __('Este número está desconectado do celular: a mensagem só sai depois de conectar de novo em Canais.') }}</p>
                 @endif
-                @if(!$activeConversation->channel_scope_id && ($channels->count() > 1 || ($channels->isNotEmpty() && !$replyChannel?->canSend())))
+                @if(!$manual && !$activeConversation->channel_scope_id && ($channels->count() > 1 || ($channels->isNotEmpty() && !$replyChannel?->canSend())))
                     <div class="mb-2 flex items-center gap-2">
                         <label for="chat-send-from" class="text-xs text-gray-500">{{ __('Enviar de:') }}</label>
                         <select id="chat-send-from" wire:change="changeChannel($event.target.value)"
@@ -372,16 +394,18 @@
                     </div>
                 @endif
                 <div class="flex items-end gap-3">
-                    <button wire:click="suggestWithAI"
-                            wire:loading.attr="disabled"
-                            class="shrink-0 w-11 h-11 bg-gray-800 hover:bg-gray-700 rounded-xl flex items-center justify-center transition-colors"
-                            title="{{ __('messages.ai_suggest_reply') }}">
-                        <span wire:loading.remove wire:target="suggestWithAI" class="text-lg">✨</span>
-                        <svg wire:loading wire:target="suggestWithAI" class="w-4 h-4 text-green-400 animate-spin" fill="none" viewBox="0 0 24 24">
-                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
-                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
-                        </svg>
-                    </button>
+                    @unless ($manual)
+                        <button wire:click="suggestWithAI"
+                                wire:loading.attr="disabled"
+                                class="shrink-0 w-11 h-11 bg-gray-800 hover:bg-gray-700 rounded-xl flex items-center justify-center transition-colors"
+                                title="{{ __('messages.ai_suggest_reply') }}">
+                            <span wire:loading.remove wire:target="suggestWithAI" class="text-lg">✨</span>
+                            <svg wire:loading wire:target="suggestWithAI" class="w-4 h-4 text-green-400 animate-spin" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+                            </svg>
+                        </button>
+                    @endunless
 
                     <div class="flex-1 min-w-0 relative">
                         <textarea aria-label="{{ __('Mensagem') }}" wire:model="newMessage"

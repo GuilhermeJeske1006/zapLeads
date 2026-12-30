@@ -15,6 +15,7 @@ class ConversationRepository
             ->where('empresa_id', $empresa->id)
             ->where('status', 'active')
             ->when($channelId !== null, fn ($q) => $q->where('whatsapp_channel_id', $channelId))
+            ->when($modeFilter === 'unread', fn ($q) => $q->where('unread_count', '>', 0))
             ->when($modeFilter === 'awaiting_human', fn ($q) => $q->where('automation_mode', 'awaiting_human'))
             ->when($search, fn ($q) => $q->where(function ($q) use ($search) {
                 // whereLike ignores case on Postgres too, where LIKE doesn't.

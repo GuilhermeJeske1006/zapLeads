@@ -122,7 +122,7 @@ class OutreachService
         if (!$manual && !app(KillSwitchService::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
             throw new OutreachException('project_operation_blocked');
         }
-        if ($channel && (int) $channel->empresa_id !== (int) $empresa->id) {
+        if ($channel && ($channel->isManual() || (int) $channel->empresa_id !== (int) $empresa->id)) {
             throw new OutreachException('no_channel');
         }
 
@@ -749,7 +749,7 @@ class OutreachService
     /** @throws OutreachException */
     private function usableForProspecting(WhatsAppChannel $channel): WhatsAppChannel
     {
-        if ($channel->isOfficial()) {
+        if (!$channel->isCommercial()) {
             throw new OutreachException('official_channel');
         }
         if (!$channel->canSend()) {
@@ -788,7 +788,7 @@ class OutreachService
 
     private function conversationOf(OutreachDraft $draft, ?WhatsAppChannel $channel = null): ?Conversation
     {
-        return Conversation::where('empresa_id', $draft->empresa_id)
+        return Conversation::forAutomation()->where('empresa_id', $draft->empresa_id)
             ->where('telefone_e164', $draft->lead->telefone_e164)
             ->when($channel, fn ($query) => $query->where('whatsapp_channel_id', $channel->id))
             ->latest('last_message_at')->first();

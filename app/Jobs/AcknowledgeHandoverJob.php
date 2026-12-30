@@ -19,7 +19,7 @@ class AcknowledgeHandoverJob implements ShouldQueue
     {
         $message = Message::find($this->messageId);
         $empresa = $message?->conversation?->empresa;
-        if (!$empresa) {
+        if (!$empresa || $message->conversation->whatsappChannel?->isManual()) {
             return;
         }
 

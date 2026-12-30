@@ -42,6 +42,8 @@ class ChannelLinker
         bool $isDefault,
         ?int $agentId = null,
         ?string $handoffWhatsapp = null,
+        string $funcao = WhatsAppChannel::FUNCAO_COMERCIAL,
+        ?string $assistenteNome = null,
     ): WhatsAppChannel
     {
         $token = Str::random(48);
@@ -50,6 +52,8 @@ class ChannelLinker
 
         $channel = $this->createChannel($empresa, $isDefault, [
             'agent_id'                 => $agentId,
+            'funcao'                   => $funcao,
+            'assistente_nome'          => $assistenteNome,
             'provider_account_id'      => $account['id'],
             'provider_token'           => $token,
             'webhook_hmac_key'         => $hmacKey,
@@ -243,7 +247,8 @@ class ChannelLinker
     private function createChannel(Empresa $empresa, bool $isDefault, array $attributes): WhatsAppChannel
     {
         return DB::transaction(function () use ($empresa, $isDefault, $attributes) {
-            $default = $isDefault || !$empresa->whatsappChannels()->sendable()->exists();
+            $manual = in_array($attributes['funcao'] ?? null, WhatsAppChannel::FUNCOES_MANUAIS, true);
+            $default = !$manual && ($isDefault || !$empresa->whatsappChannels()->sendable()->automatable()->exists());
             if ($default) {
                 $empresa->whatsappChannels()->update(['is_default' => false]);
             }

@@ -8,6 +8,7 @@ use App\Models\HandoffCase;
 use App\Models\Lead;
 use App\Models\Message;
 use App\Notifications\ProspectNeedsYou;
+use App\Support\AutomaticReply;
 use App\Services\Autopilot\IncidentService;
 use App\Services\Autopilot\OwnerWhatsAppNotifier;
 use App\Services\Handoff\HandoffService;
@@ -32,11 +33,8 @@ final class ProspectingHandoff
         'erro'         => 'erro_repetido',
     ];
 
-    /** The contact's own away message or greeting: nobody is asking anything. */
-    private const AUTOMATIC = '/\b(agradece(mos)?|obrigad[oa] (pelo|por) (seu |o )?contato|bem.?vind[oa]s?|mensagem autom[aá]tica|hor[aá]rio de (atendimento|funcionamento)|(responderemos|retornaremos|atenderemos) (em breve|assim que))\b/iu';
-
     /** Only closes the subject ("ok", "obrigado", "👍"): the one answer is kept for when they ask. */
-    private const CLOSER = '/^\W*(?:(?:ok(?:ay)?|certo|beleza|blz|show|t[aá] (?:bom|ok|certo)|combinado|perfeito|entendi|muito obrigad[oa]|obrigad[oa]|obg|valeu|vlw|gracias|vale|listo|de acuerdo)\b\W*)*$/iu';
+    private const CLOSER = '/^\W*(?:(?:ok(?:ay)?|obrigad[oa] (?:pelo|por) (?:o )?(?:seu )?contato|agrade[cç]o (?:o )?(?:seu )?contato|certo|beleza|blz|show|t[aá] (?:bom|ok|certo)|combinado|perfeito|entendi|muito obrigad[oa]|obrigad[oa]|obg|valeu|vlw|gracias|vale|listo|de acuerdo)\b\W*)*$/iu';
 
     public function __construct(
         private readonly HandoffService $cases,
@@ -111,7 +109,7 @@ final class ProspectingHandoff
         $empresa = $conversation->empresa;
         if (!$empresa->bot_ativo || $conversation->automation_mode !== 'awaiting_human' || !$conversation->botMayReply(true)
             || !ProspectingPlaybook::forConversation($conversation) || $conversation->lead?->isOptedOut()
-            || preg_match(self::AUTOMATIC, (string) $message->message)
+            || AutomaticReply::is((string) $message->message)
             || preg_match(self::CLOSER, trim((string) $message->message))) {
             return;
         }

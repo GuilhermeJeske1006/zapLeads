@@ -31,6 +31,7 @@ class OutreachException extends RuntimeException
         'lead_moved'          => 'messages.outreach_lead_moved',
         'send_failed'         => 'messages.outreach_send_failed',
         'duplicate_phone'     => 'messages.outreach_duplicate_phone',
+        'stale_approval'      => 'messages.outreach_stale_approval',
         'official_channel'    => 'autonomy.official_channel',
         'channel_unavailable' => 'autonomy.channel_unavailable',
     ];

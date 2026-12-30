@@ -43,7 +43,7 @@ final class OwnerBridge
     public function linkFor(Lead $lead, ?WhatsAppChannel $channel = null): ?string
     {
         $target = collect([$lead->canalResponsavel, $channel])
-            ->first(fn (?WhatsAppChannel $c) => $c && !$c->isOfficial() && $c->empresa_id === $lead->empresa_id
+            ->first(fn (?WhatsAppChannel $c) => $c && $c->isCommercial() && $c->empresa_id === $lead->empresa_id
                 && Phone::canonical($c->numero, $lead->empresa?->country ?? 'BR'));
         if ($target === null) {
             return null;

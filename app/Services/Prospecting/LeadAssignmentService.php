@@ -33,7 +33,7 @@ class LeadAssignmentService
         if ((int) $channel->empresa_id !== (int) $lead->empresa_id) {
             throw new OutreachException('recipient_mismatch');
         }
-        if ($channel->isOfficial()) {
+        if (!$channel->isCommercial()) {
             throw new OutreachException('official_channel');
         }
 
@@ -56,7 +56,7 @@ class LeadAssignmentService
     /** A person moves the lead to another commercial number. */
     public function transfer(Lead $lead, WhatsAppChannel $channel, ?int $actorId = null): void
     {
-        if ((int) $channel->empresa_id !== (int) $lead->empresa_id || $channel->isOfficial()) {
+        if ((int) $channel->empresa_id !== (int) $lead->empresa_id || !$channel->isCommercial()) {
             throw new OutreachException('official_channel');
         }
 

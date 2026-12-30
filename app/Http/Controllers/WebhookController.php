@@ -141,7 +141,7 @@ class WebhookController extends Controller
             }
 
             $channel->touchWebhook();
-            $this->handleStatusCallback($st['provider_message_id'], $st['status'], $st['error_code'], (int) $channel->empresa_id);
+            $this->handleStatusCallback($st['provider_message_id'], $st['status'], $st['error_code'], $channel);
         }
 
         return response('', 204);
@@ -246,7 +246,7 @@ class WebhookController extends Controller
         return $empresaId ? $channels->firstWhere('empresa_id', $empresaId) : null;
     }
 
-    private function handleStatusCallback(string $messageSid, string $status, ?string $errorCode, ?int $empresaId = null): void
+    private function handleStatusCallback(string $messageSid, string $status, ?string $errorCode, ?WhatsAppChannel $channel = null): void
     {
         // "played": the contact heard a voice note.
         $finalStatus = match (strtolower($status)) {
@@ -260,8 +260,8 @@ class WebhookController extends Controller
         }
 
         $query = Message::where('provider_message_id', $messageSid);
-        if ($empresaId !== null) {
-            $query->whereHas('conversation', fn ($q) => $q->where('empresa_id', $empresaId));
+        if ($channel !== null) {
+            $query->onChannel($channel);
         }
         $message = $query->first();
         if (!$message) return;

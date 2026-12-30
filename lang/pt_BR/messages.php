@@ -995,6 +995,7 @@ return [
     'meeting_ics_summary' => 'Reunião com :nome',
     'meeting_ics_phone' => 'WhatsApp: :telefone',
     'meeting_confirmed' => 'Combinado: :quando. Até lá!',
+    'outreach_stale_approval' => 'Não enviada: a aprovação passou do horário há dias. Tente de novo se ainda fizer sentido.',
     'outreach_lead_moved' => 'Não enviada: o contato escreveu ou o lead foi descartado depois da aprovação.',
     'autopilot_still_scheduled' => ':count mensagem já agendada ainda vai sair. Para impedir, descarte em Prospecção → Revisar.|:count mensagens já agendadas ainda vão sair. Para impedir, descarte em Prospecção → Revisar.',
     'meeting_time_unavailable' => 'Vou confirmar esse horário e já te retorno.',

@@ -3,7 +3,9 @@
 namespace App\Livewire;
 
 use App\Models\Agent;
+use App\Models\Conversation;
 use App\Models\Empresa;
+use App\Models\Message;
 use App\Models\WhatsAppChannel;
 use App\Services\ChannelHealthService;
 use App\Services\WhatsApp\ChannelLinker;
@@ -90,6 +92,7 @@ class WhatsAppChannels extends Component
     public function conectarCloud(WhatsAppCloudProvider $cloud): void
     {
         $this->cloudPhoneNumberId = trim($this->cloudPhoneNumberId);
+        $this->clearManualRouting();
         $this->validate([
             'nome'               => 'required|string|max:100',
             'cloudPhoneNumberId' => ['required', 'string', 'max:80', 'regex:/^\d+$/'],
@@ -145,7 +148,8 @@ class WhatsAppChannels extends Component
         }
 
         DB::transaction(function () use ($empresa, $channel) {
-            $channel->is_default = $this->isDefault || !$empresa->whatsappChannels()->sendable()->exists();
+            $channel->is_default = !$channel->isManual()
+                && ($this->isDefault || !$empresa->whatsappChannels()->sendable()->automatable()->exists());
             if ($channel->is_default) {
                 $empresa->whatsappChannels()->update(['is_default' => false]);
             }
@@ -164,6 +168,7 @@ class WhatsAppChannels extends Component
     /** Creates the WuzAPI instance and opens the panel with its QR code. */
     public function conectar(ChannelLinker $linker): void
     {
+        $this->clearManualRouting();
         $this->validate($this->rules() + $this->routingValidationRules());
 
         $empresa = Empresa::findOrFail($this->empresaId);
@@ -182,12 +187,13 @@ class WhatsAppChannels extends Component
                 $this->isDefault,
                 $this->agentId,
                 $handoffWhatsapp,
+                $this->funcao,
+                $this->assistenteNomeValue(),
             );
         } catch (WuzapiException $e) {
             $this->flashFailure($e);
             return;
         }
-        $channel->update(['funcao' => $this->funcao, 'assistente_nome' => $this->assistenteNomeValue()]);
 
         $this->resetForm();
         $this->linkingId = $channel->id;
@@ -286,6 +292,12 @@ class WhatsAppChannels extends Component
     {
         $channel = $this->channel($id);
 
+        if ($channel->isManual() && $this->hasHistory($channel)) {
+            session()->flash('error', __('autonomy.manual_remove_history'));
+
+            return;
+        }
+
         if ($channel->provider === WhatsAppChannel::PROVIDER_CLOUD) {
             $channel->delete();
             session()->flash('success', __('messages.whatsapp_channel_removed'));
@@ -329,13 +341,21 @@ class WhatsAppChannels extends Component
 
     public function salvar(): void
     {
+        $channel = $this->channel((int) $this->editingId);
+
+        if ($channel->isManual() !== $this->manualRole() && $this->hasHistory($channel)) {
+            $this->addError('funcao', __('autonomy.channel_role_history'));
+
+            return;
+        }
+
+        $this->clearManualRouting();
         $this->validate($this->rules() + $this->routingValidationRules());
         $empresa = Empresa::findOrFail($this->empresaId);
         $handoffWhatsapp = $this->resolveHandoffWhatsapp($empresa);
         if ($handoffWhatsapp === false) {
             return;
         }
-        $channel = $this->channel((int) $this->editingId);
 
         DB::transaction(function () use ($channel, $handoffWhatsapp) {
             if ($this->isDefault) {
@@ -360,6 +380,10 @@ class WhatsAppChannels extends Component
     {
         $channel = $this->channel($id);
 
+        if ($channel->isManual()) {
+            return;
+        }
+
         DB::transaction(function () use ($channel) {
             WhatsAppChannel::where('empresa_id', $this->empresaId)->update(['is_default' => false]);
             $channel->update(['is_default' => true]);
@@ -370,6 +394,10 @@ class WhatsAppChannels extends Component
     public function retomarProspeccao(int $id): void
     {
         $channel = $this->channel($id);
+
+        if (!$channel->isCommercial()) {
+            return;
+        }
 
         app(ChannelHealthService::class)->resume($channel);
         session()->flash('success', __('messages.channel_resumed', ['canal' => $channel->nome]));
@@ -394,7 +422,8 @@ class WhatsAppChannels extends Component
 
         return view('livewire.whatsapp-channels', [
             'channels'  => $channels,
-            'agents'    => ($this->showForm || $this->showCloudForm) ? Agent::where('empresa_id', $this->empresaId)
+            'manual'    => $this->manualRole(),
+            'agents'    => !$this->manualRole() && ($this->showForm || $this->showCloudForm) ? Agent::where('empresa_id', $this->empresaId)
                 ->whereIn('tipo', [Agent::TIPO_ATENDIMENTO, Agent::TIPO_PROSPECCAO])
                 ->where(function ($query) {
                     $query->where(fn ($q) => $q->where('ativo', true)->whereNotNull('published_version_id'));
@@ -467,6 +496,28 @@ class WhatsAppChannels extends Component
         $this->linkingId = null;
         $this->qrCodeUrl = $this->pairingCode = null;
         $this->pairingPending = false;
+    }
+
+    private function hasHistory(WhatsAppChannel $channel): bool
+    {
+        return Conversation::where('whatsapp_channel_id', $channel->id)->orWhere('channel_scope_id', $channel->id)->exists()
+            || Message::where('whatsapp_channel_id', $channel->id)->exists();
+    }
+
+    private function manualRole(): bool
+    {
+        return in_array($this->funcao, WhatsAppChannel::FUNCOES_MANUAIS, true);
+    }
+
+    private function clearManualRouting(): void
+    {
+        if ($this->manualRole()) {
+            $this->agentId = null;
+            $this->handoffWhatsapp = '';
+            $this->assistenteNome = '';
+            $this->isDefault = false;
+            $this->reset('limiteDiario');
+        }
     }
 
     private function routingValidationRules(): array

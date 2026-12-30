@@ -92,7 +92,7 @@ class OwnerWhatsAppNotifier
 
     private function sender(Empresa $empresa): ?WhatsAppChannel
     {
-        return $empresa->whatsappChannels()->sendable()->orderByDesc('is_default')->orderBy('id')->get()
+        return $empresa->whatsappChannels()->automatable()->sendable()->orderByDesc('is_default')->orderBy('id')->get()
             ->first(fn ($candidate) => !$candidate->isUnlinked());
     }
 

@@ -29,7 +29,7 @@ class PhoneSentMessage
         }
 
         if ($providerMessageId !== null && Message::where('provider_message_id', $providerMessageId)
-            ->whereHas('conversation', fn ($query) => $query->where('empresa_id', $empresa->id))
+            ->onChannel($channel)
             ->exists()) {
             return null;
         }
@@ -37,19 +37,20 @@ class PhoneSentMessage
         $identity = Phone::isLid($contact) ? ['telefone' => $contact] : ['telefone_e164' => $contact];
         $threads = Conversation::where('empresa_id', $empresa->id);
         $scoped = (clone $threads)->where('channel_scope_id', $channel->id)->where($identity)->first();
-        $scopeId = $channel->agent_id || $scoped ? $channel->id : 0;
+        $scopeId = $channel->isManual() || $channel->agent_id || $scoped ? $channel->id : 0;
 
         $conversation = $scoped ?? (clone $threads)->where('channel_scope_id', $scopeId)->where($identity)->first();
         $conversation ??= Conversation::firstOrCreate(
             ['empresa_id' => $empresa->id, 'channel_scope_id' => $scopeId, ...$identity],
             [
                 'telefone'            => $contact,
+                'automation_mode'     => $channel->isManual() ? 'human' : 'bot',
                 'whatsapp_channel_id' => $channel->id,
                 'status'              => (clone $threads)->where($identity)->where('status', 'blocked')->exists() ? 'blocked' : 'active',
             ]
         );
 
-        $handOff = !$this->isHandSentOutreach($empresa->id, $text);
+        $handOff = !$channel->isManual() && !$this->isHandSentOutreach($empresa->id, $text);
 
         $message = DB::transaction(function () use ($conversation, $channel, $text, $providerMessageId, $handOff) {
             $conversation = Conversation::lockForUpdate()->findOrFail($conversation->id);
@@ -80,7 +81,7 @@ class PhoneSentMessage
             return $message;
         });
 
-        if ($message !== null) {
+        if ($message !== null && !$channel->isManual()) {
             $this->leadOf($conversation)?->markApproached();
         }
 

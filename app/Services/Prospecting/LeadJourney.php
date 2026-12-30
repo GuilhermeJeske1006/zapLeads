@@ -216,7 +216,7 @@ class LeadJourney
 
     private function conversation(Lead $lead): ?Conversation
     {
-        return Conversation::where('empresa_id', $lead->empresa_id)
+        return Conversation::forAutomation()->where('empresa_id', $lead->empresa_id)
             ->where(fn ($q) => $q->where('lead_id', $lead->id)
                 ->when($lead->telefone_e164, fn ($q) => $q->orWhere('telefone_e164', $lead->telefone_e164)))
             ->orderByDesc('last_message_at')->orderByDesc('id')->first();

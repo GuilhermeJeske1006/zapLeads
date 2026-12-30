@@ -301,6 +301,13 @@ TASK;
             ];
 
         $reply = $ask([]);
+        if ($regras && $reply !== null) {
+            foreach (['mensagem', 'resposta'] as $field) {
+                if (filled($reply[$field] ?? null)) {
+                    $reply[$field] = $regras->polish((string) $reply[$field]);
+                }
+            }
+        }
         if ($reply !== null && ($broken = $violations($reply))) {
             $reply = $ask(array_map(fn (string $code) => OutreachWriter::describe($code)
                 // Otherwise the retry argues with itself about the sum and is refused again.
@@ -311,6 +318,9 @@ TASK;
             return null;
         }
 
+        if ($regras && filled($reply['mensagem'] ?? null)) {
+            $reply['mensagem'] = $regras->polish((string) $reply['mensagem']);
+        }
         $broken = $violations($reply);
         if ($broken) {
             Log::warning('Prospect reply rejected', ['conversation_id' => $conversation->id, 'violations' => $broken]);

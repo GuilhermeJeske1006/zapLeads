@@ -58,7 +58,7 @@ class OptOutDetector
     }
 
     /** STOP_ALL, STOP_MARKETING, or null when $text doesn't ask to stop. */
-    public function kind(string $text): ?string
+    public function kind(string $text, bool $classify = true): ?string
     {
         $normalized = self::normalize($text);
 
@@ -70,6 +70,10 @@ class OptOutDetector
 
         if (self::isCommand($normalized)) {
             return $kind;
+        }
+
+        if (!$classify) {
+            return null;
         }
 
         return ($this->ai->classificarRespostaProspeccao($text) ?? 'opt_out') === 'opt_out' ? $kind : null;

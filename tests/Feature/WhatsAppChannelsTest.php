@@ -54,6 +54,58 @@ class WhatsAppChannelsTest extends TestCase
             ->assertDontSeeHtml($channel->webhook_hmac_key);
     }
 
+    public function test_manual_link_is_never_default_and_hides_bot_settings(): void
+    {
+        $this->fakeLinking([$this->state(qr: 'data:image/png;base64,QR1')]);
+
+        $this->screen()->call('abrirConexao')->set('nome', 'Equipe')->set('funcao', 'suporte')
+            ->assertDontSeeHtml('id="channel-agent"')->assertDontSeeHtml('id="channel-daily-limit"')
+            ->assertDontSeeHtml('wire:model="isDefault"')
+            ->set('isDefault', true)->set('agentId', 999)->set('assistenteNome', 'Bot')
+            ->set('handoffWhatsapp', '123')->call('conectar')->assertHasNoErrors();
+
+        $channel = WhatsAppChannel::sole();
+        $this->assertSame(['suporte', false, null, null, null, 0], [
+            $channel->funcao, $channel->is_default, $channel->agent_id, $channel->assistente_nome,
+            $channel->handoff_whatsapp, $channel->limite_diario_prospeccao,
+        ]);
+    }
+
+    public function test_cloud_manual_sales_and_edits_preserve_the_existing_default(): void
+    {
+        $default = $this->linkedChannel();
+        Http::fake([
+            'https://graph.facebook.com/v25.0/777*' => Http::response(['display_phone_number' => '+55 11 96666-5555']),
+        ]);
+
+        $screen = $this->screen()->call('abrirConexaoCloud')->set('nome', 'Equipe')->set('funcao', 'vendas')
+            ->assertDontSeeHtml('id="cloud-agent"')->assertDontSeeHtml('id="cloud-limit"')
+            ->set('cloudNumero', '+5511966665555')->set('cloudPhoneNumberId', '777')
+            ->set('cloudAccessToken', 'EAA-good')->set('isDefault', true)->call('conectarCloud')->assertHasNoErrors();
+
+        $channel = WhatsAppChannel::where('provider_account_id', '777')->sole();
+        $this->assertSame('vendas', $channel->funcao);
+        $screen->call('editar', $channel->id)->set('funcao', 'suporte')->set('isDefault', true)
+            ->call('salvar')->assertHasNoErrors()->call('setDefault', $channel->id);
+        $this->assertTrue($default->refresh()->is_default);
+        $this->assertFalse($channel->refresh()->is_default);
+        $this->assertSame('suporte', $channel->funcao);
+    }
+
+    public function test_manual_history_cannot_be_orphaned_or_switched_to_automatic(): void
+    {
+        $channel = $this->linkedChannel();
+        $channel->update(['funcao' => 'vendas']);
+        $channel->conversations()->create([
+            'empresa_id' => $this->empresa->id, 'telefone' => '+5547992801006', 'channel_scope_id' => $channel->id,
+        ]);
+
+        $this->screen()->call('editar', $channel->id)->set('funcao', 'comercial')
+            ->call('salvar')->assertHasErrors('funcao')
+            ->call('remover', $channel->id)->assertSee(__('autonomy.manual_remove_history'));
+        $this->assertSame('vendas', $channel->refresh()->funcao);
+    }
+
     public function test_once_the_phone_links_the_number_the_panel_closes(): void
     {
         $this->fakeLinking([

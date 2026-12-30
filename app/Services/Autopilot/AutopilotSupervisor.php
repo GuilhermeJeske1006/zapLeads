@@ -3,6 +3,7 @@
 namespace App\Services\Autopilot;
 
 use App\Services\Operations\KillSwitchService;
+use App\Jobs\DraftFollowUpJob;
 use App\Jobs\EnrichLeadJob;
 use App\Jobs\FindInternetLeadsJob;
 use App\Jobs\GenerateOutreachDraftJob;
@@ -15,19 +16,34 @@ use App\Models\Lead;
 use App\Models\Message;
 use App\Models\OutreachDraft;
 use App\Models\ProspectingSearch;
+use App\Models\SequenceEnrollment;
+use App\Services\Prospecting\FollowUpCadence;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
 use Illuminate\Support\Facades\Cache;
 
 class AutopilotSupervisor
 {
+    /** Follow-ups older than this are not brought back: the moment passed. */
+    private const FOLLOW_UP_DAYS = 7;
+
     public function __construct(private readonly IncidentService $incidents) {}
 
     public function supervise(Empresa $empresa): void
     {
         Cache::lock("operations:supervise:{$empresa->id}", 240)->get(function () use ($empresa) {
             $empresa->refresh();
-            if (!$empresa->piloto_ativo || !app(KillSwitchService::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+            if (!app(KillSwitchService::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+                return;
+            }
+            if (!$empresa->piloto_ativo) {
+                // What the user approved and what the cadence owes don't depend on the autopilot.
+                $this->resolveRecovered($empresa);
+                $this->giveUpOldApprovals($empresa);
+                $this->recoverGeneratingDrafts($empresa);
+                $this->recoverScheduledDrafts($empresa);
+                $this->recoverFollowUps($empresa);
+
                 return;
             }
 
@@ -118,6 +134,15 @@ class AutopilotSupervisor
 
     private function recoverDrafts(Empresa $empresa): void
     {
+        $this->recoverGeneratingDrafts($empresa);
+        $this->recoverScheduledDrafts($empresa);
+        $this->recoverFollowUps($empresa);
+        $this->recoverUnapprovedDrafts($empresa);
+        $this->recoverFailedDrafts($empresa);
+    }
+
+    private function recoverGeneratingDrafts(Empresa $empresa): void
+    {
         $empresa->outreachDrafts()->where('status', 'generating')
             ->where('updated_at', '<', now()->subMinutes(config('operations.task_stale_minutes')))
             ->each(function (OutreachDraft $draft) use ($empresa) {
@@ -126,7 +151,10 @@ class AutopilotSupervisor
                     GenerateOutreachDraftJob::dispatch($draft->id);
                 }, fn () => $draft->update(['status' => 'failed', 'erro' => 'generation_failed']));
             });
+    }
 
+    private function recoverScheduledDrafts(Empresa $empresa): void
+    {
         // Waiting for its number to come back: SendOutreachDraftJob retries on its own, for days, and
         // two recovery attempts here would give it up within hours.
         $empresa->outreachDrafts()->where('status', 'approved')->where('scheduled_for', '<', now()->subMinutes(10))
@@ -136,9 +164,41 @@ class AutopilotSupervisor
                 $this->recover($empresa, "scheduled:{$draft->id}", fn () => SendOutreachDraftJob::dispatch($draft->id),
                     fn () => $draft->update(['status' => 'failed', 'erro' => 'send_failed']));
             });
+    }
 
-        $this->recoverUnapprovedDrafts($empresa);
-        $this->recoverFailedDrafts($empresa);
+    /**
+     * With the autopilot off nobody was watching the queue: an approval days past its slot goes
+     * back to the user instead of leaving now.
+     */
+    private function giveUpOldApprovals(Empresa $empresa): void
+    {
+        $empresa->outreachDrafts()->where('status', 'approved')
+            ->where('scheduled_for', '<', now()->subDays(SendOutreachDraftJob::TRANSIENT_DAYS))
+            ->update(['status' => 'failed', 'erro' => 'stale_approval']);
+    }
+
+    /** A follow-up that came due and left no draft: its job was lost, or ran while paused. */
+    private function recoverFollowUps(Empresa $empresa): void
+    {
+        SequenceEnrollment::where('status', 'active')->where('current_step', '>', 0)
+            ->whereHas('sequence', fn ($q) => $q->where('empresa_id', $empresa->id)->where('trigger', FollowUpCadence::TRIGGER)->where('status', 'active'))
+            ->whereBetween('next_send_at', [now()->subDays(self::FOLLOW_UP_DAYS), now()->subMinutes(config('operations.task_stale_minutes'))])
+            ->with('lead')
+            ->each(function (SequenceEnrollment $enrollment) use ($empresa) {
+                $lead = $enrollment->lead;
+                if (!$lead || $lead->isOptedOut() || in_array($lead->status, FollowUpCadence::FINAL_STATUSES, true) || $this->followUpDrafted($enrollment)
+                    || $empresa->outreachDrafts()->where('lead_id', $lead->id)->whereIn('status', OutreachDraft::PENDING)->exists()) {
+                    return;
+                }
+                $this->recover($empresa, "followup:{$enrollment->id}",
+                    fn () => DraftFollowUpJob::dispatch($enrollment->id, $enrollment->current_step), fn () => null);
+            });
+    }
+
+    private function followUpDrafted(SequenceEnrollment $enrollment): bool
+    {
+        return OutreachDraft::where('sequence_enrollment_id', $enrollment->id)->where('etapa', $enrollment->current_step)
+            ->where('created_at', '>=', $enrollment->next_send_at)->exists();
     }
 
     /**
@@ -252,6 +312,8 @@ class AutopilotSupervisor
                 'draft', 'scheduled' => ($d = $empresa->outreachDrafts()->find($id)) === null || in_array($d->status, ['sent', 'skipped', 'draft']),
                 'draft-failed' => ($d = $empresa->outreachDrafts()->find($id)) === null || in_array($d->status, ['sent', 'skipped']),
                 'channel' => ($ch = $empresa->whatsappChannels()->find($id)) === null || $ch->status === 'ready',
+                'followup' => ($e = SequenceEnrollment::find($id)) === null || $e->status !== 'active'
+                    || $e->next_send_at?->isFuture() || $this->followUpDrafted($e),
                 'human' => ($c = $empresa->conversations()->find($id)) === null || $c->automation_mode !== 'awaiting_human',
                 'delivery' => !Message::whereKey($id)->whereHas('conversation', fn ($q) => $q->where('empresa_id', $empresa->id))->where('status', 'sending')->exists(),
                 default => false,
