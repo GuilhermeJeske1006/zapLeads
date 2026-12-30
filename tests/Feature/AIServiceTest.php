@@ -188,7 +188,7 @@ class AIServiceTest extends TestCase
         $ai->gerarMensagem($conversation->fresh());
 
         $this->assertStringContainsString('ORIGEM_DO_NUMERO: informações públicas', $this->sentBody(0)['system']);
-        $this->assertStringContainsString('ORIGEM_DO_NUMERO: os dados não dizem', $this->sentBody(1)['system']);
+        $this->assertStringContainsString('ORIGEM_DO_NUMERO: o contato está no cadastro comercial', $this->sentBody(1)['system']);
         $this->assertSame('leitura', $this->sentBody()['output_config']['format']['schema']['required'][0]);
     }
 

@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* The app sets its theme on <html>: `dark:` (pagination) must follow it, not the OS. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 @source '../**/*.blade.php';

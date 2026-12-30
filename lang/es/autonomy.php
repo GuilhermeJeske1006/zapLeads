@@ -79,4 +79,6 @@ return [
     'owner_bridge_text' => '¡Hola! Soy responsable de :empresa y quiero saber más. Código :codigo',
     'owner_bridge_evidence' => 'Escribió por el enlace para el responsable que el equipo de la empresa reenvió (código :codigo).',
     'opt_out_evidence' => 'El contacto pidió no recibir estos mensajes.',
+
+    'optin_accept_required' => 'Marque la autorización para continuar.',
 ];

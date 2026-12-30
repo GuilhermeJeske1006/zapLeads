@@ -2,13 +2,15 @@
 
 namespace App\Services\Enrichment\Steps;
 
-use App\Models\Lead;
 use App\Models\Conversation;
+use App\Models\Lead;
 use App\Models\LeadContact;
 use App\Services\Enrichment\ContactScorer;
 use App\Services\Enrichment\ContactSignal;
 use App\Services\Enrichment\EnrichmentContext;
 use App\Services\Enrichment\EnrichmentStep;
+use App\Services\Prospecting\LeadQuality;
+use Illuminate\Support\Collection;
 
 /**
  * Turns what the steps found into lead_contacts and picks the primary contact: the number with
@@ -65,7 +67,7 @@ class ContactResolverStep implements EnrichmentStep
             $contact->isDirty() && $contact->save();
         }
 
-        $this->pickPrimary($lead);
+        $this->pickPrimary($lead, $ctx);
     }
 
     /** @param array{e164: string, valor: string, line_type: string, whatsapp: bool, decisor: bool, origem: string, origens: list<string>, evidencia: ?string, check: ?array} $phone */
@@ -117,17 +119,32 @@ class ContactResolverStep implements EnrichmentStep
         }
     }
 
-    private function pickPrimary(Lead $lead): void
+    private function pickPrimary(Lead $lead, ?EnrichmentContext $ctx): void
     {
         $contacts = $lead->contacts()->get();
         $minimo = LeadContact::minWhatsAppConfidence();
+        // An approached lead keeps its number, unless its own people pointed to another.
+        // A number that denied being theirs, or asked to stop, is not kept.
+        $current = $lead->telefone_e164 !== null && LeadQuality::messaged($lead)
+            && !Conversation::where('empresa_id', $lead->empresa_id)->where('telefone_e164', $lead->telefone_e164)
+                ->where('status', 'blocked')->exists() ? $lead->telefone_e164 : null;
 
         $primary = $contacts
             ->filter(fn (LeadContact $c) => $c->isPhone() && $c->confianca >= $minimo
-                && ContactScorer::reachable($c->tem_whatsapp, $c->tipo === 'whatsapp', $c->line_type))
+                && ContactScorer::reachable($c->tem_whatsapp, $c->tipo === 'whatsapp', $c->line_type)
+                && ($current === null || $c->valor_e164 === $current || $c->dono_confirmado_em
+                    || in_array($c->valor_e164, $ctx?->referred ?? [], true)))
             // Highest score; on a tie, WhatsApp shown or checked, then the oldest.
             ->sortByDesc(fn (LeadContact $c) => [$c->confianca, $c->tipo === 'whatsapp' ? 1 : 0, -$c->id])
             ->first();
+        $primary ??= $current === null ? null : $contacts->first(fn (LeadContact $c) => $c->isPhone() && $c->valor_e164 === $current);
+
+        // What is known says nothing about the number in use: leave the lead as it was.
+        if ($current !== null && $primary === null) {
+            $this->fillOtherContacts($lead, $contacts);
+
+            return;
+        }
 
         $lead->contacts()->where('is_primary', true)->when($primary, fn ($q) => $q->whereKeyNot($primary->id))->update(['is_primary' => false]);
         $primary?->update(['is_primary' => true]);
@@ -135,19 +152,30 @@ class ContactResolverStep implements EnrichmentStep
         // 0: no number worth a WhatsApp message (call, or the user's own WhatsApp).
         $lead->contact_confidence = $primary?->confianca ?? 0;
         $lead->estrategia = match (true) {
-            $primary === null                                                 => null,
+            $primary === null || $primary->confianca < $minimo                => null,
             $primary->confianca >= (int) config('enrichment.direto', 70)     => 'direto',
             default                                                           => 'pedir_indicacao',
         };
 
         if ($primary && $primary->valor_e164 !== $lead->telefone_e164) {
-            $lead->telefone = $primary->valor;
+            $lead->telefone = self::columnPhone($primary);
         } elseif (!$primary && $lead->telefone_e164 && !$contacts->contains('valor_e164', $lead->telefone_e164)) {
             // The phone shown was a contact since removed (an accountant's): back to the best one left.
             $fallback = $contacts->filter(fn (LeadContact $c) => $c->isPhone())->sortByDesc('confianca')->first();
-            $lead->telefone = $fallback?->valor ?? $lead->telefone;
+            $lead->telefone = $fallback ? self::columnPhone($fallback) : $lead->telefone;
         }
 
+        $this->fillOtherContacts($lead, $contacts);
+    }
+
+    /** leads.telefone is varchar(20), and a site may write the number longer than that. */
+    private static function columnPhone(LeadContact $contact): string
+    {
+        return mb_strlen($contact->valor) <= 20 ? $contact->valor : $contact->valor_e164;
+    }
+
+    private function fillOtherContacts(Lead $lead, Collection $contacts): void
+    {
         $lead->email = $lead->email ?: $contacts->firstWhere('tipo', 'email')?->valor;
         $lead->instagram = $lead->instagram ?: $contacts->firstWhere('tipo', 'instagram')?->valor;
     }

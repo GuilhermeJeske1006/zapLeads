@@ -21,7 +21,7 @@ final class VeddiQuote
             || !preg_match('/\b(\d{1,3}|duas|tres) (?:lojas|filiais|unidades)\b/', $input, $m)
             || !preg_match('/quanto|valor|mensal|preco|orcamento/', $input)
             || !preg_match('/\b(?:em |nas |para )?todas\b/', $input)
-            || preg_match('/desconto|totem|maquininha|estoque|apenas|somente|exceto|menos|parcial|so em|\d+ (?:pdv|fiscal)/', $input)
+            || preg_match('/desconto|totem|maquininha|estoque|apenas|somente|exceto|menos|parcial|\bso (?:em|na|no|pra|para|a|o)\b|matriz|principal|\bsede\b|\d+ (?:pdv|fiscal)/', $input)
             // The waiter module only runs with the till: asked alone, the AI explains it.
             || (preg_match('/\bgarcom\b/', $input) && !preg_match('/\bpdv\b/', $input))) {
             return null;

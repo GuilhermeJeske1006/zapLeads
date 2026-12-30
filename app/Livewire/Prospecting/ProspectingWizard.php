@@ -9,6 +9,7 @@ use App\Models\ProspectingSearch;
 use App\Services\Geo\GeocodingService;
 use App\Services\Operations\KillSwitchService;
 use App\Services\Places\PlacesDatabase;
+use App\Services\Prospecting\LeadQuality;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Prospecting\ReceitaProspecting;
@@ -669,6 +670,7 @@ class ProspectingWizard extends Component
         return view('livewire.prospecting.prospecting-wizard', [
             'search' => $search,
             'leads' => $leads,
+            'blockedPhones' => LeadQuality::blockedPhones($this->empresa->id),
             'markers' => self::markers($leads),
             'totalLeads' => count($this->ordem),
             'history' => $this->empresa->prospectingSearches()->latest('id')->limit(self::HISTORY)->get(),

@@ -108,7 +108,12 @@ class AutopilotSupervisor
             ->each(function (ProspectingSearch $search) use ($empresa) {
                 $this->recover($empresa, "search:{$search->id}", function () use ($search) {
                     $search->update(['status' => 'queued', 'error' => null]);
-                    FindInternetLeadsJob::dispatch($search->id);
+                    // A point picked on the map isn't in the search's city: the retry searches there again.
+                    if ($search->local_label !== null && ($search->filtros['fonte'] ?? null) !== 'receita') {
+                        FindInternetLeadsJob::dispatch($search->id, 60, (float) $search->latitude, (float) $search->longitude, $search->local_label);
+                    } else {
+                        FindInternetLeadsJob::dispatch($search->id);
+                    }
                 }, fn () => $search->update(['status' => 'failed', 'error' => 'messages.search_failed_generic']));
             });
 
@@ -240,7 +245,7 @@ class AutopilotSupervisor
             ->whereIn('erro', ['generation_failed', 'send_failed'])
             ->each(function (OutreachDraft $draft) use ($empresa, $outreach) {
                 if ($draft->erro === 'send_failed' && Message::where('outreach_draft_id', $draft->id)
-                    ->whereIn('status', ['sending', 'sent', 'delivered', 'read'])->exists()) {
+                    ->whereIn('status', ['sending', 'unknown', 'sent', 'delivered', 'read'])->exists()) {
                     return;
                 }
 

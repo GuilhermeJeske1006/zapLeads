@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Message;
 use App\Models\OutreachAttempt;
 use App\Models\WhatsAppChannel;
 use App\Notifications\ProspectingPaused;
@@ -11,7 +12,8 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Keeps prospecting from burning a number: pauses cold outreach on the channel when WhatsApp bans it
- * for a while (ChannelLinker sees it) or too many recent API prospects opted out. Legacy Twilio
+ * for a while (ChannelLinker sees it) or holds its messages back, too many recent API prospects opted
+ * out, or too few first messages were delivered. Legacy Twilio
  * numbers: quality LOW or offline.
  * Only prospecting stops: replies and chat go on. The user resumes it; it pauses again only on a new drop.
  */
@@ -24,7 +26,13 @@ class ChannelHealthService
     private const OPT_OUT_MIN_LEADS = 20;
     private const OPT_OUT_MAX_RATE = 0.10;
 
-    public const PAUSE_REASONS = ['quality_low', 'sender_offline', 'opt_out_rate', 'temporary_ban'];
+    /** A first message younger than this may still be waiting for a phone that is off. */
+    private const DELIVERY_SETTLE_HOURS = 6;
+
+    /** WhatsApp's refusals that hold the whole number back (WuzapiException reads them). */
+    public const SERVER_BLOCKS = ['reachout_timelock', 'message_capped'];
+
+    public const PAUSE_REASONS = ['quality_low', 'sender_offline', 'opt_out_rate', 'temporary_ban', 'low_delivery', ...self::SERVER_BLOCKS];
 
     /**
      * Updates every channel that is a sender of the platform's Twilio account. Numbers that aren't
@@ -98,6 +106,41 @@ class ChannelHealthService
 
         if ($optedOut / $reached >= self::OPT_OUT_MAX_RATE) {
             $this->pause($channel, 'opt_out_rate');
+        }
+    }
+
+    /**
+     * Too few of this number's recent first messages were delivered: the list is bad or WhatsApp is
+     * holding them. With no delivery receipt at all (webhook down) nothing can be told.
+     */
+    public function checkDeliveryRate(WhatsAppChannel $channel): void
+    {
+        if ($channel->isProspectingPaused()) {
+            return;
+        }
+
+        $since = now()->subDays(self::OPT_OUT_WINDOW_DAYS);
+        if ($channel->prospeccao_retomada_em?->gt($since)) {
+            $since = $channel->prospeccao_retomada_em;
+        }
+
+        $first = Message::where('whatsapp_channel_id', $channel->id)
+            ->whereIn('outreach_draft_id', OutreachAttempt::where('whatsapp_channel_id', $channel->id)
+                ->where('canal', 'api')->where('etapa', 0)->select('outreach_draft_id'))
+            ->whereBetween('created_at', [$since, now()->subHours(self::DELIVERY_SETTLE_HOURS)]);
+
+        $sent = (clone $first)->count();
+        if ($sent < max(1, (int) config('prospecting.delivery_brake.min_sends'))) {
+            return;
+        }
+
+        $delivered = (clone $first)->whereIn('status', ['delivered', 'read'])->count();
+        // An inbound message is stored as "delivered": it says nothing about receipts.
+        $receipts = $delivered > 0 || Message::where('whatsapp_channel_id', $channel->id)
+            ->where('sender', '!=', 'lead')->whereIn('status', ['delivered', 'read'])->where('updated_at', '>=', $since)->exists();
+
+        if ($receipts && $delivered / $sent < (float) config('prospecting.delivery_brake.min_rate')) {
+            $this->pause($channel, 'low_delivery');
         }
     }
 

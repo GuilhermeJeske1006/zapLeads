@@ -8,8 +8,9 @@ use Illuminate\Support\Str;
  * Whether an inbound message asks to stop receiving messages. Terms match whole words only, so
  * "pare" doesn't match "parece" nor "parar" match "preparar". A bare command ("Sair", "pode parar")
  * is enough; with any word that isn't a filler the term may mean something else ("vou sair", "não quero perder
- * essa promoção"), so the fast model decides. When it can't, the request is honoured: messaging
- * someone who asked to stop is the worse mistake.
+ * essa promoção"), so the fast model decides. When it can't, a clear term is honoured: messaging
+ * someone who asked to stop is the worse mistake. Wording that only may be a request (MAYBE) is
+ * honoured on the model's word alone, or "não me liga agora, me liga amanhã" would block.
  */
 class OptOutDetector
 {
@@ -36,14 +37,52 @@ class OptOutDetector
         'n (?:manda|mande|envia|envie) mais',
         'para de me', 'tira da lista', 'me tira dessa lista', 'me tire da lista',
         'nao manda mais', 'nao mandar mais', 'nao me manda mais', 'nao envia mais', 'nao me chama mais', 'nao me chame mais',
-        'me exclui', 'me exclua', 'exclui meu numero', 'exclua meu numero', 'apaga meu numero', 'apague meu numero',
-        'tira meu numero', 'tire meu numero',
+        'me exclui', 'me exclua',
+        '(?:apaga|apague|exclui|exclua|deleta|delete|tira|tire|retira|retire|esquece|esqueca) (?:o )?meu (?:numero|contato)',
+        '(?:me tira|me tire) (?:dai|daqui)',
+        'nao entre mais em contato', 'nao entre em contato novamente', 'me (?:deixa|deixe) em paz',
+        'nao me (?:procure|procurem|ligue|liguem|incomode|incomodem) mais', 'nunca mais (?:me )?(?:mande|mandem|envie|enviem)',
+        'unsubscribe',
         // Spanish ("es" is a supported locale)
         'deja de', 'dejen de', 'dar de baja', 'darme de baja', 'baja',
-        'no me escriban', 'no me escribas', 'no me envien', 'no envien mas',
+        'no me escriban', 'no me escribas', 'no me envien', 'no envien mas', 'no me manden', 'no me contacten',
+        'no escriban mas', 'no me llamen', 'paren', 'quitame de la lista', '(?:borra|elimina) mi numero',
     ];
 
     private const TERMS = [...self::STOP_TERMS, ...self::MARKETING_TERMS];
+
+    /** May be a request to stop: only the model can tell. */
+    private const MAYBE = [
+        '(?:tira|tire|tirem|tirar|retira|retire|retirar|esquece|esqueca|saca|quita|' . self::ERASE . ')(?: [a-z]+){0,2} '
+            . '(?:contato|contacto|numero|lista|cadastro|telefone|dados|datos|dai|daqui)',
+        'removid[oa]', '(?:quitame|borrame|eliminame)',
+        '(?:nao|n|nunca|no)(?: mais)?(?: me| nos)?(?: mais)? (?:entre[mn]? (?:mais )?em contato|procure[mn]?|ligue[mn]?|chama|chame[mn]?|contacte[ns]?|escriban|llamen)',
+        '(?:nunca mais|(?:nao|n|no) (?:me|nos)) (?:mande|mandem|manden|envie|enviem|envien)',
+        'em paz', '(?:que|o) saco', 'spam', 'propaganda', 'procon', 'nao autorizo', 'quem autorizou',
+        '(?:denunci|bloque|perturb|incomod|molest)[a-z]+',
+    ];
+
+    /** The whole message is the order. */
+    private const BARE = '/^(?:por favor )?(?:nao envie|nao enviem|nao perturbe|nao me liguem|vou (?:te )?denunciar)(?: (?:por favor|pf|pfv|pfvr))?$/';
+
+    /**
+     * "Para!" is an order, but "para aí" is also "wait" and "chega" also "yes, it arrives": the model
+     * decides, unless it is shouted.
+     */
+    private const BARE_UNSURE = '/^(?:por favor )?(?:para|para ai|chega)(?: (?:por favor|pf|pfv|pfvr))?$/';
+
+    /** A complaint in the making: nothing to weigh. */
+    private const COMPLAINTS = [
+        'denunciar (?:no procon|voces|vcs|como spam|(?:esse|este) numero)',
+        'quem (?:te )?autorizou (?:voces |vcs |voce |vc )?(?:a )?(?:me )?(?:mandar|mandarem|enviar|enviarem|chamar)',
+    ];
+
+    private const ERASE = '(?:apaga|apague|apaguem|apagar|exclui|exclua|excluam|excluir|deleta|delete|deletem|deletar'
+        . '|remove|remova|removam|remover|elimina|elimine|eliminen|eliminar|borra|borre|borren|borrar)';
+
+    private const MY_DATA = 'dados|informacoes|cadastro|datos';
+
+    private const MY_CONTACT = 'contatos?|numeros?|telefones?|contacto';
 
     /** Up to this many words, a message with a term may be the command itself. */
     private const COMMAND_WORDS = 2;
@@ -68,11 +107,26 @@ class OptOutDetector
     {
         $normalized = self::normalize($text);
 
-        if (!self::has($normalized, self::TERMS)) {
+        if (preg_match(self::BARE, $normalized) || self::has($normalized, self::COMPLAINTS) || self::erases($normalized, self::MY_DATA)) {
+            return self::STOP_ALL;
+        }
+
+        if (preg_match(self::BARE_UNSURE, $normalized)) {
+            if (str_contains($text, '!') && !str_contains($normalized, 'para ai')) {
+                return self::STOP_ALL;
+            }
+
+            return $classify && ($this->ai->classificarRespostaProspeccao($text) ?? 'opt_out') === 'opt_out' ? self::STOP_ALL : null;
+        }
+
+        $clear = self::has($normalized, self::TERMS);
+        if (!$clear && !self::has($normalized, self::MAYBE)) {
             return null;
         }
 
-        $kind = self::has($normalized, self::STOP_TERMS) ? self::STOP_ALL : self::STOP_MARKETING;
+        $kind = !self::has($normalized, self::STOP_TERMS) && self::has($normalized, self::MARKETING_TERMS)
+            ? self::STOP_MARKETING
+            : self::STOP_ALL;
 
         if (self::isCommand($normalized)) {
             return $kind;
@@ -82,7 +136,31 @@ class OptOutDetector
             return null;
         }
 
-        return ($this->ai->classificarRespostaProspeccao($text) ?? 'opt_out') === 'opt_out' ? $kind : null;
+        $intent = $this->ai->classificarRespostaProspeccao($text) ?? ($clear ? 'opt_out' : null);
+
+        return $intent === 'opt_out' ? $kind : null;
+    }
+
+    /** "Apaga meus dados/meu contato": a request about personal data, which a person has to see. */
+    public static function asksErasure(string $text): bool
+    {
+        return self::erases(self::normalize($text), self::MY_DATA . '|' . self::MY_CONTACT);
+    }
+
+    /** Asked for, not asked about: "como apago meus dados?" and "o sistema apaga..." are questions. */
+    private static function erases(string $normalized, string $what): bool
+    {
+        $pattern = '/\b' . self::ERASE . ' (?:todos )?(?:os |as |o |a )?(?:meus?|minhas?|noss[oa]s?|mis?) (?:' . $what . ')\b/';
+
+        if (preg_match($pattern, $normalized, $match, PREG_OFFSET_CAPTURE) !== 1) {
+            return false;
+        }
+        $before = rtrim(substr($normalized, 0, $match[0][1]));
+        $after = substr($normalized, $match[0][1] + strlen($match[0][0]));
+
+        return !preg_match('/\b(?:como|se|quando|sistema|consigo|posso|da pra|da para)\b|\b(?:tenho (?:que|de)|preciso|vou|ia)$/', $before)
+            // "do iFood", "do sistema antigo": data somewhere else, not the data we hold.
+            && !preg_match('/^ (?:do|no|da|na|de|del|en|em) (?!(?:voces|vcs|sua|seu|ai)\b|(?:sistema|lista|base|cadastro|banco) (?:de )?(?:voces|vcs)\b)/', $after);
     }
 
     /** Short, and nothing but terms and fillers: there is no sentence to interpret. */

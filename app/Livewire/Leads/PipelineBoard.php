@@ -21,6 +21,9 @@ class PipelineBoard extends Component
 
     public const ORIGENS = ['prospeccao' => ['internet', 'manual'], 'catalogo' => ['internal']];
 
+    /** Ending a lead (discarded starts its purge countdown) is confirmed first. */
+    public const CONFIRM_STATUSES = ['descartado', 'convertido'];
+
     #[Locked]
     public Empresa $empresa;
 
@@ -28,6 +31,9 @@ class PipelineBoard extends Component
     public string $origem = '';
 
     public string $busca = '';
+
+    /** Re-creates the cards after a refused move, so the card and its select go back. */
+    public int $revisao = 0;
 
     #[On('lead-updated')]
     #[On('outreach-requested')]
@@ -39,7 +45,30 @@ class PipelineBoard extends Component
     /** wire:sort handler: the card $leadId was dropped in the column $status. */
     public function mover(int|string $leadId, int $position, string $status): void
     {
-        $this->moverPara((int) $leadId, $status);
+        $this->pedirMover((int) $leadId, $status);
+    }
+
+    /** A move asked on screen: the ones that end a lead wait for a confirmation. */
+    public function pedirMover(int $leadId, string $status): void
+    {
+        if (!in_array($status, self::CONFIRM_STATUSES, true)) {
+            $this->moverPara($leadId, $status);
+
+            return;
+        }
+
+        $lead = $this->empresa->leads()->find($leadId);
+        if (!$lead || $lead->status === $status) {
+            return;
+        }
+
+        $this->dispatch('confirmar-etapa', id: $lead->id, status: $status,
+            message: __("messages.pipeline_confirm_{$status}", ['nome' => $lead->nome]));
+    }
+
+    public function cancelarMover(): void
+    {
+        $this->revisao++;
     }
 
     public function moverPara(int $leadId, string $status): void

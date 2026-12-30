@@ -20,17 +20,17 @@
             @forelse ($members as $m)
                 <div wire:key="member-{{ $m->id }}" class="p-3 rounded-xl border border-gray-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div>
-                        <p class="text-sm font-medium text-white">{{ $m->user?->name ?? "Usuário #{$m->user_id}" }}</p>
-                        <p class="text-gray-400">{{ $m->user?->email ?? '—' }} · papel: <strong class="text-gray-200">{{ $roleLabels[$m->role] ?? $m->role }}</strong></p>
+                        <p class="text-sm font-medium text-white">{{ $m->user?->name ?? __('Usuário') . ' #' . $m->user_id }}</p>
+                        <p class="text-gray-400">{{ $m->user?->email ?? '—' }} · {{ __('papel') }}: <strong class="text-gray-200">{{ $roleLabels[$m->role] ?? $m->role }}</strong></p>
                     </div>
                     @if ($canAdmin && $m->role !== 'owner' && (int) $m->user_id !== (int) $empresa->user_id)
                         <div class="flex gap-2">
                             <button type="button" wire:click="updateRole({{ $m->id }}, '{{ $m->role === 'admin' ? 'operator' : 'admin' }}')"
                                     class="ui-btn ui-btn-sm ui-btn-secondary">
-                                Tornar {{ $m->role === 'admin' ? 'Operador' : 'Admin' }}
+                                {{ $m->role === 'admin' ? __('Tornar Operador') : __('Tornar Admin') }}
                             </button>
                             <button type="button" wire:click="removeMember({{ $m->id }})"
-                                    wire:confirm="Remover acesso deste membro à empresa?"
+                                    wire:confirm="{{ __('Remover acesso deste membro à empresa?') }}"
                                     class="ui-btn ui-btn-sm ui-btn-danger-soft">
                                 {{ __('Remover') }}
                             </button>

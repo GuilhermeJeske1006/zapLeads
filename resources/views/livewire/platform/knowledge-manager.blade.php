@@ -13,7 +13,7 @@
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <section class="ui-card space-y-4">
             <div class="flex items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-white">Bases de Conhecimento ({{ $bases->count() }})</h2>
+                <h2 class="text-sm font-semibold text-white">{{ __('Bases de Conhecimento') }} ({{ $bases->count() }})</h2>
                 @if ($canAdmin && $bases->isNotEmpty())
                     <button type="button" wire:click="purgeExpired" wire:loading.attr="disabled"
                             class="ui-btn ui-btn-sm ui-btn-secondary">
@@ -26,17 +26,17 @@
                     <div wire:key="kb-{{ $kb->id }}" class="p-3 rounded-xl border {{ $selectedBaseId === $kb->id ? 'border-green-500/50 bg-green-500/5' : 'border-gray-800 bg-gray-950/40' }} flex items-center justify-between gap-2">
                         <button type="button" wire:click="selectBase({{ $kb->id }})" class="text-left flex-1 min-w-0">
                             <p class="text-sm font-medium text-white truncate">{{ $kb->nome }}</p>
-                            <p class="text-xs text-gray-400">{{ $kb->retention_days ? "Retenção: {$kb->retention_days}d" : 'Sem expiração' }}</p>
+                            <p class="text-xs text-gray-400">{{ $kb->retention_days ? __('Retenção: :dias d', ['dias' => $kb->retention_days]) : __('Sem expiração') }}</p>
                         </button>
                         @if ($canAdmin)
                             <div class="flex shrink-0 gap-1.5">
-                                <button type="button" wire:click="editBase({{ $kb->id }})" aria-label="Editar a base {{ $kb->nome }}"
+                                <button type="button" wire:click="editBase({{ $kb->id }})" aria-label="{{ __('Editar a base :nome', ['nome' => $kb->nome]) }}"
                                         class="ui-btn ui-btn-sm ui-btn-secondary">
                                     {{ __('Editar') }}
                                 </button>
                                 <button type="button" wire:click="deleteBase({{ $kb->id }})"
-                                        wire:confirm="Excluir a base '{{ $kb->nome }}' e todos os seus documentos indexados?"
-                                        aria-label="Excluir a base {{ $kb->nome }}"
+                                        wire:confirm="{{ __('Excluir a base \':nome\' e todos os seus documentos indexados?', ['nome' => $kb->nome]) }}"
+                                        aria-label="{{ __('Excluir a base :nome', ['nome' => $kb->nome]) }}"
                                         class="ui-btn ui-btn-sm ui-btn-danger-soft">
                                     {{ __('Excluir') }}
                                 </button>
@@ -51,7 +51,7 @@
             @if ($canAdmin)
                 <form wire:submit="createBase" class="pt-4 border-t border-gray-800 space-y-3">
                     <div class="flex items-center justify-between gap-2">
-                        <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ $editingBaseId ? 'Editar base' : __('Nova Base') }}</h3>
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ $editingBaseId ? __('Editar base') : __('Nova Base') }}</h3>
                         @if ($editingBaseId)
                             <button type="button" wire:click="cancelBaseEdit" class="ui-btn ui-btn-sm ui-btn-ghost">{{ __('Cancelar edição') }}</button>
                         @endif
@@ -70,7 +70,7 @@
                         <input id="kb-new-retention" type="number" wire:model="novaBaseRetencaoDias" placeholder="Ex.: 90" min="1" max="3650" class="{{ $input }}">
                     </div>
                     <button type="submit" wire:loading.attr="disabled" class="ui-btn ui-btn-primary w-full">
-                        {{ $editingBaseId ? 'Salvar alterações' : __('Criar Base') }}
+                        {{ $editingBaseId ? __('Salvar alterações') : __('Criar Base') }}
                     </button>
                 </form>
             @endif
@@ -79,12 +79,12 @@
         <section class="ui-card lg:col-span-2 space-y-5">
             @if ($selected)
                 <div class="space-y-2">
-                    <h3 class="text-sm font-semibold text-white">Documentos — {{ $selected->nome }}</h3>
+                    <h3 class="text-sm font-semibold text-white">{{ __('Documentos') }} — {{ $selected->nome }}</h3>
                     @forelse ($documents as $doc)
                         <div wire:key="doc-{{ $doc->id }}" class="p-3 rounded-xl border border-gray-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                             <div>
                                 <p class="text-sm font-medium text-white">{{ $doc->titulo }}</p>
-                                <p class="text-gray-400">Origem: {{ $doc->source_ref }} · {{ $docStatus[$doc->status] ?? $doc->status }}</p>
+                                <p class="text-gray-400">{{ __('Origem') }}: {{ $doc->source_ref }} · {{ $docStatus[$doc->status] ?? $doc->status }}</p>
                                 <p class="text-gray-400">
                                     {{ $doc->tipo === \App\Models\Document::TIPO_PRECO ? __('Preços') : __('Geral') }}
                                     @if ($doc->revisado_em) · {{ __('Revisado em :data', ['data' => $doc->revisado_em->format('d/m/Y')]) }} @endif
@@ -101,7 +101,7 @@
                             @if ($canAdmin)
                                 <div class="flex gap-2">
                                     <button type="button" wire:click="reindexDocument({{ $doc->id }})" wire:loading.attr="disabled" class="ui-btn ui-btn-sm ui-btn-secondary">{{ __('Reindexar') }}</button>
-                                    <button type="button" wire:click="deleteDocument({{ $doc->id }})" wire:confirm="Remover o documento '{{ $doc->titulo }}' do índice?" class="ui-btn ui-btn-sm ui-btn-danger-soft">{{ __('Excluir') }}</button>
+                                    <button type="button" wire:click="deleteDocument({{ $doc->id }})" wire:confirm="{{ __('Remover o documento \':titulo\' do índice?', ['titulo' => $doc->titulo]) }}" class="ui-btn ui-btn-sm ui-btn-danger-soft">{{ __('Excluir') }}</button>
                                 </div>
                             @endif
                         </div>

@@ -2,7 +2,7 @@
 
 return [
     'title' => 'Pruebas automáticas de Veddi',
-    'info' => '22 escenarios en portugués con cliente ficticio y perfil guardado. La IA se cobra por ejecución. Se conserva la conversación manual. Mantén la página abierta.',
+    'info' => '26 escenarios en portugués con cliente ficticio y perfil guardado. La IA se cobra por ejecución. Se conserva la conversación manual. Mantén la página abierta.',
     'all' => 'Ejecutar todos',
     'stop' => 'Detener tras esta prueba',
     'pass' => 'Aprobado',
@@ -35,5 +35,9 @@ return [
         'Atención en español',
         'ERP e imagen',
         'Precio sin insistencia',
+        'Efectivo en la entrega',
+        'Solo un emoji',
+        'Pregunta durante la derivación',
+        'Material por correo',
     ],
 ];

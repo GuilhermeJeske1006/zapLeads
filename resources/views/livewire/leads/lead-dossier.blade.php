@@ -4,7 +4,8 @@
         $ai = $lead->ai_insights ?? [];
         $dossie = $lead->dossie ?? [];
         $country = $empresa->country ?? 'BR';
-        $waLink = \App\Support\Phone::waMeLink($lead->telefone, $country);
+        $blocked = $lead->isOptedOut() || in_array($lead->telefone_e164, $blockedPhones, true);
+        $waLink = $blocked ? null : \App\Support\Phone::waMeLink($lead->telefone, $country);
         $mapsLink = (isset($dossie['google_maps']) && str_starts_with($dossie['google_maps'], 'https://') ? $dossie['google_maps'] : null)
             ?? (($lead->latitude && $lead->longitude) ? 'https://www.google.com/maps?q=' . $lead->latitude . ',' . $lead->longitude : null);
         $anos = $lead->data_abertura ? (int) $lead->data_abertura->diffInYears(now()) : null;
@@ -48,7 +49,7 @@
                 {{-- Status --}}
                 <div class="flex flex-wrap items-center gap-3">
                     <label for="dossier-status" class="text-xs text-gray-400">{{ __('messages.funnel_stage') }}</label>
-                    <select id="dossier-status" wire:change="alterarStatus($event.target.value)"
+                    <select id="dossier-status" x-on:change="const v = $el.value; const ask = @js(['descartado' => __('messages.pipeline_confirm_descartado', ['nome' => $lead->nome]), 'convertido' => __('messages.pipeline_confirm_convertido', ['nome' => $lead->nome])]); ask[v] ? window.appConfirm({ message: ask[v], tone: 'danger' }).then((ok) => ok ? $wire.alterarStatus(v) : ($el.value = @js($lead->status ?? 'novo'))) : $wire.alterarStatus(v)"
                             class="text-sm px-2.5 py-1.5 rounded-lg border bg-gray-900    {{ \App\Models\Lead::statusClasses($lead->status) }}">
                         @foreach (\App\Models\Lead::STATUSES as $value => $meta)
                             <option value="{{ $value }}" @selected($lead->status === $value) class="bg-gray-900 text-gray-200">{{ \App\Models\Lead::statusLabel($value) }}</option>
@@ -316,11 +317,13 @@
                 <section aria-labelledby="dossier-contatos" class="bg-gray-800/60 rounded-xl p-4 space-y-3">
                     <div class="flex items-center justify-between gap-2">
                         <h3 id="dossier-contatos" class="text-xs font-semibold text-gray-300">{{ __('messages.contacts_found') }}</h3>
-                        <button type="button" wire:click="buscarContatos"
-                                @disabled(in_array($lead->enrichment_status, ['pending', 'running'], true))
-                                class="text-xs text-emerald-300 hover:text-emerald-200 disabled:opacity-50 disabled:cursor-not-allowed rounded">
-                            {{ $lead->enriched_at ? __('messages.find_contacts_again') : __('messages.find_contacts') }}
-                        </button>
+                        @unless (\App\Services\Enrichment\LeadEnrichmentService::isClosed($lead))
+                            <button type="button" wire:click="buscarContatos"
+                                    @disabled(in_array($lead->enrichment_status, ['pending', 'running'], true))
+                                    class="text-xs text-emerald-300 hover:text-emerald-200 disabled:opacity-50 disabled:cursor-not-allowed rounded">
+                                {{ $lead->enriched_at ? __('messages.find_contacts_again') : __('messages.find_contacts') }}
+                            </button>
+                        @endunless
                     </div>
 
                     <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$contatos->firstWhere('is_primary', true)?->origem" :confirmed="$lead->dono_confirmado_em !== null" />
@@ -333,7 +336,8 @@
                             @php
                                 $isPhone = $contato->isPhone();
                                 $shown = $isPhone ? \App\Support\Phone::display($contato->valor_e164 ?? $contato->valor, $country) : $contato->valor;
-                                $waContact = $isPhone && ($contato->tipo === 'whatsapp' || in_array($contato->line_type, ['mobile', 'fixed_or_mobile'], true))
+                                $waContact = !$blocked && $isPhone && !in_array($contato->valor_e164, $blockedPhones, true)
+                                    && ($contato->tipo === 'whatsapp' || in_array($contato->line_type, ['mobile', 'fixed_or_mobile'], true))
                                     ? \App\Support\Phone::waMeLink($contato->valor_e164 ?? $contato->valor, $country) : null;
                             @endphp
                             <li class="flex items-start justify-between gap-3 text-sm">
@@ -530,6 +534,9 @@
 
             {{-- Ações --}}
             <footer class="flex flex-wrap items-center gap-2 px-5 py-3 border-t border-gray-800 bg-gray-900">
+                @if ($blocked)
+                    <span class="text-sm text-amber-300">{{ __('Pediu para não receber mensagens') }}</span>
+                @endif
                 @if ($waLink)
                     <a href="{{ $waLink }}" target="_blank" rel="noopener noreferrer"
                        class="inline-flex items-center gap-2 px-3 py-2 text-sm rounded-xl bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366] border border-[#25D366]/30">

@@ -4,10 +4,12 @@ namespace App\Services\Prospecting;
 
 use App\Models\Conversation;
 use App\Models\Lead;
+use App\Models\OutreachAttempt;
 use App\Models\OutreachDraft;
 use App\Models\SalesMaterial;
 use App\Models\ScheduledCallback;
 use App\Services\Templates\CustomFieldService;
+use App\Support\AutomaticReply;
 use Carbon\CarbonImmutable;
 
 /**
@@ -65,7 +67,9 @@ final class ReplyPlaybook
         // required, the owner's number can't be written to, so the link replaces asking for it.
         $bridgeLink = $gatekeeper ? app(OwnerBridge::class)->linkFor($lead, $conversation->whatsappChannel) : null;
         // On legitimate interest the number the team passes on may be written to (origem "indicacao").
-        $linkFirst = $bridgeLink !== null && ContactPermissionService::required() && $conversation->empresa->legitimo_interesse_em === null;
+        // Without consent or legitimate interest, a number passed on could never be written to.
+        $noNumbers = ContactPermissionService::required() && $conversation->empresa->legitimo_interesse_em === null;
+        $linkFirst = $bridgeLink !== null && $noNumbers;
         $bridgeSent = $bridgeLink !== null && $conversation->messages()->where('sender', '!=', 'lead')
             ->where('message', 'like', '%' . $lead->ponte_codigo . '%')->exists();
         $bridgeLine = match (true) {
@@ -77,6 +81,11 @@ final class ReplyPlaybook
         // The owner arriving by the front desk's link knows nothing yet: the first answer presents.
         $welcome = OwnerBridge::cameThrough($conversation, $lead)
             && !$conversation->messages()->where('sender', '!=', 'lead')->exists();
+        // Someone who never read a message of ours (a referred person writing first) is introduced to.
+        // A referred number may already be the lead's main one: what counts is what was sent to it.
+        $firstContact = !$welcome && !self::approached($lead, $conversation)
+            && !$conversation->messages()->where('sender', '!=', 'lead')->where('status', '!=', 'failed')->exists();
+        $lastInbound = (string) $conversation->messages()->where('sender', 'lead')->latest('id')->value('message');
         // With the empresa's playbook on this number, its own rules and handovers apply.
         $regras = ProspectingPlaybook::for($conversation->empresa, $conversation->whatsappChannel);
 
@@ -129,6 +138,14 @@ final class ReplyPlaybook
             $gatekeeper ? 'Este número é da empresa (atendimento), não do decisor: o objetivo aqui é o contato de quem cuida do tema, não marcar reunião. Nunca use etapa "humano" só porque a pessoa não decide ou disse que vai passar o contato para a supervisora/gerente/dono: mantenha etapa "abertura" para continuar recebendo a indicação. Se já passaram o número de contato, agradeça em uma frase e não insista.' : null,
             $gatekeeper && !$referred ? 'Exceção: se a própria pessoa disser que é dona ou que decide sobre o tema, siga as etapas normalmente, até a reunião.' : null,
             $bridgeLine,
+            $gatekeeper ? 'PEDIRAM A INFORMAÇÃO ("pode mandar que eu vejo", "do que se trata"): antes de pedir qualquer coisa, resuma em até duas frases o que a empresa faz e para que serve, só com os dados.'.($bridgeLink ? ' Depois peça que encaminhe o link a quem cuida disso.' : '') : null,
+            $gatekeeper ? 'Se quem decide não está agora, pergunte uma única vez qual o melhor dia e horário para falar com essa pessoa. Com dia E hora, registre o retorno (retorno.acao "agendar", outro_contato false: a mensagem volta para este mesmo número nesse horário).' : null,
+            $noNumbers ? 'NÚMEROS: nunca peça o telefone ou WhatsApp de ninguém nesta conversa, nem o nome completo de quem decide.' : null,
+            app(ReferralService::class)->refusedNumber($lead, $lastInbound, $conversation->telefone_e164)
+                ? 'O número que a pessoa passou agora NÃO foi registrado como o de quem decide (contador, entregador, outra linha): não diga que anotou nem peça para encaminharem para esse número; agradeça e, se ainda fizer sentido, pergunte quem cuida dos pedidos.' : null,
+            self::emailToSendTo($lastInbound) !== null
+                ? 'A pessoa passou um e-mail: diga que anotou e que alguém da equipe envia por lá. A equipe já foi avisada. Não escreva o endereço de volta e não use etapa "humano" por isso.' : null,
+            $firstContact ? 'PRIMEIRA MENSAGEM PARA ESTA PESSOA: ela ainda não recebeu nada da empresa neste número. Cumprimente, apresente-se, responda o que ela escreveu e só então, se fizer sentido, faça uma pergunta.' : null,
             $welcome ? 'PRIMEIRA RESPOSTA A QUEM DECIDE (chegou agora pelo link que a equipe encaminhou e ainda não conhece você): cumprimente, apresente-se, diga em uma frase o que a empresa faz e só então, se quiser, faça uma pergunta. Nunca responda só com uma pergunta.' : null,
             'Nunca diga que já falou ou conversou com a empresa, a não ser que o histórico mostre essa conversa; ter mandado uma mensagem não é ter conversado.',
             'Responda no idioma da última mensagem do cliente. Não repita horários já oferecidos sem pedido. Se quiser testar ou comprar, priorize o cadastro, sem exigir reunião. Só confirme retornos após agendamento. Não prometa contato com indicados. Oriente o encaminhamento do link com o código. Não invente prazos. Para proposta com módulos, detalhe o cálculo pelas condições cadastradas e sinalize os itens que exigem confirmação.',
@@ -160,11 +177,32 @@ final class ReplyPlaybook
             'lead'       => $lead,
             'papel'      => $role,
             'welcome'    => $welcome,
+            'first_contact' => $firstContact,
             'gatekeeper' => $gatekeeper,
             'materials' => $materials,
             'regras'    => $regras,
             'campos'    => $regras ? PlaybookConversation::FIELDS : [],
         ];
+    }
+
+    /** Whether an approach went to this conversation's number. */
+    private static function approached(Lead $lead, Conversation $conversation): bool
+    {
+        $numbers = OutreachAttempt::where('lead_id', $lead->id)->whereNotNull('telefone_e164')->pluck('telefone_e164');
+
+        // Attempts from before the number was recorded: assume the lead's main one.
+        return $numbers->isEmpty() || $conversation->telefone_e164 === null
+            ? $conversation->telefone_e164 === $lead->telefone_e164
+            : $numbers->contains($conversation->telefone_e164);
+    }
+
+    /** The address the contact asked us to send something to; null when none. */
+    public static function emailToSendTo(string $text): ?string
+    {
+        return preg_match('/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/u', $text, $found) === 1
+            && preg_match('/\b(?:e-?mail|manda\w*|mande\w*|envia\w*|envie\w*|correo)\b/iu', $text) === 1
+            && !AutomaticReply::is($text)
+            ? rtrim($found[0], '.') : null;
     }
 
     /** The price documents still valid (knowledge base, tipo "preco"), newest first; null without one. */
@@ -228,7 +266,7 @@ final class ReplyPlaybook
 
         return $lead->source === 'internet'
             ? 'informações públicas de empresas na internet (listagens, site ou cadastro do CNPJ).'
-            : 'os dados não dizem; alguém da empresa explica (etapa humano).';
+            : 'o contato está no cadastro comercial da empresa e a origem exata não está registrada. Diga em palavras de conversa que o número está no cadastro comercial e que você não tem a origem exata, sem inventar uma, e que para de escrever se a pessoa preferir; não passe para uma pessoa só por essa pergunta.';
     }
 
     /** Converted customers and leads already in post-sale stages belong to atendimento/pós-venda, never cold prospecting. */

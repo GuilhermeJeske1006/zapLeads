@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\Cache;
 use App\Models\Empresa;
 use App\Models\WhatsAppChannel;
 use App\Services\GeoService;
+use App\Services\Prospecting\LeadQuality;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Scoring\LeadScoringService;
@@ -198,16 +200,37 @@ class LeadsTable extends Component
             return;
         }
 
-        $lead->delete();
-        $this->dispatch('toast', type: 'success', message: __('messages.lead_deleted'));
+        [, $kept] = $this->remove($this->empresa->leads()->whereKey($lead->id));
+        $this->dispatch('toast', type: 'success', message: $kept
+            ? __('Este lead já foi abordado ou pediu para não receber mensagens: fica como Descartado, para o número não ser abordado de novo.')
+            : __('messages.lead_deleted'));
     }
 
     public function deleteAllLeads(): void
     {
-        $count = $this->empresa->leads()->count();
-        $this->empresa->leads()->delete();
+        [$count, $kept] = $this->remove($this->empresa->leads());
         $this->resetPage();
-        $this->dispatch('toast', type: 'success', message: __('messages.leads_deleted', ['count' => $count]));
+        $this->dispatch('toast', type: 'success', message: $kept
+            ? __(':count excluído(s). :kept já abordado(s) ou que pediram para não receber ficam como Descartado.', ['count' => $count, 'kept' => $kept])
+            : __('messages.leads_deleted', ['count' => $count]));
+    }
+
+    /**
+     * Deleting a lead takes its send history along, and with it what keeps a number from getting a
+     * second first message: approached and opted-out leads stay, as discarded.
+     *
+     * @return array{int, int} deleted and kept
+     */
+    private function remove(HasMany $leads): array
+    {
+        $kept = (clone $leads)->where(fn ($q) => $q->whereNotNull('opted_out_at')
+            ->orWhereHas('outreachAttempts')
+            ->orWhereHas('outreachDrafts', fn ($drafts) => $drafts->where('status', 'sent')))->get();
+
+        $outreach = app(OutreachService::class);
+        $kept->each(fn (Lead $lead) => $outreach->setStatus($lead, 'descartado'));
+
+        return [$leads->whereKeyNot($kept->modelKeys())->delete(), $kept->count()];
     }
 
     public function gerarAbordagem(int $leadId): void
@@ -484,6 +507,7 @@ class LeadsTable extends Component
 
         return view('livewire.leads.leads-table', [
             'leads'         => $leads,
+            'blockedPhones' => LeadQuality::blockedPhones($this->empresa->id),
             'hasFilters'    => $hasFilters,
             'pendingDrafts' => $this->empresa->outreachDrafts()->whereIn('status', ['generating', 'draft'])->count(),
         ]);

@@ -7,6 +7,7 @@ use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Services\Enrichment\LeadEnrichmentService;
+use App\Services\Prospecting\LeadQuality;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Templates\CustomFieldService;
@@ -147,7 +148,9 @@ class LeadDossier extends Component
     {
         $lead = $this->lead();
 
-        app(LeadEnrichmentService::class)->queue($lead);
+        if (!app(LeadEnrichmentService::class)->queue($lead)) {
+            return;
+        }
         $this->dispatch('lead-updated');
         $this->dispatch('toast', type: 'success', message: __('messages.enrichment_queued', ['nome' => $lead->nome]));
     }
@@ -284,6 +287,7 @@ class LeadDossier extends Component
 
         return view('livewire.leads.lead-dossier', [
             'lead'      => $lead,
+            'blockedPhones' => LeadQuality::blockedPhones($this->empresa->id),
             'contatos'  => $lead->contacts()->orderByDesc('is_primary')->orderByDesc('confianca')->get(),
             'socios'    => $lead->socios()->orderByRaw("tipo = 'pj'")->orderBy('id')->get(),
             'mesmoDono' => $this->sameOwnerLeads($lead),

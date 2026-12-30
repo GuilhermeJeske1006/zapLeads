@@ -11,7 +11,10 @@
             @foreach ($channels as $channel)
                 <span class="text-xs text-gray-400" title="{{ $channel->nome }} · {{ $channel->numero }}">
                     @if ($channels->count() > 1) {{ $channel->nome }}: @endif
-                    {{ __('messages.daily_limit_usage', ['used' => $usedToday[$channel->id], 'limit' => $channel->limite_diario_prospeccao]) }}
+                    {{ __('messages.daily_limit_usage', ['used' => $usedToday[$channel->id], 'limit' => $dailyCaps[$channel->id]]) }}
+                    @if ($dailyCaps[$channel->id] < $channel->limite_diario_prospeccao)
+                        · {{ __('messages.daily_limit_warmup') }}
+                    @endif
                 </span>
             @endforeach
 
@@ -60,6 +63,7 @@
                         </p>
                     </div>
                     <button wire:click="pular({{ $draft->id }})"
+                            wire:confirm="{{ __('messages.outreach_cancel_confirm', ['nome' => $lead->nome]) }}"
                             class="ui-btn ui-btn-sm ui-btn-secondary">
                         {{ __('messages.cancel_send') }}
                     </button>
@@ -71,12 +75,14 @@
                         <p class="text-sm font-medium text-white truncate">{{ $lead->nome }}</p>
                         <p class="text-xs text-red-400">{{ __(\App\Services\Prospecting\OutreachException::messageKeyFor((string) $draft->erro)) }}</p>
                     </div>
-                    <div class="flex gap-2">
+                    <div class="flex flex-wrap gap-2">
+                        @include('livewire.leads.partials.next-steps', ['steps' => $nextSteps[$draft->id], 'leadId' => $lead->id])
                         <button wire:click="tentarDeNovo({{ $draft->id }})"
                                 class="ui-btn ui-btn-sm ui-btn-secondary">
                             {{ __('messages.try_again') }}
                         </button>
                         <button wire:click="pular({{ $draft->id }})"
+                                wire:confirm="{{ __('messages.outreach_discard_confirm', ['nome' => $lead->nome]) }}"
                                 class="ui-btn ui-btn-sm ui-btn-secondary">
                             {{ __('messages.discard') }}
                         </button>
@@ -86,7 +92,7 @@
             @else
                 <div class="flex items-start gap-3" x-data="{ texto: @js((string) $draft->texto_final) }">
                     <input type="checkbox" wire:model.live="selecionados" value="{{ $draft->id }}"
-                           @disabled($plan['mode'] === 'blocked')
+                           @disabled($plan['mode'] === 'blocked' || in_array($draft->id, $abertos, true))
                            aria-label="{{ __('messages.select_lead', ['nome' => $lead->nome]) }}"
                            class="mt-1 rounded border-gray-600 bg-gray-800 text-emerald-500 disabled:opacity-40">
 
@@ -143,6 +149,7 @@
                         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                             <span :class="texto.length > 300 ?'text-amber-400' : 'text-gray-400'">
                                 <span x-text="texto.length"></span>/300
+                                <span x-show="texto.length > 300" x-cloak>· {{ __('messages.outreach_length_advice') }}</span>
                             </span>
 
                             @if ($plan['mode'] === 'session')
@@ -163,36 +170,56 @@
                             </details>
                         @endif
 
-                        <div class="flex flex-wrap gap-2 pt-1">
-                            <button @click="$wire.enviarPelaApi({{ $draft->id }}, texto)"
-                                    @disabled($plan['mode'] === 'blocked')
-                                    class="ui-btn ui-btn-sm ui-btn-primary">
-                                {{ __('messages.send_via_api') }}
-                            </button>
+                        @if (in_array($draft->id, $abertos, true))
+                            <div class="ui-alert ui-alert-warning space-y-2" role="status" wire:key="outreach-sent-{{ $draft->id }}">
+                                <p>{{ __('messages.outreach_confirm_sent') }}</p>
+                                <div class="flex flex-wrap gap-2">
+                                    <button type="button" @click="$wire.enviadoPeloMeuWhatsApp({{ $draft->id }}, texto)"
+                                            class="ui-btn ui-btn-sm ui-btn-primary">
+                                        {{ __('messages.outreach_i_sent') }}
+                                    </button>
+                                    <button type="button" wire:click="naoEnviei({{ $draft->id }})"
+                                            class="ui-btn ui-btn-sm ui-btn-secondary">
+                                        {{ __('messages.outreach_i_did_not_send') }}
+                                    </button>
+                                </div>
+                            </div>
+                        @else
+                            <div class="flex flex-wrap gap-2 pt-1" wire:key="outreach-actions-{{ $draft->id }}">
+                                @include('livewire.leads.partials.next-steps', ['steps' => $nextSteps[$draft->id], 'leadId' => $lead->id])
 
-                            @if ($waBase)
-                                <a :href="@js($waBase) + '?text=' + encodeURIComponent(texto)" href="{{ $waBase }}"
-                                   target="_blank" rel="noopener noreferrer"
-                                   @click="$wire.enviadoPeloMeuWhatsApp({{ $draft->id }}, texto)"
-                                   class="px-3 py-1.5 text-xs font-medium bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366]
-                                          border border-[#25D366]/30 rounded-lg transition-colors">
-                                    {{ __('messages.open_in_my_whatsapp') }}
-                                </a>
-                            @endif
-
-                            @if ($draft->isFollowUp())
-                                <button wire:click="respondeu({{ $draft->id }})"
-                                        title="{{ __('messages.outreach_he_replied_hint') }}"
-                                        class="ui-btn ui-btn-sm ui-btn-secondary">
-                                    {{ __('messages.lead_replied') }}
+                                <button @click="if (texto.length > 300 && ! await window.appConfirm(@js(__('messages.outreach_long_confirm')))) return; $wire.enviarPelaApi({{ $draft->id }}, texto)"
+                                        @disabled($plan['mode'] === 'blocked')
+                                        class="ui-btn ui-btn-sm ui-btn-primary">
+                                    {{ __('messages.send_via_api') }}
                                 </button>
-                            @endif
 
-                            <button wire:click="pular({{ $draft->id }})"
-                                    class="ui-btn ui-btn-sm ui-btn-secondary">
-                                {{ __('messages.skip') }}
-                            </button>
-                        </div>
+                                @if ($waBase)
+                                    {{-- The href is rebuilt on click: the text may have been typed a moment ago. --}}
+                                    <a :href="@js($waBase) + '?text=' + encodeURIComponent(texto)" href="{{ $waBase }}"
+                                       target="_blank" rel="noopener noreferrer"
+                                       @click="$el.href = @js($waBase) + '?text=' + encodeURIComponent(texto); $wire.abriuMeuWhatsApp({{ $draft->id }}, texto)"
+                                       class="px-3 py-1.5 text-xs font-medium bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366]
+                                              border border-[#25D366]/30 rounded-lg transition-colors">
+                                        {{ __('messages.open_in_my_whatsapp') }}
+                                    </a>
+                                @endif
+
+                                @if ($draft->isFollowUp())
+                                    <button wire:click="respondeu({{ $draft->id }})"
+                                            title="{{ __('messages.outreach_he_replied_hint') }}"
+                                            class="ui-btn ui-btn-sm ui-btn-secondary">
+                                        {{ __('messages.lead_replied') }}
+                                    </button>
+                                @endif
+
+                                <button wire:click="pular({{ $draft->id }})"
+                                        wire:confirm="{{ __('messages.outreach_skip_confirm', ['nome' => $lead->nome]) }}"
+                                        class="ui-btn ui-btn-sm ui-btn-secondary">
+                                    {{ __('messages.skip') }}
+                                </button>
+                            </div>
+                        @endif
                     </div>
                 </div>
             @endif
@@ -203,8 +230,9 @@
 
     <details class="px-5 py-3 border-t border-gray-800 text-xs text-gray-400">
         <summary class="cursor-pointer select-none">{{ __('messages.advanced_settings') }}</summary>
-        <label class="mt-3 flex items-start gap-2 cursor-pointer">
+        <label class="mt-3 flex items-start gap-2 cursor-pointer" wire:key="auto-send-{{ $empresa->prospeccao_envio_automatico ? 1 : 0 }}">
             <input type="checkbox" wire:click="alternarEnvioAutomatico" @checked($empresa->prospeccao_envio_automatico)
+                   @if (!$empresa->prospeccao_envio_automatico) wire:confirm="{{ __('messages.autopilot_auto_send_confirm') }}" @endif
                    class="mt-0.5 rounded border-gray-600 bg-gray-800 text-emerald-500">
             <span>
                 <span class="text-gray-200">{{ __('messages.outreach_auto_send') }}</span>

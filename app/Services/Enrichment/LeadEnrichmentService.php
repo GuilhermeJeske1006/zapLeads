@@ -15,6 +15,7 @@ use App\Services\Enrichment\Steps\WebResearchStep;
 use App\Services\Enrichment\Steps\WebsiteScrapeStep;
 use App\Services\Enrichment\Steps\WhatsAppCheckStep;
 use App\Services\Scoring\LeadScoringService;
+use App\Support\Phone;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
 
@@ -113,6 +114,9 @@ class LeadEnrichmentService
 
         foreach ($phones as $phone) {
             $ctx->addPhone($phone, $origem, decisor: $decisor, evidencia: $evidencia);
+            if ($e164 = Phone::canonical($phone, $ctx->region)) {
+                $ctx->referred[] = $e164;
+            }
         }
 
         try {
@@ -196,10 +200,14 @@ class LeadEnrichmentService
      */
     public function queueSearch(ProspectingSearch $search): void
     {
+        if (! empty($search->filtros['piloto'])) {
+            $this->queueStale($search);
+        }
+
         $leads = Lead::where('empresa_id', $search->empresa_id)
             ->where('prospecting_search_id', $search->id)
             // Found again by a later search: what LGPD purged stays purged, and nothing is paid for them.
-            ->where('status', '!=', 'descartado')
+            ->whereNotIn('status', ['descartado', 'convertido'])
             ->whereNull('opted_out_at')
             ->where(fn ($q) => $q->whereNull('enriched_at')->orWhere('enriched_at', '<', now()->subDays(self::FRESH_DAYS))
                 ->orWhere(fn ($retry) => $retry->whereIn('enrichment_status', ['partial', 'failed'])
@@ -236,12 +244,52 @@ class LeadEnrichmentService
         $fresh->update(['progress' => array_merge($fresh->progress ?? [], ['batch_id' => $batch->id])]);
     }
 
-    /** One lead, on demand ("Buscar contatos"). */
-    public function queue(Lead $lead): void
+    /**
+     * The autopilot's stock ages out (prospecting.contact_valid_days) and its searches skip known
+     * places: the never approached ones are checked again here, with the free steps only.
+     */
+    private function queueStale(ProspectingSearch $search): void
     {
+        $limit = now()->subDays((int) config('prospecting.contact_valid_days'));
+
+        $ids = Lead::where('empresa_id', $search->empresa_id)
+            ->whereIn('source', ['internet', 'manual'])
+            ->where('status', 'novo')
+            ->whereNull('opted_out_at')
+            ->where(fn ($q) => $q->whereNull('prospecting_search_id')->orWhere('prospecting_search_id', '!=', $search->id))
+            ->where('enriched_at', '<', $limit)
+            ->whereNotIn('enrichment_status', ['pending', 'running'])
+            ->whereDoesntHave('outreachAttempts')
+            ->whereDoesntHave('contacts', fn ($q) => $q->whereColumn('lead_contacts.valor_e164', 'leads.telefone_e164')
+                ->where('verificado_em', '>=', $limit))
+            ->orderByDesc('lead_score')
+            ->limit((int) config('services.enrichment.top_n', 30))
+            ->pluck('id');
+
+        Lead::whereKey($ids)->update(['enrichment_status' => 'pending']);
+        foreach ($ids as $id) {
+            EnrichLeadJob::dispatch($id, free: true);
+        }
+    }
+
+    /** Discarded or opted out: nothing more is collected (LGPD purge stays purged). */
+    public static function isClosed(Lead $lead): bool
+    {
+        return $lead->status === 'descartado' || $lead->isOptedOut();
+    }
+
+    /** One lead, on demand ("Buscar contatos"). False when nothing may be collected on it. */
+    public function queue(Lead $lead): bool
+    {
+        if (self::isClosed($lead)) {
+            return false;
+        }
+
         $lead->update(['enrichment_status' => 'pending']);
 
         EnrichLeadJob::dispatch($lead->id, manual: true);
+
+        return true;
     }
 
     /**

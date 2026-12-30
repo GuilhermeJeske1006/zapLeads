@@ -11,6 +11,7 @@ class OutreachAttempt extends Model
     protected $fillable = [
         'empresa_id',
         'lead_id',
+        'telefone_e164',
         'outreach_draft_id',
         'canal',
         'whatsapp_channel_id',

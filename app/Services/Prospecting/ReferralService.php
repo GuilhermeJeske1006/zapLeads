@@ -3,17 +3,22 @@
 namespace App\Services\Prospecting;
 
 use App\Models\Conversation;
+use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\LeadContact;
 use App\Models\LeadContactOutcome;
 use App\Models\Message;
+use App\Models\OutreachDraft;
+use App\Models\ScheduledCallback;
 use App\Models\WhatsAppChannel;
 use App\Services\Enrichment\LeadEnrichmentService;
 use App\Services\Enrichment\Steps\ContactResolverStep;
+use App\Services\Handoff\HandoffService;
 use App\Services\Scoring\LeadScoringService;
 use App\Support\NomeNormalizer;
 use App\Support\Phone;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -54,6 +59,7 @@ class ReferralService
         private readonly ContactResolverStep $resolver,
         private readonly LeadScoringService $scoring,
         private readonly OutreachService $outreach,
+        private readonly ContactPermissionService $permissions,
     ) {}
 
     /** An inbound $message, once the opt-out check let it through. */
@@ -67,6 +73,7 @@ class ReferralService
         }
 
         foreach ($this->leadsOf($conversation, $e164) as $lead) {
+            $this->skipDraftTo($lead, $e164);
             // Never query a null number: it would match every contact without one.
             $contact = $e164 === null ? null : $lead->contacts()->where('valor_e164', $e164)->first();
             if ($e164 !== null && $contact === null && $lead->telefone_e164 === $e164 && $lead->contacts()->doesntExist()) {
@@ -85,18 +92,102 @@ class ReferralService
                 continue;
             }
 
-            if ($deferCallback && $conversation->empresa?->bot_ativo
-                && (CallbackService::mayRequestCallback((string) $message->message)
-                    || \App\Models\ScheduledCallback::where('conversation_id', $conversation->id)->where('status', 'awaiting_details')->exists())) {
-                continue;
-            }
-
             // A number said out loud is not one to message: a digit heard wrong reaches a stranger.
             if ($message->type === 'audio') {
                 continue;
             }
 
-            $this->readReferral($lead, $e164, $message);
+            // The number is always kept. With time words around it, only the message to it waits
+            // until the bot's reply has read whether a callback was asked (release()).
+            $this->readReferral($lead, $e164, $message, $deferCallback && $this->holdsFor($conversation, (string) $message->message));
+        }
+    }
+
+    /**
+     * The bot has answered the conversation: the first messages held back by time words go to the
+     * review queue, unless a callback was scheduled, which then takes care of that person.
+     */
+    public function release(Conversation $conversation, bool $callbackForOther = false): void
+    {
+        foreach ((array) Cache::pull(self::heldKey($conversation)) as $leadId => $phone) {
+            $lead = Lead::where('empresa_id', $conversation->empresa_id)->whereNull('opted_out_at')->find($leadId);
+            if (!$callbackForOther && $lead && $lead->telefone_e164 === $phone) {
+                $this->requestFirstMessage($lead, $conversation);
+            }
+        }
+    }
+
+    /** True when a phone was passed but none may be the owner's (an accountant, the delivery line). */
+    public function refusedNumber(Lead $lead, string $text, ?string $from = null): bool
+    {
+        $mentions = collect(Phone::mentionsIn($text, $lead->empresa?->country ?? 'BR', near: $from ?? $lead->telefone_e164))
+            ->reject(fn (array $mention) => $mention['e164'] === $from);
+
+        return $mentions->isNotEmpty() && $mentions->doesntContain(fn (array $mention) => $this->mayBeTheOwners($mention, $lead));
+    }
+
+    /** Only while the bot is going to answer now: nothing else would let the message go. */
+    private function holdsFor(Conversation $conversation, string $text): bool
+    {
+        $empresa = $conversation->empresa;
+        if (!$empresa?->bot_ativo || !$conversation->botMayReply() || !($empresa->piloto_ativo || self::inBotHours($empresa))) {
+            return false;
+        }
+
+        return CallbackService::mayRequestCallback($text)
+            || ScheduledCallback::where('conversation_id', $conversation->id)->where('status', 'awaiting_details')->exists();
+    }
+
+    private static function inBotHours(Empresa $empresa): bool
+    {
+        if (!$empresa->bot_horario_inicio || !$empresa->bot_horario_fim) {
+            return true;
+        }
+        $now = now($empresa->timezone ?: config('app.timezone'))->format('H:i:s');
+
+        return $now >= $empresa->bot_horario_inicio && $now <= $empresa->bot_horario_fim;
+    }
+
+    private static function heldKey(Conversation $conversation): string
+    {
+        return "referral_held:{$conversation->id}";
+    }
+
+    /** The referred person wrote first: the cold "your team gave me your contact" no longer fits. */
+    private function skipDraftTo(Lead $lead, ?string $e164): void
+    {
+        if ($e164 === null || $lead->telefone_e164 !== $e164) {
+            return;
+        }
+        OutreachDraft::where('lead_id', $lead->id)->where('indicacao', true)
+            ->whereIn('status', ['generating', 'draft', 'approved', 'failed'])->get()
+            ->each(function (OutreachDraft $draft): void {
+                if ($draft->status === 'generating') {
+                    $draft->update(['status' => 'skipped']);
+
+                    return;
+                }
+                $this->outreach->skip($draft);
+            });
+    }
+
+    private function requestFirstMessage(Lead $lead, Conversation $conversation): void
+    {
+        if ($lead->lacksProbableWhatsApp()) {
+            return;
+        }
+        // Without a permission the draft could never be approved: the team is told why instead.
+        if ($this->permissions->blocks($lead->empresa_id, $lead->telefone_e164)) {
+            app(HandoffService::class)->open($conversation, 'outro',
+                'Passaram o número de quem decide, mas não há permissão para a primeira mensagem. Peça que essa pessoa escreva pelo link ou registre a permissão.', $lead);
+
+            return;
+        }
+
+        try {
+            $this->outreach->request($lead, channel: $conversation->whatsappChannel, indicacao: true);
+        } catch (OutreachException $e) {
+            Log::info('No message to the referred contact', ['lead_id' => $lead->id, 'reason' => $e->reason]);
         }
     }
 
@@ -181,7 +272,7 @@ class ReferralService
         return !preg_match(self::ANOTHER_LINE, $normalized) || $this->pointsToSomeone($context, $lead);
     }
 
-    private function readReferral(Lead $lead, ?string $e164, Message $message): void
+    private function readReferral(Lead $lead, ?string $e164, Message $message, bool $hold): void
     {
         $text = (string) $message->message;
         $normalized = self::normalize($text);
@@ -232,15 +323,18 @@ class ReferralService
         Log::info('Referral read from a conversation', ['lead_id' => $lead->id, 'numbers' => count($phones)]);
 
         $lead->refresh();
-        if ($lead->telefone_e164 === $previous || !in_array($lead->telefone_e164, $phones, true) || $lead->lacksProbableWhatsApp()) {
+        if ($lead->telefone_e164 === $previous || !in_array($lead->telefone_e164, $phones, true)) {
             return;
         }
 
-        try {
-            $this->outreach->request($lead, channel: $message->conversation->whatsappChannel, indicacao: true);
-        } catch (OutreachException $e) {
-            Log::info('No message to the referred contact', ['lead_id' => $lead->id, 'reason' => $e->reason]);
+        if ($hold) {
+            $key = self::heldKey($message->conversation);
+            Cache::put($key, [$lead->id => $lead->telefone_e164] + (array) Cache::get($key), now()->addDays(7));
+
+            return;
         }
+
+        $this->requestFirstMessage($lead, $message->conversation);
     }
 
     /**

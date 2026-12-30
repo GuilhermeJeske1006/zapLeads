@@ -72,6 +72,7 @@ LEGITIMATE_INTEREST_VERSION=2026-12-v2 # version of the legitimate interest asse
 PROSPECTING_CADENCE_D2=true      # cold follow-up steps; D10 off by default
 PROSPECTING_CADENCE_D5=true
 PROSPECTING_CADENCE_D10=false
+PROSPECTING_WARMUP=5,8,10,15,20,25 # cap on a new number's 1st, 2nd... sending day; empty = off (on by default)
 OPTIN_TEXT_VERSION=2026-12-v1    # version of the /autorizar/{slug} text; bump when the text changes
 HANDOFF_PROTOCOL_PREFIX=VED      # handover protocols VED-XXXXXX
 LEAD_SCORE_VARIANT=v2            # config/scoring.php: v2 (baseline) | necessidade
@@ -204,6 +205,16 @@ Per empresa: `empresas.playbook_prospeccao` (`ProspectingPlaybook`; `php artisan
 - Wording: `ProspectingPlaybook::polish()` drops whole sentences that praise the contact's current system or are stock openers. A monthly total for several branches is added up in code (`VeddiQuote`), only when every price used is also in the current price sheet.
 - Invite A/B (`InviteExperiment`): after a confirmed difficulty; `--relatorio` reads it, `--realizada=VED-XXXXXX` records a demo that happened. No automatic winner.
 
+## Sending safeguards and stops
+
+- Warm-up (`OutreachScheduler::dailyCap()`, `PROSPECTING_WARMUP`), delivery brake (`prospecting.delivery_brake`: under 40% of the last 7 days' first messages delivered, with 20+ sent and receipts arriving, pauses the number), no cold sends on Brazilian national holidays.
+- WuzAPI `server returned error 463/475` = WhatsApp refused it (`reachout_timelock`/`message_capped`, not ambiguous): the number's prospecting is paused. A send with an unknown outcome is never resent.
+- No follow-up when the lead's number changed since it was written to (`outreach_attempts.telefone_e164`), or the previous one never arrived while other receipts did. A lead keeps the number it was approached on.
+- Pausing all automation leaves human replies from `/chat` working; re-activating returns the drafts the pause dropped (7 days) to review.
+- Stops: `OptOutDetector` (plain requests block without the classifier; vague ones only if it says so), the reply's `pediu_parar` field, data-erasure requests (all purposes revoked + privacy case). A front desk's stop is for its number: the owner writing through the bridge link is answered.
+- `AutomaticReply` covers menu bots, away notices and greetings; extend it (with a test) rather than letting a robot count as a reply.
+- A lead with send history or an opt-out is kept as `descartado` instead of deleted.
+
 ## Voice notes and bot images
 
 - Voice notes: Claude takes no audio, so `AudioTranscriber` sends it to an OpenAI-compatible endpoint (`TRANSCRIPTION_PROVIDER` openai|groq, config/transcription.php, metered). WuzAPI's webhook carries the file as `base64`; it travels only in the encrypted `ProcessInboundMessageJob` payload and is never stored (no playback in the chat). `InboundMessageService::transcribe()` runs before opt-out, referrals and bot; the message stays `type = audio`, its text becomes the transcript and `transcribed_at` is set. An unheard note (`Message::isUnheardAudio()`: failed, no key, over `TRANSCRIPTION_MAX_SECONDS`) is never guessed at: the bot asks once to write, then hands over. Phone numbers from a transcript are never used. `php artisan transcription:compare <files>` compares providers (billed).
@@ -279,7 +290,7 @@ Each `WhatsAppChannel` is one number with its own provider and token. `WhatsAppS
 - Lead status is the funnel: `novo, abordado, respondeu, reuniao, proposta, convertido, descartado` (labels in `lang`, `messages.status_*`). Use `Lead::markApproached()` / `markReplied()` for automatic moves and `OutreachService::setStatus()` for user moves (it ends the cold cadence).
 - Prospecting search progress: `prospecting_searches.stage` + `progress`, advanced with `ProspectingSearch::advance()`, which broadcasts (`ShouldBroadcastNow`; a broadcaster that is down only logs). Screens also poll while `isActive()`. `error` stores a translation key.
 - Paid calls are metered: `AIService` records Claude usage itself; Places/Lookup call `UsageMeter::places()`/`lookup()` after a successful response. Entry points wrap their work in `UsageMeter::within(['empresa_id', 'prospecting_search_id', 'lead_id', 'origem'])` so rows land on who caused them. Prices: `config/costs.php` (list prices). "Lead qualificado" = `Lead::isQualified()` (fit ≥ 70 and `hasProbableWhatsApp()`).
-- A/B: `AngleExperiment::suggest()` picks the first message's angle (least sent until 30 sends per angle, then the best reply rate 80% / explore 20%). Only `etapa = 0` attempts count.
+- A/B: `AngleExperiment::suggest()` picks the first message's angle (least sent until 100 sends per angle, then the best reply rate 80% / explore 20%). Only `etapa = 0` attempts count.
 - Channel health: `ChannelHealthService` pauses prospecting on a channel (quality dropped to LOW, sender OFFLINE, ≥10% opt-outs among API prospects in 7 days); `OutreachService` then refuses with `channel_paused`. Only the user resumes it (`WhatsAppChannels::retomarProspeccao`).
 - Phones: match, dedupe and send by `telefone_e164` (`App\Support\Phone::canonical()`, read with `empresas.country`); `telefone` keeps the raw input. Never compare raw `telefone` strings. `Lead`/`Conversation` fill `telefone_e164` on save; `php artisan leads:normalize-phones` re-runs the backfill.
 - Receita (CNPJ open data): a Postgres of its own (`receita` connection), shared by every empresa and read-only for the app. Query `atual.<table>` (estabelecimentos, empresas, socios, simples, qualificacoes); each monthly load goes into `receita_AAAA_MM` and swaps in only when complete (`ReceitaSchema::swap`), the previous one stays as `anterior`. Compare names with `App\Support\NomeNormalizer` (`nome()` for companies, `lugar()` for cities/streets), the same rules the import used. No CPF is imported. Tests use the `receita_test` database (`Tests\Concerns\UsesReceitaDb`) and are skipped when the container is down.

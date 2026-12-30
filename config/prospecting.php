@@ -19,6 +19,13 @@ return [
     'human_response_hours' => 4,
     'proposal_follow_up_hours' => 48,
     'max_callback_lateness_hours' => 24,
+    // Warm-up of a number's prospecting: cap on its 1st, 2nd, 3rd... sending day, never above the
+    // number's daily limit; after the last value the limit applies. Empty = no warm-up.
+    'warmup' => array_map('intval', array_values(array_filter(
+        array_map('trim', explode(',', (string) env('PROSPECTING_WARMUP', '5,8,10,15,20,25'))), 'strlen'))),
+    // A number is paused when under min_rate of its last 7 days' first messages were delivered
+    // (only with min_sends of them, and receipts arriving).
+    'delivery_brake' => ['min_sends' => 20, 'min_rate' => 0.40],
     // true: the AI keeps a summary of what each lead told us (LeadMemory) and writes the callback message.
     'memoria_ia' => (bool) env('LEAD_MEMORY_AI', true),
     'autopilot_exhausted_days' => max(1, (int) env('AUTOPILOT_EXHAUSTED_DAYS', 30)),

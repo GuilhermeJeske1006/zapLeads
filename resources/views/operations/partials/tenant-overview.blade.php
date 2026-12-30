@@ -1,16 +1,16 @@
 @php
     $roleLabels = [
         'owner' => __('Proprietário'),
-        'admin' => 'Administrador',
+        'admin' => __('Administrador'),
         'operator' => __('Operador'),
         'superadmin' => 'Superadmin',
     ];
     $implantationLabels = [
         'none' => __('Não aplicável'),
-        'pending' => 'Pendente',
-        'invoiced' => 'Faturada',
-        'paid' => 'Paga',
-        'waived' => 'Isenta',
+        'pending' => __('Pendente'),
+        'invoiced' => __('Faturada'),
+        'paid' => __('Paga'),
+        'waived' => __('Isenta'),
     ];
     $implStatus = (string) ($usage['implantation']['status'] ?? 'none');
     $implFee = (int) ($usage['implantation']['fee_cents'] ?? 0);
@@ -46,7 +46,7 @@
             </p>
             @if ($implStatus !== 'none' || $implFee > 0)
                 <p class="text-xs text-gray-400 mt-1">
-                    Implantação: {{ $implantationLabels[$implStatus] ?? $implStatus }}
+                    {{ __('Implantação') }}: {{ $implantationLabels[$implStatus] ?? $implStatus }}
                     @if ($implFee > 0)
                         (R$ {{ number_format($implFee / 100, 2, ',', '.') }})
                     @endif
@@ -54,7 +54,7 @@
             @endif
             @if ($usage['limits']['monthly_agent_runs_limit'] !== null)
                 <p class="text-xs text-gray-400 mt-1">
-                    Franquia: {{ $usage['limits']['monthly_agent_runs_limit'] }} exec.
+                    {{ __('Franquia') }}: {{ $usage['limits']['monthly_agent_runs_limit'] }} {{ __('exec.') }}
                 </p>
             @endif
         </div>
@@ -70,14 +70,14 @@
 
     <section class="ui-card flex flex-wrap items-center justify-between gap-4">
         <div>
-            <h2 class="text-sm font-semibold text-white">Status de Automação ({{ $roleLabels[$role] ?? $role }})</h2>
+            <h2 class="text-sm font-semibold text-white">{{ __('Status de Automação') }} ({{ $roleLabels[$role] ?? $role }})</h2>
             <p class="text-xs text-gray-400 mt-1">
                 {{ $usage['kill_switch_active'] ? __('Automações pausadas') : __('Operação normal') }} ·
                 @if ($metrics['agents']['success_rate_pct'] === null)
                     {{ __('Sem execuções') }}
                 @else
-                    Taxa de sucesso: {{ $metrics['agents']['success_rate_pct'] }}% ·
-                Latência média: {{ $metrics['agents']['avg_latency_ms'] }}ms
+                    {{ __('Taxa de sucesso') }}: {{ $metrics['agents']['success_rate_pct'] }}% ·
+                {{ __('Latência média') }}: {{ $metrics['agents']['avg_latency_ms'] }}ms
                 @endif
             </p>
         </div>
@@ -96,10 +96,10 @@
     </section>
 
     <section class="ui-card space-y-3">
-        <h2 class="text-sm font-semibold text-white">Auditoria Recente da Empresa ({{ $auditLogs->count() }})</h2>
+        <h2 class="text-sm font-semibold text-white">{{ __('Auditoria recente da empresa') }} ({{ $auditLogs->count() }})</h2>
         @forelse ($auditLogs as $log)
             <div class="py-2 border-b border-gray-800/60 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span class="text-gray-200">{{ $log->action }} <span class="text-gray-400">({{ $log->actor_role ?? 'sistema' }})</span></span>
+                <span class="text-gray-200">{{ $log->action }} <span class="text-gray-400">({{ $log->actor_role ?? __('sistema') }})</span></span>
                 <span class="text-gray-400">{{ $log->created_at?->format('d/m/Y H:i') }}</span>
             </div>
         @empty

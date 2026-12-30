@@ -34,7 +34,7 @@
             {{ __('messages.rescore_leads') }}
         </button>
 
-        <button type="button" wire:click="deleteAllLeads" wire:confirm="{{ __('messages.delete_all_leads_confirm') }}"
+        <button type="button" wire:click="deleteAllLeads" wire:confirm.prompt="{{ __('messages.delete_all_leads_confirm') }}\n\n{{ __('Digite :palavra para confirmar.', ['palavra' => __('EXCLUIR')]) }}|{{ __('EXCLUIR') }}"
                 class="ui-btn ui-btn-sm ui-btn-danger-soft gap-1.5">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
@@ -157,7 +157,10 @@
         {{-- Celular e tablet: cards --}}
         <ul class="lg:hidden divide-y divide-gray-800">
             @forelse ($leads as $lead)
-                @php $waLink = \App\Support\Phone::waMeLink($lead->telefone, $empresa->country); @endphp
+                @php
+                    $blocked = $lead->isOptedOut() || in_array($lead->telefone_e164, $blockedPhones, true);
+                    $waLink = $blocked ? null : \App\Support\Phone::waMeLink($lead->telefone, $empresa->country);
+                @endphp
                 <li wire:key="lead-card-{{ $lead->id }}" class="p-4 space-y-2">
                     <div class="flex items-start justify-between gap-3">
                         <button type="button" wire:click="$dispatch('open-lead-dossier', { id: {{ $lead->id }} })"
@@ -172,6 +175,9 @@
                     @unless ($lead->telefone_e164)
                         <span class="text-xs text-amber-300">{{ __('Sem telefone válido') }}</span>
                     @endunless
+                    @if ($blocked)
+                        <span class="block text-xs text-amber-300">{{ __('Pediu para não receber mensagens') }}</span>
+                    @endif
                     <x-lead-company :lead="$lead" />
                     @include('livewire.leads.next-task')
                     <div class="flex flex-wrap items-center gap-2">
@@ -243,7 +249,8 @@
             <tbody>
                 @forelse ($leads as $lead)
                     @php
-                        $waLink = \App\Support\Phone::waMeLink($lead->telefone, $empresa->country);
+                        $blocked = $lead->isOptedOut() || in_array($lead->telefone_e164, $blockedPhones, true);
+                        $waLink = $blocked ? null : \App\Support\Phone::waMeLink($lead->telefone, $empresa->country);
                         $website = $lead->website && preg_match('#^https?://#i', $lead->website) ? $lead->website : null;
                     @endphp
                     <tr wire:key="lead-row-{{ $lead->id }}" class="hover:bg-gray-800/30 transition-colors">
@@ -267,6 +274,9 @@
                         <td x-show="phone">
                             <span class="text-gray-300 font-mono text-xs block truncate">{{ \App\Support\Phone::display($lead->telefone, $empresa->country) ?: __('Sem telefone válido') }}</span>
                             <x-contact-badge :status="$lead->enrichment_status" :confidence="$lead->contact_confidence" :origin="$lead->primaryContact?->origem" :confirmed="$lead->dono_confirmado_em !== null" />
+                            @if ($blocked)
+                                <span class="block text-xs text-amber-300">{{ __('Pediu para não receber mensagens') }}</span>
+                            @endif
                             @if ($website)
                                 <a href="{{ $website }}" target="_blank" rel="noopener noreferrer nofollow" title="{{ $website }}"
                                    class="block text-xs text-blue-300 hover:text-blue-200 mt-0.5 truncate max-w-full">{{ parse_url($website, PHP_URL_HOST) ?: $website }}</a>
@@ -282,7 +292,7 @@
 
                         <td>
                             <label for="lead-status-{{ $lead->id }}" class="sr-only">{{ __('messages.funnel_stage_of', ['nome' => $lead->nome]) }}</label>
-                            <select id="lead-status-{{ $lead->id }}" wire:change="alterarStatus({{ $lead->id }}, $event.target.value)"
+                            <select id="lead-status-{{ $lead->id }}" x-on:change="const v = $el.value; const ask = @js(['descartado' => __('messages.pipeline_confirm_descartado', ['nome' => $lead->nome]), 'convertido' => __('messages.pipeline_confirm_convertido', ['nome' => $lead->nome])]); ask[v] ? window.appConfirm({ message: ask[v], tone: 'danger' }).then((ok) => ok ? $wire.alterarStatus({{ $lead->id }}, v) : ($el.value = @js($lead->status ?? 'novo'))) : $wire.alterarStatus({{ $lead->id }}, v)"
                                     class="w-full min-w-[6.5rem] text-xs px-1.5 py-1 rounded-md border bg-transparent cursor-pointer {{ \App\Models\Lead::statusClasses($lead->status) }}">
                                 @foreach (\App\Models\Lead::STATUSES as $val => $meta)
                                     <option value="{{ $val }}" @selected($lead->status === $val) class="bg-gray-900 text-gray-200">{{ \App\Models\Lead::statusLabel($val) }}</option>

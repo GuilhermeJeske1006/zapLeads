@@ -177,12 +177,16 @@ TASK;
             ],
             'material_id' => [
                 'anyOf' => [['type' => 'integer'], ['type' => 'null']],
-                'description' => 'Só com etapa "convite" e quando há IMAGENS: o id da que mostra o que o CONTATO quer ver; a mensagem vira a legenda. Senão, null.',
+                'description' => 'Só quando há IMAGENS e o CONTATO pediu para ver (material, tela, foto, exemplo, como funciona) ou a etapa é "convite": o id da que mostra o que ele quer ver; a mensagem vira a legenda. Senão, null.',
             ],
             'papel_declarado' => [
                 'type' => 'string',
                 'enum' => ['nenhum', 'dono', 'funcionario'],
                 'description' => 'Só o que o CONTATO disse de si, com as próprias palavras: "dono" (é dono ou sócio, ou diz que decide sobre o tema) ou "funcionario" (trabalha na empresa e não decide). O nome do perfil não conta. Senão, "nenhum".',
+            ],
+            'pediu_parar' => [
+                'type' => 'boolean',
+                'description' => 'true só se o CONTATO pediu, com as próprias palavras, para não receber mais mensagens, mesmo de forma ríspida ou indireta ("já falei que não, para de encher", "tá surdo?", "vai vender pra outro"). Recusa educada ("sem interesse", "agora não, obrigado") é false.',
             ],
             'retorno' => [
                 'type' => 'object',
@@ -198,7 +202,7 @@ TASK;
                 'additionalProperties' => false,
             ],
         ],
-        'required' => ['leitura', 'etapa', 'mensagem', 'reuniao_quando', 'material_id', 'papel_declarado', 'retorno'],
+        'required' => ['leitura', 'etapa', 'mensagem', 'reuniao_quando', 'material_id', 'papel_declarado', 'pediu_parar', 'retorno'],
         'additionalProperties' => false,
     ];
 
@@ -289,7 +293,10 @@ TASK;
         $schema['properties'] += $campos;
         $schema['required'] = [...$schema['required'], ...array_keys($campos)];
         $regras = $playbook['regras'] ?? null;
-        $lastInbound = $regras ? (string) $conversation->messages()->where('sender', 'lead')->latest('id')->value('message') : '';
+        $lastInbound = (string) $conversation->messages()->where('sender', 'lead')->latest('id')->value('message');
+        // An e-mail address is not a link: repeating one the contact wrote must not refuse the reply.
+        $withoutEmails = fn (string $text) => preg_replace('/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/u', 'e-mail', $text);
+        $firstContact = ($playbook['welcome'] ?? false) || ($playbook['first_contact'] ?? false);
         $ask = fn (array $correcoes) => app(UsageMeter::class)->within($meter, fn () => $this->structured(
             'quality', $system, $prompt . self::corrections($correcoes), $schema, 3000, 'low',
         ));
@@ -297,8 +304,8 @@ TASK;
         $violations = fn (array $reply) => ($reply['etapa'] ?? null) === 'automatica'
             ? []
             : [
-                ...OutreachMessageValidator::violations(self::withoutBridgeLink(trim((string) ($reply['mensagem'] ?? '')), $playbook['bridge_link'] ?? null), $sources, false, $playbook['links'] ?? []),
-                ...($regras?->replyViolations(trim((string) ($reply['mensagem'] ?? '')), $lastInbound, $playbook['welcome'] ?? false) ?? []),
+                ...OutreachMessageValidator::violations($withoutEmails(self::withoutBridgeLink(trim((string) ($reply['mensagem'] ?? '')), $playbook['bridge_link'] ?? null)), $sources, false, $playbook['links'] ?? []),
+                ...($regras?->replyViolations(trim((string) ($reply['mensagem'] ?? '')), $lastInbound, $firstContact) ?? []),
             ];
 
         $reply = $ask([]);
@@ -320,11 +327,25 @@ TASK;
                 }
             }
         }
-        if ($reply !== null && ($broken = $violations($reply))) {
-            $reply = $ask(array_map(fn (string $code) => OutreachWriter::describe($code)
-                // Otherwise the retry argues with itself about the sum and is refused again.
-                . (str_starts_with($code, 'number:') ? ' (não calcule: cite cada valor separado, como está nos dados)' : ''), $broken)) ?? $reply;
+        // Talk about "the data I have" is retried once and then cut out, never a reason to hand over.
+        $internal = fn (array $reply) => ReplyCleanup::talksOfData(($reply['mensagem'] ?? '') . ' ' . ($reply['resposta'] ?? ''));
+        if ($reply !== null && (($broken = $violations($reply)) || $internal($reply))) {
+            $reply = $ask([
+                ...array_map(fn (string $code) => OutreachWriter::describe($code)
+                    // Otherwise the retry argues with itself about the sum and is refused again.
+                    . (str_starts_with($code, 'number:') ? ' (não calcule: cite cada valor separado, como está nos dados)' : ''), $broken),
+                ...$internal($reply) ? ['falou dos seus dados ou do que não tem informação: diga apenas qual ponto o vendedor confirma'] : [],
+            ]) ?? $reply;
             $reply = $clean($reply);
+            // Only too long after that: a handover would leave a plain question unanswered.
+            if ($reply !== null && $violations($reply) === ['too_long']) {
+                $reply = $clean($ask(['ainda passou de ' . OutreachMessageValidator::MAX_LENGTH . ' caracteres: escreva em até 220, só o que foi perguntado, sem explicar item por item']) ?? $reply);
+            }
+        }
+        foreach (['mensagem', 'resposta'] as $field) {
+            if (filled($reply[$field] ?? null)) {
+                $reply[$field] = ReplyCleanup::withoutDataTalk((string) $reply[$field]);
+            }
         }
 
         if ($reply === null || !in_array($reply['etapa'] ?? null, ConversationSkill::STAGES, true)) {
@@ -341,8 +362,8 @@ TASK;
 
         // A handover's text is the system's: the answer the data gives goes before it, if it passes review.
         $resposta = trim((string) ($reply['resposta'] ?? ''));
-        if ($resposta !== '' && (($reply['destino'] ?? 'nenhum') === 'nenhum' || str_contains($resposta, '?') || [
-            ...OutreachMessageValidator::violations($resposta, $sources, false, $playbook['links'] ?? []),
+        if ($resposta !== '' && ((($reply['destino'] ?? 'nenhum') === 'nenhum' && $reply['etapa'] !== 'humano') || str_contains($resposta, '?') || [
+            ...OutreachMessageValidator::violations($withoutEmails($resposta), $sources, false, $playbook['links'] ?? []),
             ...($regras?->replyViolations($resposta, $lastInbound) ?? []),
         ] !== [])) {
             $resposta = '';
@@ -354,14 +375,20 @@ TASK;
             'etapa'          => $reply['etapa'],
             'reuniao_quando' => $reply['etapa'] === 'agendada' ? self::optionalText($reply['reuniao_quando'] ?? null) : null,
             'papel_declarado' => in_array($reply['papel_declarado'] ?? null, ContactRoleReader::DECLARED, true) ? $reply['papel_declarado'] : null,
-            // Not on the AI's word alone: only an invitation, and only an image offered for this reply.
-            ...!$broken && $reply['etapa'] === 'convite' && isset($playbook['materials'][$reply['material_id'] ?? 0])
+            // Not on the AI's word alone: only an invitation or a contact asking to see, and only an image offered for this reply.
+            ...!$broken && ($reply['etapa'] === 'convite' || self::asksToSee($lastInbound)) && isset($playbook['materials'][$reply['material_id'] ?? 0])
                 ? ['material_id' => (int) $reply['material_id']] : [],
+            ...($reply['pediu_parar'] ?? false) === true ? ['pediu_parar' => true] : [],
             ...in_array($reply['retorno']['acao'] ?? null, ['agendar', 'cancelar'], true)
                 ? ['retorno' => $reply['retorno']] : [],
             ...array_intersect_key($reply, $campos),
             ...isset($campos['resposta']) ? ['resposta' => $resposta === '' ? '' : ConversationTone::finish($resposta)] : [],
         ];
+    }
+
+    private static function asksToSee(string $text): bool
+    {
+        return preg_match('/\b(?:manda\w*|mande|envia\w*|envie|mostr\w*|ver|vejo|print|foto|imagem|pdf|material|cat[aá]logo|tela|exemplo|como (?:[eé]|fica|funciona|aparece))\b/iu', $text) === 1;
     }
 
     public function sugerirCampanha(array $leads, string $objetivo = ''): array

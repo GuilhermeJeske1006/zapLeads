@@ -4,7 +4,9 @@ namespace App\Services\Autopilot;
 
 use App\Jobs\RunAutopilotJob;
 use App\Models\Empresa;
+use App\Models\OutreachDraft;
 use App\Services\Operations\KillSwitchService;
+use App\Services\Prospecting\OutreachService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -44,8 +46,19 @@ class OperationControl
             $empresa->update($updates);
         });
         $empresa->refresh();
+        $this->restorePausedDrafts($empresa);
 
         RunAutopilotJob::dispatch($empresa->id);
+    }
+
+    /** What the pause took out of the queue goes back to review. Older than a week, the moment passed. */
+    private function restorePausedDrafts(Empresa $empresa): void
+    {
+        $outreach = app(OutreachService::class);
+
+        $empresa->outreachDrafts()->where('status', 'skipped')->where('erro', 'operation_paused')
+            ->where('updated_at', '>=', now()->subDays(7))->orderByDesc('id')->get()
+            ->each(fn (OutreachDraft $draft) => $outreach->restore($draft));
     }
 
     private function ensureMayActivate(Empresa $empresa): void
@@ -61,8 +74,6 @@ class OperationControl
             $empresa->update(['operacao_pausada_at' => now()]);
             $empresa->outreachDrafts()->whereIn('status', ['generating', 'draft', 'approved'])
                 ->update(['status' => 'skipped', 'erro' => 'operation_paused']);
-            DB::table('sequence_enrollments')->whereIn('lead_id', $empresa->leads()->select('id'))
-                ->where('status', 'active')->update(['status' => 'stopped']);
         });
     }
 }

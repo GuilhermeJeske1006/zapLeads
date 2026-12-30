@@ -199,7 +199,8 @@ class ChatPanel extends Component
             $message->update(['provider_message_id' => $result['data']['id'] ?: null]);
             $message->advanceStatus(WhatsAppService::localStatus($result['data']['status']));
         } else {
-            $message->advanceStatus('failed', $result['code'] ?? null);
+            // It may have gone out: shown as unknown, so nobody sends it twice on a guess.
+            $message->advanceStatus(($result['ambiguous'] ?? false) ? 'unknown' : 'failed', $result['code'] ?? null);
         }
 
         if ($result['success'] && !$channel->isManual()) {
@@ -245,8 +246,17 @@ class ChatPanel extends Component
         }
 
         $this->loadingAI = true;
-        $this->aiSuggestion = $this->aiService->gerarMensagem($this->activeConversation);
+        try {
+            $this->aiSuggestion = $this->aiService->gerarMensagem($this->activeConversation);
+        } catch (\Throwable $e) {
+            Log::warning('AI suggestion failed', ['conversation_id' => $this->activeConversation->id, 'error_class' => $e::class]);
+            $this->aiSuggestion = '';
+        }
         $this->loadingAI = false;
+
+        if (trim($this->aiSuggestion) === '') {
+            $this->dispatch('toast', type: 'error', message: __('messages.ai_suggestion_failed'));
+        }
     }
 
     public function useAISuggestion(): void

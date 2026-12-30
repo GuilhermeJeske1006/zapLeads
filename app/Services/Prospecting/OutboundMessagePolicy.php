@@ -23,7 +23,10 @@ class OutboundMessagePolicy
         }
         $draft = $message->outreach_draft_id ? \App\Models\OutreachDraft::find($message->outreach_draft_id) : null;
         $manualProspecting = $draft !== null && (bool) $draft->manual;
-        if ((!$manualProspecting && $conversation->empresa?->operacao_pausada_at) || $conversation->status === 'blocked') {
+        // Pausing stops the automation; what a person types in the panel still goes.
+        $typedByPerson = $draft === null && $message->origem === Message::ORIGEM_PAINEL
+            && !$message->ai_generated && $message->automation_purpose === null;
+        if ((!$manualProspecting && !$typedByPerson && $conversation->empresa?->operacao_pausada_at) || $conversation->status === 'blocked') {
             return 'operation_paused';
         }
         $purpose = $message->automation_purpose ?? ($draft ? 'prospecting' : null);

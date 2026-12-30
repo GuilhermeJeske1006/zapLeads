@@ -98,13 +98,16 @@ final class OwnerBridge
 
         $lead = Lead::where('empresa_id', $conversation->empresa_id)->where('ponte_codigo', strtoupper($match[1]))
             ->whereIn('source', LeadScoringService::SOURCES)
-            ->whereNull('opted_out_at')
             ->where(fn ($q) => $q->whereNull('status')->orWhere('status', '!=', 'descartado'))
             ->first();
         // A conversation that already belongs to another lead stays there.
-        if ($lead === null || ($conversation->lead_id !== null && (int) $conversation->lead_id !== (int) $lead->id)) {
+        if ($lead === null || ($conversation->lead_id !== null && (int) $conversation->lead_id !== (int) $lead->id)
+            || ($lead->opted_out_at !== null && !$this->stoppedByAnotherNumber($lead, $conversation))) {
             return null;
         }
+        // The front desk's "stop" is for its own number, whose conversation stays blocked.
+        $lead->opted_out_at = null;
+        $lead->save();
 
         $conversation->forceFill(['lead_id' => $lead->id, 'papel_declarado' => ContactRoleReader::DONO])->save();
 
@@ -118,6 +121,16 @@ final class OwnerBridge
         Log::info('Owner reached through the front desk link', ['lead_id' => $lead->id, 'conversation_id' => $conversation->id]);
 
         return $lead;
+    }
+
+    /** The stop stays tied to a blocked number of the lead, and it isn't the one writing now. */
+    private function stoppedByAnotherNumber(Lead $lead, Conversation $conversation): bool
+    {
+        $numbers = $lead->contacts()->pluck('valor_e164')->push($lead->telefone_e164)->filter()
+            ->reject(fn (string $number) => $number === $conversation->telefone_e164)->all();
+
+        return $conversation->telefone_e164 !== null && Conversation::where('empresa_id', $lead->empresa_id)
+            ->where('status', 'blocked')->whereIn('telefone_e164', $numbers)->exists();
     }
 
     /** Whether this conversation is the owner's, reached through the link. */

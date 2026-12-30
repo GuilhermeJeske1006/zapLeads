@@ -217,7 +217,13 @@ class WhatsAppService
             // Refused before sending (bad input, a call that never left): a definite failure. Anything
             // else may have reached WhatsApp: "unknown", never sent again on its own.
             $ambiguous = $e instanceof WuzapiException ? $e->isAmbiguous() : !$e instanceof \InvalidArgumentException;
-            $retryAfter = $e instanceof WuzapiException && $e->isTransient() && !$ambiguous ? self::RETRY_AFTER_DEFAULT : null;
+            $retryAfter = $e instanceof WuzapiException && $e->isTransient() && !$ambiguous
+                ? max(1, $e->retryAfter ?? self::RETRY_AFTER_DEFAULT) : null;
+
+            // WhatsApp is holding this number back: more first messages would turn it into a ban.
+            if (in_array($code, ChannelHealthService::SERVER_BLOCKS, true)) {
+                rescue(fn () => app(ChannelHealthService::class)->pause($channel, $code));
+            }
 
             Log::error('WhatsApp send failed', ['tipo' => $tipo, 'phone' => $to, 'code' => $code, 'error' => $e->getMessage()]);
             $this->log($empresaId, $to, $logText, $tipo, 'outbound', 'failed', ['error' => $e->getMessage(), 'code' => $code]);

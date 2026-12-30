@@ -8,6 +8,7 @@ use App\Models\Lead;
 use App\Notifications\HandoffUnattended;
 use App\Services\Operations\AuditLogger;
 use App\Services\Autopilot\OwnerWhatsAppNotifier;
+use App\Services\Prospecting\ProspectingPlaybook;
 use App\Services\WhatsApp\ChannelDirectory;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
@@ -151,7 +152,9 @@ class HandoffService
             ->with(['empresa', 'conversation', 'lead'])->orderBy('id')->limit(200)->get()
             ->each(function (HandoffCase $case) use (&$escalated) {
                 $empresa = $case->empresa;
-                $minutes = self::ESCALATE_AFTER[$case->gravidade] ?? 60;
+                // A buyer waiting for the seller (demo, price, "quero falar") cools down fast.
+                $minutes = $case->destino === ProspectingPlaybook::SALES ? self::ESCALATE_AFTER['alta']
+                    : (self::ESCALATE_AFTER[$case->gravidade] ?? 60);
                 $hour = now($empresa?->timezone ?: config('app.timezone'))->hour;
                 if (!$empresa || !$case->conversation || $case->created_at->gt(now()->subMinutes($minutes)) || $hour < 8 || $hour >= 20) {
                     return;

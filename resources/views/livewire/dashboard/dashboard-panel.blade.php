@@ -44,7 +44,7 @@
 
     @endif
 
-    <livewire:dashboard.prospecting-metrics :empresa="$empresa" />\n
+    <livewire:dashboard.prospecting-metrics :empresa="$empresa" />
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {{-- Map --}}
         <div class="ui-card lg:col-span-2">
@@ -98,7 +98,7 @@
                         </div>
                         <div class="flex-1 min-w-0">
                             <p class="text-sm font-medium text-white truncate">{{ $lead->nome }}</p>
-                            <p class="text-xs text-gray-400">{{ $lead->municipio() }} · {{ $lead->distancia_km }} km</p>
+                            <p class="text-xs text-gray-400">{{ collect([$lead->municipio(), $lead->distancia_km !== null ? $lead->distancia_km . ' km' : null])->filter()->implode(' · ') }}</p>
                         </div>
                         <span class="flex-shrink-0 text-xs px-2 py-0.5 rounded-full font-medium
                             {{ $lead->score_label === 'hot' ? 'bg-red-500/20 text-red-400' : ($lead->score_label === 'warm' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-gray-700 text-gray-400') }}">
@@ -138,6 +138,8 @@
 @push('scripts')
 <script>
 (function () {
+    const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
     const mapboxToken = @json(config('services.mapbox.token'));
     const mapboxStyle = @json(config('services.mapbox.style', 'mapbox/streets-v12'));
     const loja  = @json($empresa);
@@ -183,7 +185,7 @@
         });
 
         L.marker([loja.latitude, loja.longitude], { icon: storeIcon })
-            .bindPopup(`<b>${loja.nome}</b><br>Sua empresa`)
+            .bindPopup(`<b>${escapeHtml(loja.nome)}</b><br>${escapeHtml(@js(__('Sua empresa')))}`)
             .addTo(map);
 
         L.circle([loja.latitude, loja.longitude], {
@@ -210,10 +212,10 @@
             const color = score >= 80 ? '#22c55e' : score >= 50 ? '#f59e0b' : '#6b7280';
             const phone = (lead.telefone || '').toString();
             const popup = [
-                `<b>${lead.nome}</b>`,
-                lead.endereco || '',
+                `<b>${escapeHtml(lead.nome)}</b>`,
+                escapeHtml(lead.endereco),
                 lead.distancia_km ? `${parseFloat(lead.distancia_km).toFixed(1)} km` : '',
-                phone,
+                escapeHtml(phone),
             ].filter(Boolean).join('<br>');
 
             const leadIcon = L.divIcon({
@@ -227,7 +229,7 @@
                 popupAnchor: [0, -28],
             });
 
-            L.marker([lat, lng], { icon: leadIcon }).bindPopup(popup).addTo(markersLayer);
+            L.marker([lat, lng], { icon: leadIcon, title: String(lead.nome ?? '') }).bindPopup(popup).addTo(markersLayer);
 
             bounds.push([lat, lng]);
         });

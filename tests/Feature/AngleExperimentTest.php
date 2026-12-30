@@ -46,8 +46,8 @@ class AngleExperimentTest extends TestCase
         $this->assertSame('roteamento', $experiment->suggest($this->empresa->id, AIService::ANGULOS, hasHook: true));
 
         // A clear leader is not suggested before the others reach the minimum.
-        $this->attempts('observacao', 40, replies: 30);
-        $this->attempts('dor_do_segmento', 40, replies: 2);
+        $this->attempts('observacao', AngleExperiment::MIN_SENDS, replies: 70);
+        $this->attempts('dor_do_segmento', AngleExperiment::MIN_SENDS, replies: 2);
         $this->attempts('roteamento', AngleExperiment::MIN_SENDS - 1);
         $this->assertNull($experiment->winner($experiment->stats($this->empresa->id)));
         $this->assertSame('roteamento', $experiment->suggest($this->empresa->id, AIService::ANGULOS, hasHook: true));
@@ -55,15 +55,15 @@ class AngleExperimentTest extends TestCase
 
     public function test_after_the_minimum_the_best_reply_rate_wins_and_the_rest_still_get_explored(): void
     {
-        $this->attempts('observacao', 30, replies: 3);
-        $this->attempts('dor_do_segmento', 40, replies: 10);
-        $this->attempts('roteamento', 30, replies: 6);
+        $this->attempts('observacao', AngleExperiment::MIN_SENDS, replies: 3);
+        $this->attempts('dor_do_segmento', AngleExperiment::MIN_SENDS + 10, replies: 30);
+        $this->attempts('roteamento', AngleExperiment::MIN_SENDS, replies: 20);
         // Replies to a follow-up don't count for the first message's angle.
         $this->attempts('roteamento', 30, replies: 30, etapa: 1);
         $experiment = app(AngleExperiment::class);
 
         $this->assertSame('dor_do_segmento', $experiment->winner($experiment->stats($this->empresa->id)));
-        $this->assertSame(['envios' => 30, 'respostas' => 6, 'taxa' => 0.2], $experiment->stats($this->empresa->id)['roteamento']);
+        $this->assertSame(['envios' => AngleExperiment::MIN_SENDS, 'respostas' => 20, 'taxa' => 0.2], $experiment->stats($this->empresa->id)['roteamento']);
 
         Lottery::alwaysLose();
         $this->assertSame('dor_do_segmento', $experiment->suggest($this->empresa->id, AIService::ANGULOS, hasHook: true));
@@ -77,9 +77,9 @@ class AngleExperimentTest extends TestCase
 
     public function test_only_the_angles_that_passed_review_compete(): void
     {
-        $this->attempts('observacao', 30, replies: 20);
-        $this->attempts('dor_do_segmento', 30, replies: 5);
-        $this->attempts('roteamento', 30, replies: 1);
+        $this->attempts('observacao', AngleExperiment::MIN_SENDS, replies: 20);
+        $this->attempts('dor_do_segmento', AngleExperiment::MIN_SENDS, replies: 5);
+        $this->attempts('roteamento', AngleExperiment::MIN_SENDS, replies: 1);
         Lottery::alwaysLose();
 
         $this->assertSame('dor_do_segmento', app(AngleExperiment::class)->suggest($this->empresa->id, ['dor_do_segmento', 'roteamento'], hasHook: true));
@@ -118,12 +118,13 @@ class AngleExperimentTest extends TestCase
 
     public function test_a_segment_with_its_own_winner_follows_it_and_the_others_follow_the_empresa(): void
     {
-        $this->attempts('observacao', 30, replies: 25);
-        $this->attempts('dor_do_segmento', 30);
-        $this->attempts('roteamento', 30);
-        $this->attempts('dor_do_segmento', 30, replies: 20, segment: 'Barbearia');
-        $this->attempts('observacao', 30, replies: 1, segment: 'Barbearia');
-        $this->attempts('roteamento', 30, replies: 1, segment: 'Barbearia');
+        $min = AngleExperiment::MIN_SENDS;
+        $this->attempts('observacao', $min, replies: 25);
+        $this->attempts('dor_do_segmento', $min);
+        $this->attempts('roteamento', $min);
+        $this->attempts('dor_do_segmento', $min, replies: 20, segment: 'Barbearia');
+        $this->attempts('observacao', $min, replies: 1, segment: 'Barbearia');
+        $this->attempts('roteamento', $min, replies: 1, segment: 'Barbearia');
         $experiment = app(AngleExperiment::class);
         Lottery::alwaysLose();
 

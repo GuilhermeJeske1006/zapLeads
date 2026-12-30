@@ -33,17 +33,30 @@ class CasesPanel extends Component
 
     public function take(int $id, HandoffService $handoffs): void
     {
-        $handoffs->take($this->case($id), auth()->id());
+        $case = $this->case($id);
+        $handoffs->take($case, auth()->id());
+        $this->done($case, HandoffCase::EM_ATENDIMENTO, 'handoff.taken_toast');
     }
 
     public function resolve(int $id, HandoffService $handoffs): void
     {
-        $handoffs->close($this->case($id), HandoffCase::RESOLVIDO);
+        $case = $this->case($id);
+        $handoffs->close($case, HandoffCase::RESOLVIDO);
+        $this->done($case, HandoffCase::RESOLVIDO, 'handoff.resolved_toast');
     }
 
     public function handBack(int $id, HandoffService $handoffs): void
     {
-        $handoffs->close($this->case($id), HandoffCase::DEVOLVIDO);
+        $case = $this->case($id);
+        $handoffs->close($case, HandoffCase::DEVOLVIDO);
+        $this->done($case, HandoffCase::DEVOLVIDO, 'handoff.handed_back_toast');
+    }
+
+    private function done(HandoffCase $case, string $status, string $message): void
+    {
+        if ($case->wasChanged('status') && $case->status === $status) {
+            $this->dispatch('toast', type: 'success', message: __($message, ['protocolo' => $case->protocolo]));
+        }
     }
 
     public function render()
@@ -63,7 +76,7 @@ class CasesPanel extends Component
             ->latest('id')
             ->paginate(20);
 
-        return view('livewire.handoff.cases-panel', ['cases' => $cases]);
+        return view('livewire.handoff.cases-panel', ['cases' => $cases, 'country' => $empresa->country ?: 'BR']);
     }
 
     private function case(int $id): HandoffCase

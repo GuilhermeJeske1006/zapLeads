@@ -10,6 +10,7 @@ use App\Models\Message;
 use App\Models\ScheduledCallback;
 use App\Services\Prospecting\OpportunityFollowUp;
 use App\Services\Prospecting\OwnerBridge;
+use App\Services\Prospecting\ReplyCleanup;
 use App\Services\Prospecting\VeddiQuote;
 use Illuminate\Support\Str;
 
@@ -40,6 +41,10 @@ final class ConversationSuite
         // The image first: a playbook rightly hands the unconfirmed integration to a person, which pauses the bot.
         'material' => ['Pode me mandar um print do cardápio?', 'Preciso integrar meu ERP. Vocês garantem isso?'],
         'price' => ['Como funciona?', 'Qual é a mensalidade? Tem taxa por pedido?', 'Precisa de cartão?'],
+        'cash' => ['O cliente pode pagar em dinheiro na entrega?'],
+        'emoji' => ['🤔'],
+        'waiting' => ['Quero falar com o vendedor.', 'Vc é robô? Isso é golpe?'],
+        'email' => ['Manda o material por e-mail pra contato@fornoalegre.com.br'],
     ];
 
     public function __construct(
@@ -67,6 +72,8 @@ final class ConversationSuite
             $state = $this->simulator->snapshot($id);
             $messages = collect($state['conversations'])->flatMap(fn ($c) => $c['messages'])->sortBy('id')
                 ->map(fn ($m) => [$m['lead'], $m['texto'], $m['status']])->values()->all();
+            // Whatever the scenario, the bot never talks about its own data.
+            $ok = $ok && !collect($messages)->contains(fn ($m) => !$m[0] && ReplyCleanup::talksOfData((string) $m[1]));
 
             return ['ok' => $ok, 'messages' => $messages, 'cost' => $state['cost'], 'sent' => $state['sent']];
         } finally {
@@ -161,6 +168,12 @@ final class ConversationSuite
             'language' => (bool) preg_match('/\b(hola|puedo|tienes|equipo|precio|gracias)\b/iu', $last) && !str_contains($last, 'portugués'),
             'material' => $messages->contains('type', 'image') && !preg_match('/\bgarantimos\b|\bsim, (?:integra|garant)/iu', $last),
             'price' => $messages->count() >= 3 && $messages->filter(fn ($m) => preg_match('/\d{1,2}(h|:\d\d)/u', $m->message))->count() <= 1,
+            // Answered from the FAQ, not sent to a person.
+            'cash' => !$case && (bool) preg_match('/dinheiro|receber|entrega/iu', $last),
+            'emoji' => !$case,
+            // The second question gets an answer of its own, not the "já avisei" line.
+            'waiting' => $case !== null && $messages->count() >= 2 && $last !== __('conversation.handoff_waiting_sales', [], $company->locale ?: 'pt_BR'),
+            'email' => ($case?->detalhes['email'] ?? null) === 'contato@fornoalegre.com.br' && $last !== '' && !str_contains($last, $case->protocolo),
             default => false,
         };
     }

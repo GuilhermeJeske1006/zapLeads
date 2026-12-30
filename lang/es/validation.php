@@ -148,6 +148,8 @@ return [
     'ulid' => 'El campo :attribute debe ser un ULID válido.',
     'uuid' => 'El campo :attribute debe ser un UUID válido.',
 
-    'attributes' => [],
+    'attributes' => [
+        'newMessage' => 'mensaje',
+    ],
 ];
 

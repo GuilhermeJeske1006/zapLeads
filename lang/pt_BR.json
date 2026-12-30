@@ -36,5 +36,11 @@
     "Hello!": "Olá!",
     "Regards,": "Atenciosamente,",
     "If you're having trouble clicking the \":actionText\" button, copy and paste the URL below\ninto your web browser:": "Se o botão \":actionText\" não funcionar, copie e cole o endereço abaixo no seu navegador:",
-    "All rights reserved.": "Todos os direitos reservados."
+    "All rights reserved.": "Todos os direitos reservados.",
+    "Showing": "Mostrando",
+    "to": "a",
+    "of": "de",
+    "results": "resultados",
+    "Pagination Navigation": "Navegação de páginas",
+    "Go to page :page": "Ir para a página :page"
 }

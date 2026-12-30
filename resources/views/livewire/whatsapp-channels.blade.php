@@ -307,7 +307,7 @@
         <div class="border-t border-gray-800 pt-5 space-y-3">
             <h4 class="text-sm font-medium text-gray-300">{{ __('messages.whatsapp_channels_list') }}</h4>
 
-            <div class="overflow-x-auto">
+            <div class="relative overflow-x-auto">
                 <table class="ui-table ui-table-compact">
                     <thead>
                         <tr>

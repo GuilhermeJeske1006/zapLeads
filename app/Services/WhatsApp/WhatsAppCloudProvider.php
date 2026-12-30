@@ -23,6 +23,9 @@ use InvalidArgumentException;
  */
 class WhatsAppCloudProvider implements WhatsAppProvider
 {
+    /** Meta's "slow down": app, account, throughput, spam and pair rate limits. Nothing was sent. */
+    private const RATE_LIMIT_CODES = ['4', '80007', '130429', '131048', '131056'];
+
     public function sendText(WhatsAppChannel $channel, string $to, string $text, string $messageId): array
     {
         $data = $this->request($channel, 'POST', $this->endpoint($channel, '/messages'), [
@@ -383,7 +386,15 @@ class WhatsAppCloudProvider implements WhatsAppProvider
         if (!$response->successful() || !is_array($json)) {
             $errCode = is_array($json) ? (string) ($json['error']['code'] ?? $response->status()) : (string) $response->status();
             $errMsg = is_array($json) ? (string) ($json['error']['message'] ?? 'HTTP error') : 'HTTP error';
-            throw new WuzapiException("WhatsApp Cloud API error ({$errCode}): {$errMsg}", $errCode, $response->status());
+            // Read as the job reads WuzAPI's: a server error may have sent it, a rate limit is tried again.
+            $reading = match (true) {
+                in_array($response->status(), [500, 502, 503, 504], true)                 => 'server_unavailable',
+                $response->status() === 429, in_array($errCode, self::RATE_LIMIT_CODES, true) => 'rate_limited',
+                default                                                                   => $errCode,
+            };
+            $retryAfter = $response->header('Retry-After');
+            throw new WuzapiException("WhatsApp Cloud API error ({$errCode}): {$errMsg}", $reading, $response->status(),
+                retryAfter: is_numeric($retryAfter) ? (int) $retryAfter : null);
         }
 
         return $json;

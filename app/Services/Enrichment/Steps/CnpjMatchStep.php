@@ -34,6 +34,14 @@ class CnpjMatchStep implements EnrichmentStep
             default => $this->matcher->unavailable ? 'unavailable' : 'not_found',
         }, source: $result->metodo);
 
+        // A confirmed company is only replaced by another one found, never downgraded by a less sure
+        // run. leads.cnpj only holds a confirmed one, so this also heals leads downgraded before.
+        if ($lead->cnpj && $result->status !== CnpjMatchResult::ENCONTRADO) {
+            $lead->fill(['cnpj_match_status' => CnpjMatchResult::ENCONTRADO, 'cnpj_candidatos' => null]);
+
+            return;
+        }
+
         $lead->fill([
             'cnpj_match_status' => $result->status,
             'cnpj_match_metodo' => $result->metodo,
@@ -41,7 +49,6 @@ class CnpjMatchStep implements EnrichmentStep
             'cnpj_candidatos' => $result->candidatos ?: null,
         ]);
 
-        // Otherwise a CNPJ found earlier stays: one search doesn't undo another.
         if ($result->status === CnpjMatchResult::ENCONTRADO) {
             $lead->cnpj = $result->cnpj;
         }

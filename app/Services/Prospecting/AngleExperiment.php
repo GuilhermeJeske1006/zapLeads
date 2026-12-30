@@ -21,7 +21,7 @@ use Illuminate\Support\Lottery;
  */
 class AngleExperiment
 {
-    public const MIN_SENDS = 30;
+    public const MIN_SENDS = 100;
 
     /** Percent of suggestions that try an angle other than the winner. */
     public const EXPLORATION = 20;

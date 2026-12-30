@@ -198,7 +198,7 @@ class SimulatorPanel extends Component
     public function executarTeste(ConversationSuite $suite, string $key): array
     {
         abort_unless(config('simulator.enabled') && isset(ConversationSuite::CASES[$key]), 404);
-        set_time_limit(240);
+        $this->allowSeconds(240);
         try {
             return $suite->run($this->empresa(), $key, $this->channelId);
         } catch (\Throwable $error) {
@@ -249,7 +249,7 @@ class SimulatorPanel extends Component
     private function act(Closure $action): void
     {
         $this->erro = null;
-        set_time_limit(180);
+        $this->allowSeconds(180);
 
         try {
             $action($this->empresa());
@@ -260,6 +260,14 @@ class SimulatorPanel extends Component
             $this->erro = __('simulator.failed', ['erro' => $e->getMessage()]);
         } finally {
             $this->eventos = array_slice([...app(SimulatorLog::class)->flush(), ...$this->eventos], 0, 30);
+        }
+    }
+
+    /** Longer for the paid calls of a web request. A console process (tests) has no limit to raise. */
+    private function allowSeconds(int $seconds): void
+    {
+        if (!app()->runningInConsole()) {
+            set_time_limit($seconds);
         }
     }
 }

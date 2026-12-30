@@ -289,8 +289,9 @@
                     @forelse ($leads as $lead)
                         @php
                             $ai = $lead->ai_insights ?? [];
-                            $selectable = $lead->status === 'novo' && $lead->telefone_e164 && !$lead->isOptedOut();
-                            $waLink = \App\Support\Phone::waMeLink($lead->telefone, $empresa->country);
+                            $blocked = $lead->isOptedOut() || in_array($lead->telefone_e164, $blockedPhones, true);
+                            $selectable = $lead->status === 'novo' && $lead->telefone_e164 && !$blocked;
+                            $waLink = $blocked ? null : \App\Support\Phone::waMeLink($lead->telefone, $empresa->country);
                             $hint = $ai['gancho'] ?? $ai['match_motivo'] ?? null;
                         @endphp
                         <li wire:key="result-{{ $lead->id }}" class="flex items-start gap-3 px-4 sm:px-5 py-3 hover:bg-gray-800/30">
@@ -310,6 +311,9 @@
                                         <x-lead-status :status="$lead->status" />
                                     @endif
                                 </div>
+                                @if ($blocked)
+                                    <p class="text-xs text-amber-300 mt-0.5">{{ __('Pediu para não receber mensagens') }}</p>
+                                @endif
                                 @if ($hint)
                                     <p class="text-xs text-gray-300 mt-0.5 line-clamp-2">{{ $hint }}</p>
                                 @endif

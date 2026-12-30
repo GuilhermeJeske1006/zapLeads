@@ -20,6 +20,9 @@ final class EnrichmentContext
     /** WhatsApp check (WhatsAppCheckStep), by E.164. @var array<string, array{tem: bool, business_name: ?string}> */
     public array $whatsapp = [];
 
+    /** Numbers the lead's people just passed on: an approached lead may move to one of them. @var list<string> */
+    public array $referred = [];
+
     public ?string $discarded = null;
 
     /** Per-run diagnostics contain codes and sources, never provider errors or credentials. */

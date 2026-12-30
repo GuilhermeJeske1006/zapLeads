@@ -38,9 +38,9 @@ class MapboxPlacesProvider implements PlacesProviderInterface
                 'limit' => 25,
             ]);
 
-            if (in_array($resp->status(), [401, 403], true)) {
+            if ($resp->failed()) {
                 Log::warning('MapboxPlacesProvider nearbySearch rejected', ['keyword' => $keyword, 'status' => $resp->status()]);
-                throw new PlacesProviderException((string) ($resp->json('message') ?: "HTTP {$resp->status()}"));
+                throw new PlacesProviderException((string) ($resp->json('message') ?: "HTTP {$resp->status()}"), $resp->status());
             }
 
             $json = $resp->json();
@@ -72,7 +72,7 @@ class MapboxPlacesProvider implements PlacesProviderInterface
             throw $e;
         } catch (\Throwable $e) {
             Log::warning('MapboxPlacesProvider nearbySearch failed', ['keyword' => $keyword, 'error' => $e->getMessage()]);
-            return ['places' => [], 'next_page_token' => null];
+            throw new PlacesProviderException($e->getMessage(), previous: $e);
         }
     }
 

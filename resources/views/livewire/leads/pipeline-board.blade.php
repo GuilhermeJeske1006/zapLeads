@@ -1,4 +1,6 @@
-<div class="space-y-4">
+<div class="space-y-4"
+     x-on:confirmar-etapa.window="window.appConfirm({ message: $event.detail.message, tone: 'danger' })
+         .then((ok) => ok ? $wire.moverPara($event.detail.id, $event.detail.status) : $wire.cancelarMover())">
     <div class="flex flex-wrap items-end gap-3">
         <div class="flex-1 min-w-48">
             <label for="pipeline-busca" class="ui-label">{{ __('messages.search_by_name') }}</label>
@@ -35,7 +37,7 @@
                         <li wire:key="pipeline-empty-{{ $status }}" wire:sort:ignore class="px-2 py-6 text-xs text-center text-gray-400">{{ __('messages.pipeline_column_empty') }}</li>
                     @endif
                     @foreach ($leads as $lead)
-                        <li wire:key="pipeline-{{ $lead->id }}" wire:sort:item="{{ $lead->id }}"
+                        <li wire:key="pipeline-{{ $lead->id }}-{{ $revisao }}" wire:sort:item="{{ $lead->id }}"
                             class="bg-gray-800/70 border border-gray-700/60 rounded-xl p-3 cursor-grab active:cursor-grabbing">
                             <div class="flex items-start justify-between gap-2">
                                 <button type="button" wire:click="$dispatch('open-lead-dossier', { id: {{ $lead->id }} })"
@@ -57,7 +59,7 @@
 
                             <div class="mt-2" wire:sort:ignore>
                                 <label for="pipeline-move-{{ $lead->id }}" class="sr-only">{{ __('messages.move_lead_to', ['nome' => $lead->nome]) }}</label>
-                                <select id="pipeline-move-{{ $lead->id }}" wire:change="moverPara({{ $lead->id }}, $event.target.value)"
+                                <select id="pipeline-move-{{ $lead->id }}" wire:change="pedirMover({{ $lead->id }}, $event.target.value)"
                                         class="ui-control ui-control-sm">
                                     @foreach (\App\Models\Lead::STATUSES as $value => $meta)
                                         <option value="{{ $value }}" @selected($value === $status)>

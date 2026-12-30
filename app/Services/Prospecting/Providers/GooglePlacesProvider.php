@@ -25,8 +25,8 @@ class GooglePlacesProvider implements PlacesProviderInterface
         try {
             return app(UsageMeter::class)->paid((float) config('costs.google_places.text_search_enterprise'),
                 fn () => $this->searchBudgeted($lat, $lng, $radiusMeters, $keyword, $pageToken));
-        } catch (\App\Services\Costs\BudgetExceeded) {
-            return ['places' => [], 'next_page_token' => null];
+        } catch (\App\Services\Costs\BudgetExceeded $e) {
+            throw new PlacesProviderException($e->getMessage(), previous: $e);
         }
     }
 
@@ -59,12 +59,7 @@ class GooglePlacesProvider implements PlacesProviderInterface
                     'error'   => $resp->json('error.message'),
                 ]);
 
-                // Key blocked for the Places API, invalid or without billing: every call will fail the same way.
-                if (in_array($resp->status(), [401, 403], true)) {
-                    throw new PlacesProviderException((string) ($resp->json('error.message') ?: "HTTP {$resp->status()}"));
-                }
-
-                return $empty;
+                throw new PlacesProviderException((string) ($resp->json('error.message') ?: "HTTP {$resp->status()}"), $resp->status());
             }
 
             // Phone, site and rating in the field mask make every page an Enterprise request.
@@ -110,7 +105,7 @@ class GooglePlacesProvider implements PlacesProviderInterface
                 'keyword' => $keyword,
                 'error'   => $e->getMessage(),
             ]);
-            return $empty;
+            throw new PlacesProviderException($e->getMessage(), previous: $e);
         }
     }
 

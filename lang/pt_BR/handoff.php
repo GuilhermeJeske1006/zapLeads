@@ -55,5 +55,14 @@ return [
     'detalhe_objecao' => 'Objeção',
     'detalhe_preferencia' => 'Preferência',
     'detalhe_proximo_passo' => 'Próximo passo',
+    'detalhe_email' => 'E-mail',
+    'refused_waiting' => 'Contato recusou depois do repasse: não insistir.',
     'team_header' => 'Caso :protocolo: :motivo',
+
+    'taken_toast' => 'Caso :protocolo assumido.',
+    'resolved_toast' => 'Caso :protocolo resolvido.',
+    'handed_back_toast' => 'Caso :protocolo devolvido ao bot.',
+    'resolve_confirm' => 'Marcar o caso :protocolo como resolvido? A conversa volta para o bot.',
+    'hand_back_confirm' => 'Devolver o caso :protocolo ao bot? Ele volta a responder esta conversa.',
+    'team_not_told' => 'O aviso à equipe não saiu: avise quem vai atender.',
 ];

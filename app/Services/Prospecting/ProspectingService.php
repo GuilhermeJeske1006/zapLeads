@@ -152,9 +152,9 @@ class ProspectingService
             return $this->completeSearch($search, $leads);
         } catch (PlacesProviderException $e) {
             // Without this the search would end "done" with 0 results and no hint why.
-            Log::error('ProspectingService places key refused', ['empresa_id' => $empresa->id, 'provider' => $this->places->name(), 'error' => $e->getMessage()]);
+            Log::error('ProspectingService places provider failed', ['empresa_id' => $empresa->id, 'provider' => $this->places->name(), 'error' => $e->getMessage()]);
 
-            return $this->fail($search, 'messages.search_error_places_denied');
+            return $this->fail($search, $e->refused() ? 'messages.search_error_places_denied' : 'messages.search_failed_generic');
         } catch (\Throwable $e) {
             Log::error('ProspectingService run failed', ['empresa_id' => $empresa->id, 'error' => $e->getMessage()]);
 
@@ -205,12 +205,24 @@ class ProspectingService
         $collected = [];
         $phones = $known['phones'] ?? [];
         $maxPages = $known !== null && $this->places instanceof CategorySearchProvider ? self::MAX_PAGES_NEW_ONLY : self::MAX_PAGES;
+        $unavailable = null;
 
         for ($round = 0; $round < $maxPages && $pageTokens && count($collected) < $maxResults; $round++) {
             $pages = [];
 
             foreach ($pageTokens as $keyword => $token) {
-                $page = $this->places->nearbySearch($center['lat'], $center['lng'], $radiusMeters, (string) $keyword, $token);
+                try {
+                    $page = $this->places->nearbySearch($center['lat'], $center['lng'], $radiusMeters, (string) $keyword, $token);
+                } catch (PlacesProviderException $e) {
+                    if ($e->refused()) {
+                        throw $e;
+                    }
+                    // The other keywords may still answer.
+                    $unavailable = $e;
+                    unset($pageTokens[$keyword]);
+
+                    continue;
+                }
                 $pages[] = $page['places'];
 
                 if ($page['next_page_token']) {
@@ -246,6 +258,11 @@ class ProspectingService
                     break;
                 }
             }
+        }
+
+        // Nothing because the provider failed is not "there is nothing there".
+        if ($collected === [] && $unavailable !== null) {
+            throw $unavailable;
         }
 
         return array_values($collected);
@@ -309,18 +326,24 @@ class ProspectingService
             ->where('external_id', $externalId)
             ->first();
 
+        // Postgres refuses what doesn't fit the column, and the business would be lost.
+        $phone = (string) ($place['phone'] ?? '');
+        if (mb_strlen($phone) > 20) {
+            $phone = Phone::canonical($phone, $empresa->country ?? 'BR') ?? mb_substr($phone, 0, 20);
+        }
+
         $payload = [
             'prospecting_search_id' => $search->id,
-            'nome' => (string) ($place['name'] ?? '—'),
-            'telefone' => (string) ($place['phone'] ?? ''),
+            'nome' => mb_substr((string) ($place['name'] ?? '—'), 0, 255),
+            'telefone' => $phone,
             'source' => 'internet',
             'external_source' => $source,
             'external_id' => $externalId,
             'latitude' => $lat,
             'longitude' => $lng,
             'cidade' => $searchCity,
-            'endereco' => $place['address'] ?? null,
-            'website' => $place['website'] ?? null,
+            'endereco' => isset($place['address']) ? mb_substr($place['address'], 0, 255) : null,
+            'website' => isset($place['website']) ? mb_substr($place['website'], 0, 255) : null,
             'distancia_km' => round($distKm, 2),
             'is_nearby' => $isNearby,
         ];
@@ -350,8 +373,10 @@ class ProspectingService
 
         if ($lead) {
             // Refreshes the place data but keeps what was learned about the lead (AI insights, and the
-            // primary contact chosen by enrichment, which may not be Google's number).
-            if ($lead->enriched_at) {
+            // primary contact chosen by enrichment, which may not be Google's number). A number that
+            // was drafted for or written to stays, and a place without one erases nothing.
+            if ($lead->enriched_at || $phone === '' || ($lead->telefone_e164
+                && (LeadQuality::messaged($lead) || $lead->outreachDrafts()->exists()))) {
                 unset($payload['telefone']);
             }
             $lead->update($payload + ['ai_insights' => array_merge($lead->ai_insights ?? [], $placeInsights)]);

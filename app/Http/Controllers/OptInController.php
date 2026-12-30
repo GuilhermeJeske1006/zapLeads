@@ -47,7 +47,7 @@ class OptInController extends Controller
             'aceite' => 'accepted',
             'marketing' => 'nullable|boolean',
             'versao' => ['required', Rule::in([config('prospecting.optin_text_version')])],
-        ]);
+        ], ['aceite.accepted' => __('autonomy.optin_accept_required')]);
 
         $phone = Phone::canonical($data['telefone'], $empresa->country ?: 'BR');
         if (!$phone || Phone::isLid($phone)) {

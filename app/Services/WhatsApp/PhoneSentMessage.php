@@ -7,6 +7,7 @@ use App\Models\Lead;
 use App\Models\Message;
 use App\Models\OutreachDraft;
 use App\Models\WhatsAppChannel;
+use App\Services\Prospecting\OutreachService;
 use App\Support\Phone;
 use Illuminate\Support\Facades\DB;
 
@@ -50,7 +51,8 @@ class PhoneSentMessage
             ]
         );
 
-        $handOff = !$channel->isManual() && !$this->isHandSentOutreach($empresa->id, $text);
+        $handSentOutreach = $this->isHandSentOutreach($empresa->id, $text);
+        $handOff = !$channel->isManual() && !$handSentOutreach;
 
         $message = DB::transaction(function () use ($conversation, $channel, $text, $providerMessageId, $handOff) {
             $conversation = Conversation::lockForUpdate()->findOrFail($conversation->id);
@@ -81,8 +83,14 @@ class PhoneSentMessage
             return $message;
         });
 
-        if ($message !== null && !$channel->isManual()) {
-            $this->leadOf($conversation)?->markApproached();
+        if ($message !== null && ($lead = $this->leadOf($conversation))) {
+            if (!$channel->isManual()) {
+                $lead->markApproached();
+            }
+            // Someone already wrote to them: the queued cold introduction would arrive as a second one.
+            if (!$handSentOutreach) {
+                app(OutreachService::class)->cancelColdFirstMessage($lead);
+            }
         }
 
         return $message;

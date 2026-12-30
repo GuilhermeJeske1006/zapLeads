@@ -41,6 +41,10 @@ class Message extends Model
         '131047'             => 'messages.error_63016',
         '63024'              => 'messages.error_63024',
         '63049'              => 'messages.error_63049',
+        'operation_paused'   => 'messages.error_operation_paused',
+        'reachout_timelock'  => 'messages.error_reachout_timelock',
+        'message_capped'     => 'messages.error_message_capped',
+        'server_rejected'    => 'messages.error_server_rejected',
     ];
 
     /** Delivery only moves forward; "failed" is ranked below everything, so a late "sent" still wins. */

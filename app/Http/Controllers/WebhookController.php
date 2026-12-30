@@ -53,7 +53,8 @@ class WebhookController extends Controller
     public function twilio(Request $request): Response
     {
         $payload = $request->all();
-        Log::info('Twilio Webhook received', $payload);
+        // Ids and status only: the payload carries the contact's phone, name and message (LGPD).
+        Log::info('Twilio Webhook received', array_intersect_key($payload, array_flip(['MessageSid', 'MessageStatus', 'SmsStatus', 'ErrorCode'])));
 
         $status     = $payload['MessageStatus'] ?? $payload['SmsStatus'] ?? null;
         $messageSid = $payload['MessageSid'] ?? null;

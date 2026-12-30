@@ -64,11 +64,19 @@ final class ConversationActions
     public static function wantsToBuy(string $text): bool
     {
         $input = Str::lower(Str::ascii(Str::squish($text)));
-        $verb = '(?:contratar|assinar|(?:fechar|comprar) (?:o plano|a assinatura|o sistema|negocio|contrato|com voces|com vcs))';
+        // Hiring staff is not signing up.
+        $hire = 'contratar(?! (?:(?:um|uma|mais|outro|outra) )*(?:motoboy|entregador|funcionari|garco|atendente|cozinheir|pizzaiol|chapeiro|ajudante|pessoa|gente|alguem|caixa))';
+        $verb = '(?:' . $hire . '|assinar|(?:fechar|comprar) (?:o plano|a assinatura|o sistema|negocio|contrato|com voces|com vcs))';
 
-        return preg_match('/\b(?:nao|nem|se eu|se a gente|antes de)\b[^.!?,]{0,25}' . $verb . '\b/', $input) !== 1
-            && preg_match('/\b(?:quero|queremos|vou|vamos|bora|desejo|gostaria de|como (?:eu )?(?:faco|faz) (?:para|pra))(?: ja)? ' . $verb . '\b'
-                . '|\blink (?:pra |para |de )(?:contratar|assinar|assinatura|contratacao)\b/', $input) === 1;
+        if (preg_match('/\b(?:nao|nem|se eu|se a gente|antes de)\b[^.!?,]{0,25}(?:' . $verb . '|fechar)\b/', $input)) {
+            return false;
+        }
+
+        return preg_match('/\b(?:quero|queremos|quiero|vou|vamos|bora|desejo|gostaria de|como (?:eu )?(?:faco|faz) (?:para|pra))(?: ja| sim| mesmo)* ' . $verb . '\b'
+                . '|\blink (?:pra |para |de )(?:contratar|assinar|assinatura|contratacao)\b/', $input) === 1
+            // A bare "vamos fechar", unless it's the shop closing for the day.
+            || (preg_match('/\b(?:quero|queremos|vamos|bora)(?: ja| sim)? fechar\s*(?:[.!]|$)/', $input) === 1
+                && !preg_match('/\b(?:hoje|amanha|domingo|feriado)\b/', $input));
     }
 
     private function registration(Empresa $company, string $input, callable $say): ?array

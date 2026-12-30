@@ -11,6 +11,7 @@ use App\Jobs\UpdateLeadMemoryJob;
 use App\Models\ContactPermission;
 use App\Models\Conversation;
 use App\Models\Empresa;
+use App\Models\HandoffCase;
 use App\Models\Lead;
 use App\Models\LeadAssignment;
 use App\Models\Message;
@@ -19,7 +20,9 @@ use App\Models\OutreachDraft;
 use App\Models\SequenceEnrollment;
 use App\Models\WhatsAppChannel;
 use App\Notifications\ProspectNeedsYou;
+use App\Services\Autopilot\OwnerWhatsAppNotifier;
 use App\Services\Costs\UsageMeter;
+use App\Services\Handoff\HandoffService;
 use App\Services\Prospecting\ContactPermissionService;
 use App\Services\Prospecting\ContactRoleReader;
 use App\Services\Prospecting\ConversationActions;
@@ -294,7 +297,15 @@ class InboundMessageService
     {
         $conversation = $message->conversation;
         $empresa = $conversation?->empresa;
-        if (!$empresa || $conversation->whatsappChannel?->isManual() || $conversation->status === 'blocked') {
+        if (!$empresa || $conversation->whatsappChannel?->isManual()) {
+            return;
+        }
+        if ($conversation->status === 'blocked') {
+            // Already stopped, and now asking to have the data erased: a person still has to see it.
+            if (OptOutDetector::asksErasure((string) $message->message)) {
+                $this->openPrivacyCase($conversation);
+            }
+
             return;
         }
 
@@ -394,12 +405,7 @@ class InboundMessageService
         }
     }
 
-    /**
-     * Records the opt-out of the number, if that's what $text asks. "Não tenho interesse" ends
-     * prospecting and campaigns; with a meeting booked, the meeting and its reminders stay and the
-     * conversation stays open for it. "Pare de mandar" blocks every message: a booked meeting is
-     * not cancelled behind the contact's back, the owner is told to decide.
-     */
+    /** Records the opt-out of the number, if that's what $text asks. */
     private function checkOptOut(Empresa $empresa, Conversation $conversation, string $text, bool $manual = false): bool
     {
         $kind = $this->optOut->kind($text, classify: !$manual);
@@ -407,6 +413,45 @@ class InboundMessageService
             return false;
         }
 
+        $privacy = !$manual && OptOutDetector::asksErasure($text) ? $this->openPrivacyCase($conversation) : null;
+        $this->stop($conversation, $kind, confirm: !$manual, privacy: $privacy);
+
+        return true;
+    }
+
+    /** A request about personal data becomes a case someone has to take. Never fails the opt-out. */
+    private function openPrivacyCase(Conversation $conversation): ?HandoffCase
+    {
+        $reason = 'Pediu a exclusão dos dados pessoais.';
+        try {
+            if ($lead = ContactRoleReader::leadOf($conversation)) {
+                $case = $this->outreach->askForHuman($conversation, $lead, $reason, 'privacidade');
+            } else {
+                $conversation->requestHuman();
+                $case = app(HandoffService::class)->open($conversation, 'privacidade', $reason);
+                app(OwnerWhatsAppNotifier::class)->notifyHumanNeeded($conversation->empresa, $conversation, null, $case ? "{$case->protocolo} {$reason}" : $reason);
+            }
+            // A case already open for another reason is now about the data.
+            $case?->update(['motivo' => 'privacidade']);
+
+            return $case;
+        } catch (\Throwable $e) {
+            Log::warning('Privacy case not opened', ['conversation_id' => $conversation->id, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    /**
+     * Stops messaging the conversation's number. "Não tenho interesse" (STOP_MARKETING) ends
+     * prospecting and campaigns; with a meeting booked, the meeting and its reminders stay and the
+     * conversation stays open for it. "Pare de mandar" blocks every message: a booked meeting is
+     * not cancelled behind the contact's back, the owner is told to decide. With $privacy (the data
+     * erasure case) every purpose is revoked and the confirmation carries its protocol.
+     */
+    public function stop(Conversation $conversation, string $kind = OptOutDetector::STOP_ALL, bool $confirm = true, ?HandoffCase $privacy = null): void
+    {
+        $empresa = $conversation->empresa;
         // Every lead of this empresa with the number, whatever format it was saved in. A hidden
         // number matches none by phone (a null E.164 would match every lead without one).
         $leads = Lead::where('empresa_id', $empresa->id)
@@ -417,14 +462,16 @@ class InboundMessageService
         $leadIds = $leads->pluck('id');
 
         // Before recording it: afterwards nothing can be sent to the number.
-        if (!$manual) {
-            $this->confirmOptOut($empresa, $conversation);
+        if ($confirm) {
+            $this->confirmOptOut($empresa, $conversation, $privacy);
         }
 
         if ($conversation->telefone_e164) {
-            $this->permissions->revoke($empresa->id, $conversation->telefone_e164, $kind === OptOutDetector::STOP_ALL
-                ? [...ContactPermission::COMMERCIAL_PURPOSES, ContactPermission::PURPOSE_SUPPORT]
-                : ContactPermission::COMMERCIAL_PURPOSES);
+            $this->permissions->revoke($empresa->id, $conversation->telefone_e164, match (true) {
+                $privacy !== null => null,
+                $kind === OptOutDetector::STOP_ALL => [...ContactPermission::COMMERCIAL_PURPOSES, ContactPermission::PURPOSE_SUPPORT],
+                default => ContactPermission::COMMERCIAL_PURPOSES,
+            });
         }
 
         Lead::whereKey($leadIds)->whereNull('opted_out_at')->update(['opted_out_at' => now()]);
@@ -451,14 +498,15 @@ class InboundMessageService
         // Prospects asking to stop hurt the number's quality: the channels that approached them are checked.
         $channelIds = OutreachAttempt::whereIn('lead_id', $leadIds)->whereNotNull('whatsapp_channel_id')->distinct()->pluck('whatsapp_channel_id');
         WhatsAppChannel::whereKey($channelIds)->get()->each(fn (WhatsAppChannel $channel) => $this->health->checkOptOutRate($channel));
-
-        return true;
     }
 
-    private function confirmOptOut(Empresa $empresa, Conversation $conversation): void
+    private function confirmOptOut(Empresa $empresa, Conversation $conversation, ?HandoffCase $privacy): void
     {
         $locale = $empresa->locale ?: 'pt_BR';
         $text = __('messages.opt_out_confirmation', [], $locale);
+        if ($privacy) {
+            $text = implode("\n", [__('conversation.privacy', [], $locale), $text, app(HandoffService::class)->contactLine($privacy, $conversation)]);
+        }
 
         // Created first: its id makes the send idempotent and lets the status webhooks find it.
         $message = Message::create([

@@ -18,7 +18,10 @@ class CheckWhatsAppChannels extends Command
         $synced = $linker->syncAll();
         $this->info($synced === null ? 'WuzAPI instances not read (no WUZAPI_BASE_URL).' : "Channels synced from WuzAPI: {$synced}.");
 
-        WhatsAppChannel::where('ativo', true)->whereNull('prospeccao_pausada_em')->each(fn (WhatsAppChannel $channel) => $health->checkOptOutRate($channel));
+        WhatsAppChannel::where('ativo', true)->whereNull('prospeccao_pausada_em')->each(function (WhatsAppChannel $channel) use ($health) {
+            $health->checkOptOutRate($channel);
+            $health->checkDeliveryRate($channel);
+        });
 
         $paused = WhatsAppChannel::whereNotNull('prospeccao_pausada_em')->count();
         $this->info("Channels with prospecting paused: {$paused}.");

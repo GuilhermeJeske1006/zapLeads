@@ -131,8 +131,12 @@ class AutonomousOperationsTest extends TestCase
         }
         $this->assertDatabaseCount('api_budget_reservations', 1);
         Http::fake();
-        $result = $meter->within(['empresa_id' => $empresa->id], fn () => (new GooglePlacesProvider('test'))->nearbySearch(-26.9, -49, 5000, 'salão'));
-        $this->assertSame([], $result['places']);
+        try {
+            $meter->within(['empresa_id' => $empresa->id], fn () => (new GooglePlacesProvider('test'))->nearbySearch(-26.9, -49, 5000, 'salão'));
+            $this->fail('A page over budget is not an empty one.');
+        } catch (\App\Services\Prospecting\Providers\PlacesProviderException $e) {
+            $this->assertFalse($e->refused());
+        }
         Http::assertNothingSent();
     }
 

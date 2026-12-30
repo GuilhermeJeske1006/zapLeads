@@ -54,19 +54,28 @@ class DailyLimitTest extends TestCase
 
     public function test_saturday_afternoon_and_sunday_wait_for_monday(): void
     {
-        $this->travelToLocal('2026-10-10 13:00'); // Saturday afternoon
-        $this->assertSame('2026-10-12 09', $this->nextLocalSlot()->format('Y-m-d H'));
+        // The week after 12 October, a national holiday.
+        $this->travelToLocal('2026-10-17 13:00'); // Saturday afternoon
+        $this->assertSame('2026-10-19 09', $this->nextLocalSlot()->format('Y-m-d H'));
 
-        $this->travelToLocal('2026-10-11 10:00'); // Sunday
-        $this->assertSame('2026-10-12 09', $this->nextLocalSlot()->format('Y-m-d H'));
+        $this->travelToLocal('2026-10-18 10:00'); // Sunday
+        $this->assertSame('2026-10-19 09', $this->nextLocalSlot()->format('Y-m-d H'));
     }
 
     public function test_sends_on_the_same_channel_are_spaced(): void
     {
         $this->travelToLocal('2026-10-06 10:00');
+        $this->scheduleOn('2026-10-06 10:00', 1);
+
+        $this->assertBetweenTimes('10:00:45', '10:02:00', $this->nextLocalSlot());
+    }
+
+    public function test_a_send_booked_for_later_does_not_hold_back_the_earlier_free_time(): void
+    {
+        $this->travelToLocal('2026-10-06 10:00');
         $this->scheduleOn('2026-10-06 10:30', 1);
 
-        $this->assertBetweenTimes('10:30:45', '10:32:00', $this->nextLocalSlot());
+        $this->assertSame('10:00:00', $this->nextLocalSlot()->format('H:i:s'));
     }
 
     public function test_free_slot_during_business_hours_is_now(): void

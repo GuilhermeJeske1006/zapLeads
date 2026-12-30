@@ -6,6 +6,7 @@ use App\Models\ProspectingSearch;
 use App\Services\Receita\ReceitaImporter;
 use App\Services\Receita\RegistryName;
 use App\Support\NomeNormalizer;
+use App\Support\Phone;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -95,7 +96,13 @@ class ReceitaProspecting
                 $lead = DB::transaction(function () use ($search, $row, $coverage, $cidade) {
                     // Serialize discovery with other searches of this tenant, including job retries.
                     $search->empresa()->lockForUpdate()->firstOrFail();
+                    $phone = $row->telefone1 ?: $row->telefone2 ?: '';
                     $lead = $search->empresa->leads()->where('cnpj', $row->cnpj)->first();
+                    // A number the empresa already has is that lead (customer, discarded, in conversation).
+                    if (! $lead && ($e164 = Phone::canonical($phone, 'BR'))) {
+                        $lead = $search->empresa->leads()->where('telefone_e164', $e164)
+                            ->whereIn('source', ['internet', 'manual'])->orderBy('id')->first();
+                    }
                     if ($lead) {
                         if (! empty($search->filtros['apenas_novos'])) {
                             return null;
@@ -109,7 +116,7 @@ class ReceitaProspecting
                         'prospecting_search_id' => $search->id,
                         'source' => 'internet', 'external_source' => 'receita', 'external_id' => $row->cnpj,
                         'nome' => RegistryName::clean($row->nome_fantasia) ?: RegistryName::clean($row->razao_social) ?: $row->cnpj,
-                        'telefone' => $row->telefone1 ?: $row->telefone2 ?: '',
+                        'telefone' => $phone,
                         'cidade' => $cidade,
                         'endereco' => collect([$row->logradouro, $row->numero, $row->bairro,
                             $cidade.' - '.$row->uf, $row->cep, 'Brasil'])->filter()->join(', '),

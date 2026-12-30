@@ -53,6 +53,27 @@ class AutopilotPanel extends Component
         unset($this->taskResolutions[$id], $this->taskNextDates[$id]);
     }
 
+    /** A person closes a pending item without a follow-up; the routine doesn't open it again. */
+    public function dispensarPendencia(int $id): void
+    {
+        $this->dispensar(fn ($query) => $query->whereKey($id));
+    }
+
+    public function dispensarPendencias(string $kind): void
+    {
+        $this->dispensar(fn ($query) => $query->where('kind', $kind));
+    }
+
+    private function dispensar(\Closure $scope): void
+    {
+        $count = $scope(\App\Models\OpportunityTask::where('empresa_id', $this->empresa->id)
+            ->where('status', 'open')->where('dono', \App\Models\OpportunityTask::DONO_HUMANO))
+            ->update(['status' => 'dismissed', 'completed_at' => now()]);
+
+        $this->resetPage('opportunityPage');
+        $this->dispatch('toast', type: 'success', message: trans_choice('messages.tasks_dismissed', $count, ['count' => $count]));
+    }
+
     public int $silencioCutucar = 15;
     public int $silencioAvisar = 60;
     public string $botStart = '';
@@ -156,6 +177,7 @@ class AutopilotPanel extends Component
     {
         $control->pause($this->empresa);
         $this->empresa->refresh();
+        $this->dispatch('toast', type: 'success', message: __('messages.operation_paused_toast'));
     }
 
     public function salvarSupervisao(): void
@@ -275,6 +297,11 @@ class AutopilotPanel extends Component
             'readiness' => app(\App\Services\Autopilot\OperationReadiness::class)->report(),
             'tasks' => \App\Models\OpportunityTask::where('empresa_id', $e->id)->where('status', 'open')->with('lead:id,nome')->orderBy('due_at')->orderBy('id')->paginate(10, pageName: 'opportunityPage'),
             'overdueTasks' => \App\Models\OpportunityTask::where('empresa_id', $e->id)->where('status', 'open')->where('due_at', '<', now())->count(),
+            // Kinds that pile up (one per lead) can be dismissed together.
+            'bulkKinds' => \App\Models\OpportunityTask::where('empresa_id', $e->id)->where('status', 'open')
+                ->where('dono', \App\Models\OpportunityTask::DONO_HUMANO)->toBase()->selectRaw('kind, count(*) as total')
+                ->groupBy('kind')->having(\Illuminate\Support\Facades\DB::raw('count(*)'), '>', 1)->pluck('total', 'kind'),
+            'droppedByPause' => $e->outreachDrafts()->whereIn('status', ['generating', 'draft', 'approved'])->count(),
             'incidents' => \App\Models\AutomationIncident::where('empresa_id', $e->id)->whereNull('resolved_at')->latest('id')->limit(20)->get(),
             'runs' => \App\Models\AutopilotRun::where('empresa_id', $e->id)->latest('id')->limit(10)->get(),
             'blockers'   => $autopilot->blockers($e),

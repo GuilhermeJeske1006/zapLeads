@@ -27,8 +27,13 @@ class WuzapiException extends RuntimeException
         $body = $response->json();
         $error = is_array($body) ? (string) ($body['error'] ?? $body['message'] ?? '') : '';
         $text = strtolower($error);
+        // WhatsApp's own refusal, passed through: "error sending message: server returned error 463".
+        preg_match('/server returned error (\d+)/', $text, $server);
 
         $code = match (true) {
+            ($server[1] ?? null) === '463'                                    => 'reachout_timelock',
+            ($server[1] ?? null) === '475'                                    => 'message_capped',
+            isset($server[1])                                                 => 'server_rejected',
             $response->status() === 401                                       => 'unauthorized',
             $response->status() === 404                                       => 'not_found',
             $response->status() === 429                                       => 'rate_limited',
@@ -71,7 +76,7 @@ class WuzapiException extends RuntimeException
     /** Retrying the same call later may work. */
     public function isTransient(): bool
     {
-        return in_array($this->errorCode, ['connection_refused', 'connection_failed', 'server_unavailable'], true);
+        return in_array($this->errorCode, ['connection_refused', 'connection_failed', 'server_unavailable', 'rate_limited'], true);
     }
 
     /**

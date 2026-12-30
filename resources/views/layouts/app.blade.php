@@ -3,6 +3,8 @@
     $companyLogo = $empresa?->logo_url;
     $brandName = ($companyLogo ? $empresa->nome : null) ?: \App\Support\Branding::name();
     $panelFont = \App\Models\Empresa::PANEL_FONTS[$empresa?->painel_fonte] ?? null;
+    // The title slot arrives escaped: decode it once so the tab doesn't show "&amp;".
+    $pageTitle = html_entity_decode(trim((string) ($title ?? '')), ENT_QUOTES);
     $isDenseWorkspace = request()->routeIs(
         'admin.tenants.studio',
         'admin.costs.*',
@@ -18,7 +20,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="app-authenticated" content="1">
-    <title>{{ filled($title ?? null) ? "{$title} — {$brandName}" : $brandName }}</title>
+    <title>{{ $pageTitle === '' ? $brandName : (str_ends_with($pageTitle, $brandName) ? $pageTitle : "{$pageTitle} — {$brandName}") }}</title>
 
     <x-brand-favicon />
 
@@ -236,19 +238,21 @@
     </div>
 </div>
 
-{{-- Toast (Livewire events) --}}
+{{-- Toast (Livewire events). Errors stay until closed; the rest leave after 3 s. --}}
 <div
-    x-data="{ show: false, message: '', type: 'success' }"
-    x-on:toast.window="message = $event.detail[0]?.message ?? $event.detail.message; type = $event.detail[0]?.type ?? $event.detail.type ?? 'success'; show = true; setTimeout(() => show = false, 3000)"
+    x-data="{ show: false, message: '', type: 'success', timer: null }"
+    x-on:toast.window="message = $event.detail[0]?.message ?? $event.detail.message; type = $event.detail[0]?.type ?? $event.detail.type ?? 'success'; show = true; clearTimeout(timer); if (type !== 'error') timer = setTimeout(() => show = false, 3000)"
     x-show="show"
     x-transition
     :role="type === 'error' ? 'alert' : 'status'"
     :aria-live="type === 'error' ? 'assertive' : 'polite'"
-    class="fixed bottom-4 right-4 max-w-[calc(100%-2rem)] sm:bottom-6 sm:right-6 z-50 px-4 py-3 rounded-xl text-sm font-medium shadow-lg break-words"
+    class="fixed bottom-4 right-4 max-w-[calc(100%-2rem)] sm:bottom-6 sm:right-6 z-50 flex items-start gap-3 px-4 py-3 rounded-xl text-sm font-medium shadow-lg break-words"
     :class="{ success:'bg-green-600 text-white', info: 'bg-gray-700 text-white' }[type] ?? 'bg-red-600 text-white'"
     style="display:none"
 >
-    <span x-text="message"></span>
+    <span x-text="message" class="min-w-0"></span>
+    <button type="button" @click="show = false" x-show="type === 'error'" aria-label="{{ __('Fechar') }}"
+            class="-my-1 -mr-1 shrink-0 w-7 h-7 rounded-lg text-lg leading-none hover:bg-black/20">&times;</button>
 </div>
 
 {{-- Global confirmation modal --}}

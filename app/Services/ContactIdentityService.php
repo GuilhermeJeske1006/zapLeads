@@ -14,6 +14,27 @@ use Illuminate\Support\Str;
 /** Stops automation for a wrong recipient without opting the prospect out at other numbers. */
 class ContactIdentityService
 {
+    private const BUSINESS = '(?:pizzaria|restaurante|lanchonete|padaria|hamburgueria|acaiteria|marmitaria|confeitaria|sorveteria'
+        . '|esfiharia|pastelaria|cafeteria|doceria|mercado|distribuidora|empresa|loja|comercio|estabelecimento|barbearia|salao|bar)';
+
+    /** Said about this chat, not about the operation. */
+    private const WRONG = [
+        '(?:voce|vc|voces|vcs) (?:estao|esta|tao|ta) (?:com o|no) numero (?:errado|equivocado)',
+        '(?:ligou|ligaram|mandou|mandaram|chamou|chamaram) (?:pro|no|para o) numero (?:errado|equivocado)',
+        '(?:voce|vc|voces|vcs) (?:ligou|ligaram|mandou|mandaram|chamou) errado',
+        'errou (?:de|o) numero', 'o numero (?:ta|esta) errado', 'se equivoco de numero', 'wrong number',
+        '(?:este|esse|este es el) numero (?:agora |ahora )?(?:e |es |pertence a )?(?:de )?outra pessoa',
+        'no soy (?:esa|esta) persona', 'nao sou (?:essa|esta) pessoa',
+        // "aqui não é pizzaria, é hamburgueria" corrects the kind of business, not the number.
+        // "..., é delivery de marmita" or "..., sou MEI" corrects too; "é residência" does not.
+        '(?:aqui nao e|(?:esse|este) numero nao e (?:de|da|do)) (?:uma? )?' . self::BUSINESS
+            . '(?!.*\b(?:e|somos|sou|trabalhamos|fazemos) (?!(?:uma? )?(?:minha )?(?:residencia|casa|particular|numero pessoal|celular pessoal)\b))(?!.*\bpode (?:falar|mandar)\b)',
+        'nao conheco (?:essa|esse) ' . self::BUSINESS,
+    ];
+
+    /** Past this many words, a bare "número errado" is about something else. */
+    private const SHORT = 8;
+
     public function __construct(
         private readonly ContactResolverStep $resolver,
         private readonly LeadScoringService $scoring,
@@ -38,15 +59,7 @@ class ContactIdentityService
             })->get();
 
         $text = self::normalize((string) $message->message);
-        $wrong = preg_match('/\b(?:numero (?:errado|equivocado|incorrecto)|(?:este|esse|este es el) numero (?:agora |ahora )?(?:e |es |pertence a )?(?:de )?outra pessoa|no soy (?:esa|esta) persona|nao sou (?:essa|esta) pessoa)\b/', $text) === 1;
-        // A correction of the phrase is not an identity denial.
-        if (preg_match('/\b(?:nao (?:e |foi )?(?:um |o )?numero (?:errado|equivocado)|no es (?:un |el )?numero (?:equivocado|incorrecto))\b/', $text)) {
-            $wrong = false;
-        }
-        // "passei o número errado, o certo é ..." corrects a number they gave, not ours.
-        if (preg_match('/\b(?:passei|mandei|digitei|escrevi|enviei|dei) (?:o |um )?numero (?:errado|equivocado)\b/', $text)) {
-            $wrong = false;
-        }
+        $wrong = self::deniesTheNumber($text);
         // "não sou o João, sou a atendente": someone at the same business, who knows the person.
         $colleague = preg_match('/\b(?:(?:sou|aqui e) (?:a |o )?(?:atendente|recepcionista|caixa|gerente|garcom|garconete|funcionari[oa]|soci[oa])|(?:do|da|no|na) (?:caixa|recepcao|balcao|atendimento)|vou (?:passar|chamar|avisar)|(?:ele|ela) (?:nao )?(?:ta|esta|chega|volta|saiu|foi)|trabalho (?:com|para|pro|pra) (?:ele|ela))\b/', $text) === 1
             && !preg_match('/\b(?:nao conheco|nao existe|nunca ouvi|engano|numero errado)\b/', $text);
@@ -87,6 +100,34 @@ class ContactIdentityService
         });
 
         return true;
+    }
+
+    private static function deniesTheNumber(string $text): bool
+    {
+        // "número errado, não sou cliente de vocês": said first, it is about this chat.
+        if (preg_match('/^(?:(?:oi|ola|desculpa|e|foi) )*(?:numero (?:errado|equivocado)|(?:voce |vc )?(?:ligou|mandou|chamou) errado)(?=$| nao\b| aqui\b| sou\b)/', $text)) {
+            return true;
+        }
+        // "o motoboy vai no número errado" is a buying question; a correction is not a denial.
+        if (preg_match('/\b(?:clientes?|motoboy|entregador|sistema|as vezes|quando)\b|\bnumero errado (?:no|na|do|da) (?:pedido|rua|casa|cadastro|endereco|comanda)\b/', $text)
+            || preg_match('/\b(?:nao (?:e |foi )?(?:um |o )?(?:numero (?:errado|equivocado)|engano)|no es (?:un |el )?numero (?:equivocado|incorrecto))\b/', $text)
+            // "passei o número errado, o certo é ..." corrects a number they gave, not ours.
+            || preg_match('/\b(?:passei|mandei|digitei|escrevi|enviei|dei) (?:o |um )?numero (?:errado|equivocado)\b/', $text)) {
+            return false;
+        }
+
+        if (preg_match('/\b(?:' . implode('|', self::WRONG) . ')\b/', $text)) {
+            return true;
+        }
+        // "foi um engano e a pizza voltou" is their operation: only a short message says it of this chat.
+        if (str_word_count($text, 0, '0123456789') <= self::SHORT
+            && preg_match('/\bnumero (?:errado|equivocado|incorrecto)\b|\b(?:e|foi) (?:um )?engano(?! (?:meu|nosso))(?! e\b)/', $text)) {
+            return true;
+        }
+
+        // "falou com a pessoa errada, quem cuida é o dono" points to someone at the same business.
+        return preg_match('/\bpessoa errada\b/', $text) === 1
+            && !preg_match('/\b(?:quem (?:cuida|decide|resolve|ve)|(?:o|a) (?:dono|dona|responsavel|gerente))\b/', $text);
     }
 
     private static function normalize(string $text): string

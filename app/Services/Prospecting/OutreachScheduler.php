@@ -5,6 +5,7 @@ namespace App\Services\Prospecting;
 use App\Models\OutreachDraft;
 use App\Models\WhatsAppChannel;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -24,6 +25,9 @@ class OutreachScheduler
         6 => ['09:00', '12:00'],
     ];
 
+    /** Fixed-date national holidays, "m-d"; Good Friday moves with Easter. */
+    private const BR_HOLIDAYS = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'];
+
     /** Seconds between two sends on the same channel. */
     private const GAP = [45, 120];
 
@@ -36,25 +40,78 @@ class OutreachScheduler
     public function nextSlot(WhatsAppChannel $channel, ?array $openingHours = null, ?int $excludeDraftId = null, array $avoidWindows = [], int $botDelaySeconds = 0): CarbonImmutable
     {
         $tz = $this->timezone($channel);
-        $limit = max(1, (int) $channel->limite_diario_prospeccao);
+        $country = $channel->empresa?->country ?? 'BR';
         $windows = self::subtractWindows(self::windows($openingHours), $avoidWindows);
 
         $slot = CarbonImmutable::now($tz)->addSeconds($botDelaySeconds);
-        $last = $this->scheduled($channel)->when($excludeDraftId, fn ($q) => $q->whereKeyNot($excludeDraftId))->max('scheduled_for');
-        if ($last) {
-            $slot = $slot->max(CarbonImmutable::parse($last, config('app.timezone'))->setTimezone($tz)->addSeconds(max($botDelaySeconds, $this->gap())));
-        }
+        $gap = max($botDelaySeconds, $this->gap());
+        // Slots already taken, oldest first. A message booked far ahead doesn't push the ones for today behind it.
+        $taken = $this->scheduled($channel)
+            ->when($excludeDraftId, fn ($q) => $q->whereKeyNot($excludeDraftId))
+            ->where('scheduled_for', '>', now()->subSeconds($gap))
+            ->orderBy('scheduled_for')
+            ->toBase() // the stored strings are in the app timezone
+            ->pluck('scheduled_for')
+            ->map(fn ($at) => CarbonImmutable::parse($at, config('app.timezone'))->setTimezone($tz));
 
-        // Each full day moves the slot to the next opening, so this ends within a few iterations.
+        // Each full day or taken slot moves forward, so this ends.
         while (true) {
-            $slot = $this->intoBusinessHours($slot, $windows);
+            $slot = $this->intoBusinessHours($slot, $windows, $country);
 
-            if ($this->countOnDay($channel, $slot, $excludeDraftId) < $limit) {
+            if ($this->countOnDay($channel, $slot, $excludeDraftId) >= $this->dailyCap($channel, $slot)) {
+                $slot = $slot->addDay()->startOfDay();
+                continue;
+            }
+            $clash = $taken->first(fn (CarbonImmutable $at) => abs($at->getTimestamp() - $slot->getTimestamp()) < $gap);
+            if (!$clash) {
                 return $slot->setTimezone(config('app.timezone'));
             }
 
-            $slot = $slot->addDay()->startOfDay();
+            $slot = $clash->addSeconds($gap);
         }
+    }
+
+    /**
+     * How many first and follow-up messages the number may send that day: its daily limit, or less
+     * while it warms up (config prospecting.warmup, counted in days it has sent or has booked).
+     */
+    public function dailyCap(WhatsAppChannel $channel, ?CarbonImmutable $day = null): int
+    {
+        $limit = max(1, (int) $channel->limite_diario_prospeccao);
+        $ramp = config('prospecting.warmup', []);
+        if (!$ramp) {
+            return $limit;
+        }
+
+        $day ??= CarbonImmutable::now($this->timezone($channel));
+        $sendingDays = (int) $this->scheduled($channel)
+            ->where('scheduled_for', '<', $day->startOfDay()->setTimezone(config('app.timezone')))
+            ->selectRaw('count(distinct date(scheduled_for)) as dias')
+            ->value('dias');
+
+        return isset($ramp[$sendingDays]) ? min($limit, max(1, $ramp[$sendingDays])) : $limit;
+    }
+
+    /** National holidays (Brazil only): nobody takes a cold message well on one. */
+    public static function isHoliday(CarbonInterface $day, ?string $country = 'BR'): bool
+    {
+        if (($country ?? 'BR') !== 'BR') {
+            return false;
+        }
+        if (in_array($day->format('m-d'), self::BR_HOLIDAYS, true)) {
+            return true;
+        }
+
+        // Good Friday, two days before Easter (anonymous Gregorian computus).
+        $y = $day->year;
+        $a = $y % 19;
+        [$b, $c] = [intdiv($y, 100), $y % 100];
+        $h = (19 * $a + $b - intdiv($b, 4) - intdiv($b - intdiv($b + 8, 25) + 1, 3) + 15) % 30;
+        $l = (32 + 2 * ($b % 4) + 2 * intdiv($c, 4) - $h - $c % 4) % 7;
+        $n = $h + $l - 7 * intdiv($a + 11 * $h + 22 * $l, 451) + 114;
+        $easter = CarbonImmutable::create($y, intdiv($n, 31), $n % 31 + 1);
+
+        return $day->format('Y-m-d') === $easter->subDays(2)->format('Y-m-d');
     }
 
     /** Sends scheduled today on the channel, for the "18/30" counter. */
@@ -64,10 +121,10 @@ class OutreachScheduler
     }
 
     /** @param array<int, list<array{string, string}>> $windows ISO weekday => sorted [open, close] */
-    private function intoBusinessHours(CarbonImmutable $at, array $windows): CarbonImmutable
+    private function intoBusinessHours(CarbonImmutable $at, array $windows, ?string $country): CarbonImmutable
     {
         while (true) {
-            foreach ($windows[$at->dayOfWeekIso] ?? [] as [$open, $close]) {
+            foreach (self::isHoliday($at, $country) ? [] : $windows[$at->dayOfWeekIso] ?? [] as [$open, $close]) {
                 $opensAt = $at->setTimeFromTimeString($open);
                 if ($at->lt($opensAt)) {
                     return $opensAt->addSeconds($this->gap());

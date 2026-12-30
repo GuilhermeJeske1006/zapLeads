@@ -264,17 +264,17 @@ class AutopilotService
 
     private function approach(Empresa $empresa): void
     {
-        // Sunday has no send window: drafts would only pile up for Monday.
-        if (CarbonImmutable::now($this->timezone($empresa))->isSunday()) {
+        // Sundays and holidays have no send window: drafts would only pile up for the next day.
+        $today = CarbonImmutable::now($this->timezone($empresa));
+        if ($today->isSunday() || OutreachScheduler::isHoliday($today, $empresa->country)) {
             return;
         }
 
         $channels = $empresa->whatsappChannels()->prospecting()->get()
             ->reject(fn ($channel) => $channel->isUnlinked() || $channel->isProspectingPaused());
-        $dailyTarget = min($empresa->piloto_abordagens_dia, $channels->sum('limite_diario_prospeccao'));
-        $available = $channels->sum(fn ($channel) => max(0,
-            $channel->limite_diario_prospeccao - app(OutreachScheduler::class)->usedToday($channel)
-        ));
+        $scheduler = app(OutreachScheduler::class);
+        $dailyTarget = min($empresa->piloto_abordagens_dia, $channels->sum(fn ($channel) => $scheduler->dailyCap($channel)));
+        $available = $channels->sum(fn ($channel) => max(0, $scheduler->dailyCap($channel) - $scheduler->usedToday($channel)));
         $quota = min($dailyTarget - $this->queuedToday($empresa), $available);
 
         // First messages not sent yet, to review or waiting for their slot: never more than one day

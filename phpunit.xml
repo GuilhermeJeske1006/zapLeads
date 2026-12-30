@@ -25,6 +25,8 @@
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BOT_TYPING_MAX_SECONDS" value="0"/>
+        <!-- No warm-up of new numbers unless a test sets one (config/prospecting.php). -->
+        <env name="PROSPECTING_WARMUP" value=""/>
         <env name="LEAD_MEMORY_AI" value="false"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>

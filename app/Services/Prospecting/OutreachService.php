@@ -262,6 +262,7 @@ class OutreachService
         $isManual = $manual || (bool) $draft->manual;
         $this->assertReachableByApi($draft->lead, $isManual);
         $this->assertNumberNotReached($draft);
+        $this->assertSameRecipient($draft);
         $channel = $this->channelFor($draft);
         $this->assertLinked($channel);
         $this->templateFor($draft, $channel);
@@ -304,7 +305,7 @@ class OutreachService
             $channel = $this->channelFor($draft);
             // Only a job on time may send: a worker that was down would otherwise send at night, or all at once.
             if ($draft->scheduled_for?->gt(now()->subMinutes(self::LATE_GRACE_MINUTES))
-                && $this->scheduler->usedToday($channel) <= $channel->limite_diario_prospeccao) {
+                && $this->scheduler->usedToday($channel) <= $this->scheduler->dailyCap($channel)) {
                 return false;
             }
 
@@ -334,6 +335,8 @@ class OutreachService
     {
         $this->assertStatus($draft, 'approved');
 
+        // A send that definitely failed may be tried again: its message stays in the chat, unlinked (the column is unique).
+        Message::where('outreach_draft_id', $draft->id)->where('status', 'failed')->update(['outreach_draft_id' => null]);
         if (Message::where('outreach_draft_id', $draft->id)->exists()) {
             throw new OutreachException('delivery_unknown');
         }
@@ -341,6 +344,9 @@ class OutreachService
         $lead = $draft->lead;
         $this->assertReachableByApi($lead, (bool) $draft->manual);
         $this->assertStillWanted($draft);
+        // Two drafts to one number may both have been approved: only the first leaves.
+        $this->assertNumberNotReached($draft, ['sent']);
+        $this->assertSameRecipient($draft);
         $channel = $this->channelFor($draft);
         $template = $this->templateFor($draft, $channel);
         $text = $template ? $template['template']->render($template['variables']) : $draft->texto_final;
@@ -399,9 +405,19 @@ class OutreachService
     {
         $wroteSince = $this->conversationOf($draft)?->last_inbound_at?->gt($draft->updated_at);
 
-        if ($draft->lead->status === 'descartado' || $wroteSince) {
+        if ($draft->lead->status === 'descartado' || $wroteSince || $this->writtenByHand($draft)) {
             throw new OutreachException('lead_moved');
         }
+    }
+
+    /** Someone wrote to this number from the phone after the draft: the cold introduction is moot. */
+    private function writtenByHand(OutreachDraft $draft): bool
+    {
+        return $draft->etapa === 0 && !$draft->indicacao && $draft->lead->telefone_e164
+            && Message::where('origem', Message::ORIGEM_CELULAR)->where('created_at', '>=', $draft->created_at)
+                ->whereHas('conversation', fn ($q) => $q->where('empresa_id', $draft->empresa_id)
+                    ->where('telefone_e164', $draft->lead->telefone_e164))
+                ->exists();
     }
 
     /**
@@ -412,6 +428,9 @@ class OutreachService
     public function markAssisted(OutreachDraft $draft, string $texto): OutreachAttempt
     {
         $this->assertStatus($draft, 'draft');
+        if (trim($texto) === '') {
+            throw new OutreachException('empty_message');
+        }
         $this->assertAssisted($draft);
 
         $draft->update(['texto_final' => trim($texto), 'status' => 'sent', 'sent_at' => now(), 'manual' => true]);
@@ -445,13 +464,21 @@ class OutreachService
         $this->assertNumberNotReached($draft);
     }
 
+    /** @throws OutreachException a follow-up whose conversation was with another number */
+    private function assertSameRecipient(OutreachDraft $draft): void
+    {
+        if ($draft->isFollowUp() && !$this->cadence->sameRecipient($draft->lead)) {
+            throw new OutreachException('recipient_mismatch');
+        }
+    }
+
     /**
      * One number gets one first message, also when the draft was queued before another lead with that
      * number got its own (a failed one tried again).
      *
      * @throws OutreachException
      */
-    private function assertNumberNotReached(OutreachDraft $draft): void
+    private function assertNumberNotReached(OutreachDraft $draft, array $statuses = ['approved', 'sent']): void
     {
         if ($draft->isFollowUp() || $draft->indicacao) {
             return;
@@ -460,7 +487,7 @@ class OutreachService
         $reached = OutreachDraft::where('empresa_id', $draft->empresa_id)
             ->where('lead_id', '!=', $draft->lead_id)
             ->where('etapa', 0)
-            ->whereIn('status', ['approved', 'sent'])
+            ->whereIn('status', $statuses)
             ->whereHas('lead', fn ($q) => $q->where('telefone_e164', $draft->lead->telefone_e164))
             ->exists();
 
@@ -522,6 +549,29 @@ class OutreachService
         $draft->update($answered
             ? ['status' => 'skipped', 'erro' => 'lead_moved', 'sent_at' => null]
             : ['status' => 'failed', 'erro' => 'send_failed', 'sent_at' => null]);
+    }
+
+    /** A draft the operation pause dropped goes back to review, unless the lead moved on meanwhile. */
+    public function restore(OutreachDraft $draft): void
+    {
+        $lead = $draft->lead;
+        if (!$lead || $lead->isOptedOut() || in_array($lead->status, FollowUpCadence::FINAL_STATUSES, true)
+            || ($draft->isFollowUp() && $draft->enrollment?->status !== 'active')
+            || OutreachDraft::where('lead_id', $draft->lead_id)->where('id', '>', $draft->id)->exists()) {
+            return;
+        }
+
+        $this->releaseFirstContactKey((int) $draft->empresa_id, $lead->telefone_e164);
+        $draft->refresh();
+        $rewrite = trim((string) $draft->texto_final) === '';
+        try {
+            $draft->update(['status' => $rewrite ? 'generating' : 'draft', 'erro' => null, 'scheduled_for' => null]);
+        } catch (UniqueConstraintViolationException) {
+            return; // Another lead with this number holds the first message now.
+        }
+        if ($rewrite) {
+            GenerateOutreachDraftJob::dispatch($draft->id);
+        }
     }
 
     /** A failed draft goes back: rewritten when generation failed, otherwise to review with its text. */
@@ -601,7 +651,7 @@ class OutreachService
      * A lead that moved on gets no cold introduction: its first message still in the queue is taken
      * out, approved or not. A message to a referred contact is someone else's first and stays.
      */
-    private function cancelColdFirstMessage(Lead $lead): void
+    public function cancelColdFirstMessage(Lead $lead): void
     {
         OutreachDraft::where('lead_id', $lead->id)->where('etapa', 0)->where('indicacao', false)
             ->whereIn('status', [...OutreachDraft::PENDING, 'failed'])
@@ -829,6 +879,7 @@ class OutreachService
         return OutreachAttempt::create([
             'empresa_id'           => $draft->empresa_id,
             'lead_id'              => $draft->lead_id,
+            'telefone_e164'        => $draft->lead?->telefone_e164,
             'outreach_draft_id'    => $draft->id,
             'canal'                => $canal,
             'whatsapp_channel_id'  => $channel?->id,

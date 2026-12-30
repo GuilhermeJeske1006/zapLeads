@@ -116,6 +116,11 @@ class Phone
      */
     public static function mentionsIn(string $text, string $defaultRegion = 'BR', ?string $near = null): array
     {
+        // Numbers copied from WhatsApp carry invisible direction marks and typographic hyphens.
+        $text = preg_replace(['/\p{Cf}/u', '/\p{Pd}|\x{2212}/u', '/\p{Zs}/u'], ['', '-', ' '], $text) ?? $text;
+        // Two numbers with only a space between them.
+        $text = preg_replace('/(\d{4,5}[- .]?\d{4})[ \t]+(?=\+\d|\(?\d{2}\)?[ \t]*\d{4,5}[- .]?\d{4})/', "$1\n", $text) ?? $text;
+
         // Horizontal separators only: numbers on separate lines stay apart.
         preg_match_all('/\+?\(?\d[\d \t().-]{6,20}\d/', $text, $matches, PREG_OFFSET_CAPTURE);
 

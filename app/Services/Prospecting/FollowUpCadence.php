@@ -6,10 +6,12 @@ use App\Jobs\DraftFollowUpJob;
 use App\Jobs\GenerateOutreachDraftJob;
 use App\Models\Empresa;
 use App\Models\Lead;
+use App\Models\Message;
 use App\Models\OutreachAttempt;
 use App\Models\OutreachDraft;
 use App\Models\Sequence;
 use App\Models\SequenceEnrollment;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The cold cadence after the first message: D2 value, D5 another angle, D10 goodbye (off unless
@@ -132,6 +134,19 @@ class FollowUpCadence
             return null;
         }
 
+        // A follow-up is not a first message: not to a number that never got one, nor after one that never arrived.
+        $block = match (true) {
+            !$this->sameRecipient($lead) => 'recipient_changed',
+            $this->previousNeverArrived($lead) => 'previous_undelivered',
+            default => null,
+        };
+        if ($block) {
+            $enrollment->update(['status' => 'stopped']);
+            Log::info('Follow-up cadence stopped', ['lead_id' => $lead->id, 'reason' => $block]);
+
+            return null;
+        }
+
         // The job ran again after this step's draft left the queue (failed, skipped).
         if ($playbook && OutreachDraft::where('sequence_enrollment_id', $enrollment->id)->where('etapa', $step)
             ->where('created_at', '>=', $enrollment->next_send_at)->exists()) {
@@ -152,6 +167,35 @@ class FollowUpCadence
         GenerateOutreachDraftJob::dispatch($draft->id);
 
         return $draft;
+    }
+
+    /** Whether the number the lead has now is the one written to since the last first message. */
+    public function sameRecipient(Lead $lead): bool
+    {
+        $first = $lead->outreachAttempts()->where('etapa', 0)->max('id') ?? 0;
+        $phones = $lead->outreachAttempts()->where('id', '>=', $first)->pluck('telefone_e164');
+
+        // Attempts from before the number was recorded say nothing.
+        return $phones->isEmpty()
+            || $phones->contains(fn (?string $phone) => $phone === null || $phone === $lead->telefone_e164);
+    }
+
+    /**
+     * The last API message has no delivery receipt while other messages of the same number got
+     * theirs since. With no receipt at all (webhook down) nothing can be told, so the cadence goes on.
+     */
+    private function previousNeverArrived(Lead $lead): bool
+    {
+        $last = $lead->outreachAttempts()->latest('id')->first();
+        $message = $last?->canal === 'api'
+            ? Message::where('outreach_draft_id', $last->outreach_draft_id)->first()
+            : null;
+
+        return $message && $message->whatsapp_channel_id
+            && !in_array($message->status, ['delivered', 'read'], true)
+            && Message::where('whatsapp_channel_id', $message->whatsapp_channel_id)->whereKeyNot($message->id)
+                // An inbound message is stored as "delivered": it says nothing about receipts.
+                ->where('sender', '!=', 'lead')->whereIn('status', ['delivered', 'read'])->where('updated_at', '>=', $message->created_at)->exists();
     }
 
     /** Ends the lead's cadence and drops follow-ups still waiting for review. */

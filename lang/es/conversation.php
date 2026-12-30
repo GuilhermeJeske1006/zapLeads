@@ -13,6 +13,8 @@ return [
     'no_link' => 'Derivé tu solicitud de registro al equipo.',
     'purchase' => 'Para iniciar la contratación, regístrate aquí. La suscripción requiere confirmación.',
     'trial' => 'Para iniciar la prueba, regístrate aquí.',
+    'handoff_confirms_sales' => 'Ese punto te lo confirma el vendedor.',
+    'handoff_confirms_support' => 'Ese punto te lo confirma soporte.',
     'handoff_waiting_sales' => 'Ya avisé al vendedor, ¡gracias por tu mensaje!',
     'handoff_waiting_support' => 'Ya avisé a soporte, ¡gracias por tu mensaje!',
     'failed' => 'No pude registrar la solicitud. Inténtalo de nuevo.',

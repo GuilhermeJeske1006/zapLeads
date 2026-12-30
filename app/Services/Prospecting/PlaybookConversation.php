@@ -29,7 +29,7 @@ final class PlaybookConversation
         'destino'        => ['type' => 'string', 'enum' => ['nenhum', 'vendas', 'suporte'], 'description' => 'Para quem a conversa vai agora; "nenhum" enquanto você segue conversando.'],
         'motivo_repasse' => ['type' => 'string', 'enum' => ['nenhum', 'demonstracao', 'vendedor', 'negociacao', 'sem_fonte', 'suporte']],
         'intencao_incerta' => ['type' => 'boolean', 'description' => 'true quando não dá para entender o que o CONTATO quer.'],
-        'resposta'       => ['type' => 'string', 'description' => 'Só com destino diferente de "nenhum" e quando o CONTATO também fez uma pergunta que os dados respondem (ex.: preço): a resposta a ela, curta, sem citar vendedor, repasse, contato ou protocolo e sem pergunta. Senão, vazio.'],
+        'resposta'       => ['type' => 'string', 'description' => 'Só com destino diferente de "nenhum" ou etapa "humano": UMA frase que responde ou reconhece o que o CONTATO perguntou ou pediu (o que os dados respondem, responda; o que não pode, diga com honestidade que não; o que depende de confirmação, diga qual ponto). Sem citar repasse, contato ou protocolo, sem prazo e sem pergunta. Senão, vazio.'],
     ];
 
     private const PREFERENCE = '/\b(segunda|terca|quarta|quinta|sexta|sabado|domingo|amanha|hoje|semana que vem|proxima semana|de manha|pela manha|a tarde|de tarde|pela tarde|a noite|qualquer (?:dia|horario|hora))\b|\b\d{1,2}\s*h(?:\d{2})?\b|\b\d{1,2}:\d{2}\b|\bdia \d{1,2}\b|\b\d{1,2}\/\d{1,2}\b|\bas \d{1,2}\b|(?<!boa )(?<!mais )\b(manha|tarde|noite)\b|\bdepois do almoco\b|\bfim d[eao] (?:dia|tarde|semana|expediente)\b|\bmes que vem\b/';
@@ -170,11 +170,18 @@ final class PlaybookConversation
             && !preg_match('/\bantes de (?:decidir|fechar|responder|assinar)\b|\bprimeiro\b/', $input);
     }
 
+    /** A lone emoji or punctuation: nothing to understand, hand over or count. */
+    public static function saysNothing(string $text): bool
+    {
+        return trim($text) !== '' && preg_match('/[\p{L}\p{N}]/u', $text) !== 1;
+    }
+
     /** Keeps what the AI read in the reply and says whether it goes to a person. */
     public function decide(Conversation $conversation, array $reply): ?array
     {
-        // An automatic greeting says nothing about what the person wants.
-        if (($reply['etapa'] ?? null) === 'automatica') {
+        // An automatic greeting says nothing about what the person wants, and neither does an emoji.
+        $last = (string) $conversation->messages()->where('sender', 'lead')->latest('id')->value('message');
+        if (($reply['etapa'] ?? null) === 'automatica' || self::saysNothing($last)) {
             return null;
         }
         $state = $this->state($conversation);
@@ -198,7 +205,8 @@ final class PlaybookConversation
         if (($reply['etapa'] ?? null) === 'agendada' || ($destino === 'vendas' && $motivo === 'demonstracao')) {
             return ['motivo' => 'demonstracao', 'preferencia' => $preferencia, 'resumo' => null];
         }
-        if ($destino === 'vendas') {
+        // "vendas" without a reason, on a reply that itself asks for nobody, is not a handover.
+        if ($destino === 'vendas' && ($motivo !== 'nenhum' || ($reply['etapa'] ?? 'humano') === 'humano')) {
             return ['motivo' => in_array($motivo, ['negociacao', 'sem_fonte'], true) ? $motivo : 'vendedor', 'preferencia' => $preferencia, 'resumo' => null];
         }
 

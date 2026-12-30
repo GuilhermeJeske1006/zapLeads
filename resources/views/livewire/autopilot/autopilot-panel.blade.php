@@ -40,7 +40,22 @@
                 <p class="text-sm font-medium text-yellow-300">{{ __('messages.autopilot_blockers') }}</p>
                 <ul class="mt-1 list-disc list-inside text-sm text-yellow-200/90">
                     @foreach ($blockers as $blocker)
-                        <li>{{ $blocker === 'infraestrutura' ? __('prospecting.infrastructure') : __("messages.autopilot_blocker_{$blocker}") }}</li>
+                        @php
+                            $blockerUrl = match ($blocker) {
+                                'perfil', 'endereco' => route('empresa.edit') . ($blocker === 'perfil' ? '#vendas' : ''),
+                                'canal', 'canal_pausado' => route('empresa.edit') . '#whatsapp',
+                                'infraestrutura' => '#operation-readiness',
+                                default => null,
+                            };
+                            $blockerText = $blocker === 'infraestrutura' ? __('prospecting.infrastructure') : __("messages.autopilot_blocker_{$blocker}");
+                        @endphp
+                        <li>
+                            @if ($blockerUrl)
+                                <a href="{{ $blockerUrl }}" class="underline hover:text-yellow-100 rounded">{{ $blockerText }}</a>
+                            @else
+                                {{ $blockerText }}
+                            @endif
+                        </li>
                     @endforeach
                 </ul>
             </div>
@@ -137,10 +152,25 @@
     </section>
 
     <section class="{{ $card }} space-y-3" aria-labelledby="opportunity-tasks">
-        <h2 id="opportunity-tasks" class="text-base font-semibold text-white">{{ __('prospecting.tasks') }} <span class="text-sm text-yellow-300">{{ $overdueTasks }} {{ __('prospecting.overdue') }}</span></h2>
+        <h2 id="opportunity-tasks" class="text-base font-semibold text-white">{{ __('prospecting.tasks') }} <span class="text-sm text-yellow-300">{{ trans_choice('messages.tasks_overdue', $overdueTasks, ['count' => $overdueTasks]) }}</span></h2>
+        @if ($bulkKinds->isNotEmpty())
+            <div class="flex flex-wrap gap-2">
+                @foreach ($bulkKinds as $kind => $total)
+                    @php $kindLabel = __('prospecting.action_' . $kind); @endphp
+                    <button type="button" wire:click="dispensarPendencias('{{ $kind }}')" wire:key="dismiss-kind-{{ $kind }}"
+                            wire:confirm="{{ __('messages.tasks_dismiss_all_confirm', ['count' => $total, 'tipo' => $kindLabel]) }}"
+                            class="{{ $ghost }}">{{ __('messages.tasks_dismiss_all', ['count' => $total, 'tipo' => $kindLabel]) }}</button>
+                @endforeach
+            </div>
+        @endif
         @forelse ($tasks as $task)
             <article class="rounded-lg border border-gray-700 p-3 space-y-2" wire:key="opportunity-task-{{ $task->id }}">
-                <p class="text-sm font-medium text-white">{{ $task->lead?->nome }} · {{ __('prospecting.action_'.$task->kind) }}</p>
+                <p class="text-sm font-medium text-white">
+                    @if ($task->lead)
+                        <button type="button" wire:click="$dispatch('open-lead-dossier', { id: {{ $task->lead_id }} })" class="underline hover:text-emerald-200 rounded text-left">{{ $task->lead->nome }}</button> ·
+                    @endif
+                    {{ __('prospecting.action_'.$task->kind) }}
+                </p>
                 <p class="text-xs text-gray-400">{{ $when($task->due_at) }} · {{ __('prospecting.owner') }}: {{ $empresa->user?->name ?? __('prospecting.human') }}</p>
                 <details>
                     <summary class="text-sm text-emerald-300 cursor-pointer">{{ __('prospecting.complete') }}</summary>
@@ -154,6 +184,10 @@
                     <button type="submit" class="{{ $ghost }}" wire:loading.attr="disabled">{{ __('prospecting.complete') }}</button>
                 </form>
                 </details>
+                @if ($task->dono === \App\Models\OpportunityTask::DONO_HUMANO)
+                    <button type="button" wire:click="dispensarPendencia({{ $task->id }})" wire:confirm="{{ __('messages.task_dismiss_confirm') }}"
+                            class="text-sm text-gray-400 underline hover:text-gray-200">{{ __('messages.task_dismiss') }}</button>
+                @endif
             </article>
         @empty
             <p class="text-sm text-gray-400">{{ __('prospecting.tasks_empty') }}</p>
@@ -172,7 +206,8 @@
             <div class="flex flex-wrap gap-3">
             <button type="button" wire:click="ativarModoAutonomoTotal" wire:confirm="{{ __('operations.activate_full_auto_confirm') }}" class="{{ $primary }}">{{ __('operations.activate_full_auto') }}</button>
             <button type="button" wire:click="ativarOperacao" wire:confirm="{{ __($empresa->prospeccao_envio_automatico ? 'operations.activate_confirm_auto' : 'operations.activate_confirm') }}" class="{{ $ghost }}">{{ __('operations.activate') }}</button>
-            <button type="button" wire:click="pausarOperacao" class="{{ $ghost }}">{{ __('operations.pause') }}</button>
+            <button type="button" wire:click="pausarOperacao" wire:key="pause-{{ $droppedByPause }}" data-confirm-tone="warning"
+                    wire:confirm="{{ trans_choice('messages.pause_confirm', $droppedByPause, ['count' => $droppedByPause]) }}" class="{{ $ghost }}">{{ __('operations.pause') }}</button>
             </div>
         </details>
         @error('operation') <p class="ui-error" role="alert">{{ $message }}</p> @enderror

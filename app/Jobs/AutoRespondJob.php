@@ -6,7 +6,9 @@ use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\HandoffCase;
+use App\Models\Lead;
 use App\Models\Message;
+use App\Services\InboundMessageService;
 use App\Services\Agents\ProspectingAgentAdapter;
 use App\Services\Agents\ReplyExecutionPolicy;
 use App\Services\Prospecting\ConversationActions;
@@ -68,6 +70,9 @@ class AutoRespondJob implements ShouldQueue
 
     public const TYPING_DEFER_SECONDS = 15;
 
+    /** Set when this run scheduled a callback to another person: the callback writes to them. */
+    private bool $callbackForOther = false;
+
     public function __construct(
         private Conversation $conversation,
         private string $incomingText,
@@ -101,6 +106,9 @@ class AutoRespondJob implements ShouldQueue
                 $this->conversation->refresh()->unsetRelation('empresa');
                 $freshEmpresa = $this->conversation->empresa;
                 if (!$freshEmpresa?->bot_ativo || !$this->conversation->botMayReply()) {
+                    // Nobody will answer: a referral held back for this reply must not be lost.
+                    app(ReferralService::class)->release($this->conversation);
+
                     return;
                 }
 
@@ -130,7 +138,14 @@ class AutoRespondJob implements ShouldQueue
                         return;
                     }
 
-                    $this->respond($outreach, $this->conversation->empresa);
+                    try {
+                        $this->respond($outreach, $this->conversation->empresa);
+                    } finally {
+                        // A newer message is answered by its own job, which reads the whole burst.
+                        if ($this->messageId === null || !$this->conversation->messages()->where('sender', 'lead')->where('id', '>', $this->messageId)->exists()) {
+                            app(ReferralService::class)->release($this->conversation, $this->callbackForOther);
+                        }
+                    }
                     if ($this->messageId !== null) {
                         $this->conversation->messages()->whereKey($this->messageId)
                             ->where('automation_reply_state', self::PROCESSING)
@@ -253,6 +268,8 @@ class AutoRespondJob implements ShouldQueue
         $handingOver = false;
         // Set when the callback service writes the reply instead of the AI.
         $callbackReplaced = false;
+        // Set when a task for the team was opened for what the reply may promise.
+        $promiseBacked = false;
 
         // A screenshot to go with the reply, when the prospect wants to see.
         $material = null;
@@ -320,6 +337,12 @@ class AutoRespondJob implements ShouldQueue
             if ($this->messageId !== null && $this->conversation->messages()->where('sender', 'lead')->where('id', '>', $this->messageId)->exists()) {
                 return;
             }
+            // A stop the word lists missed: recorded and confirmed like any other, never only promised.
+            if ($reply['pediu_parar'] ?? false) {
+                app(InboundMessageService::class)->stop($this->conversation);
+
+                return;
+            }
             if ($reply === null || app(ReplyExecutionPolicy::class)->haltReason($this->conversation->empresa)) {
                 if (!$regras) {
                     $outreach->askForHuman($this->conversation, $playbook['lead'], 'A resposta automática não pôde ser gerada.', 'erro_repetido');
@@ -349,9 +372,10 @@ class AutoRespondJob implements ShouldQueue
             if ($callbackRequest && $source) {
                 $aiResponse = app(CallbackService::class)->apply($this->conversation, $lead, $source, $reply['retorno']);
                 $callbackReplaced = true;
-            } elseif ($source && CallbackService::mayRequestCallback((string) $source->message)) {
-                // A temporal phrase can also be unrelated to a callback: release a held referral.
-                app(ReferralService::class)->learnFrom($source, deferCallback: false);
+                $this->callbackForOther = ($reply['retorno']['outro_contato'] ?? false) === true;
+            }
+            if (($reply['etapa'] ?? null) !== 'automatica') {
+                $promiseBacked = $this->openEmailTask($lead);
             }
 
             // Recorded even if no text goes out: the contact already said yes.
@@ -373,19 +397,21 @@ class AutoRespondJob implements ShouldQueue
                     || (($playbook['gatekeeper'] ?? false) && !$this->replyPromisesHuman($aiResponse))
                 );
             $asked = $regras && !$callbackRequest ? app(PlaybookConversation::class)->decide($this->conversation, $reply) : null;
-            $soft = !$callbackRequest && !$suppressSoftHandover && ($reply['etapa'] ?? null) === 'humano';
+            $soft = !$callbackRequest && !$suppressSoftHandover && ($reply['etapa'] ?? null) === 'humano'
+                // A lone emoji asks for nobody.
+                && !PlaybookConversation::saysNothing($this->incomingText);
             if ($regras && ($asked || $unanswered || $soft)) {
                 $result = $handOver($asked ?? ($unanswered
                     ? $failure('A resposta automática falhou ou foi recusada pela revisão.')
                     : ['motivo' => $contactAskedHuman ? 'vendedor' : 'sem_fonte', 'preferencia' => null, 'resumo' => null]));
                 // What the data answers isn't lost because the rest goes to a person.
-                $answer = $asked && !$unanswered ? trim((string) ($reply['resposta'] ?? '')) : '';
+                $answer = !$unanswered ? trim((string) ($reply['resposta'] ?? '')) : '';
                 [$aiResponse, $handingOver, $material] = [trim("{$answer}\n\n{$result['message']}"), $result['handing_over'], null];
                 if ($handingOver) {
                     $this->conversation->update(['etapa_bot' => 'humano']);
                 }
             } elseif ($regras) {
-                if (($playbook['welcome'] ?? false) && !$callbackRequest) {
+                if ((($playbook['welcome'] ?? false) || ($playbook['first_contact'] ?? false)) && !$callbackRequest) {
                     $aiResponse = $regras->welcome($aiResponse);
                 }
                 // With an image the caption is about it: inviting to "see an example" would contradict it.
@@ -426,7 +452,7 @@ class AutoRespondJob implements ShouldQueue
         }
 
         // A concrete promise needs a committed case, even under full AI automation.
-        if (!$handingOver && !$callbackReplaced && !$decision && preg_match(self::HUMAN_PROMISE, $aiResponse)) {
+        if (!$handingOver && !$callbackReplaced && !$decision && !$promiseBacked && preg_match(self::HUMAN_PROMISE, $aiResponse)) {
             if ($regras) {
                 $result = $handOver(['motivo' => 'vendedor', 'preferencia' => null, 'resumo' => 'A resposta prometia retorno da equipe.']);
                 [$aiResponse, $handingOver] = [$result['message'], $result['handing_over']];
@@ -496,9 +522,33 @@ class AutoRespondJob implements ShouldQueue
     private function contactRequestedHuman(string $text): bool
     {
         return (bool) preg_match(
-            '/\b(humano|humana|atendente|falar com (uma )?pessoa|falar com algu[eé]m|rob[oô]|atendimento humano|persona real|hablar con alguien)\b/iu',
+            // "Vc é robô?" is a question the reply answers, not a request for a person.
+            '/\b(humano|humana|atendente|falar com (uma )?pessoa|falar com algu[eé]m|n[aã]o (quero|falo com) (falar com )?rob[oô]|atendimento humano|persona real|hablar con alguien)\b/iu',
             $text,
         );
+    }
+
+    /**
+     * The contact gave an e-mail to receive something: the bot sends none, so a person gets the task.
+     */
+    private function openEmailTask(Lead $lead): bool
+    {
+        $email = ReplyPlaybook::emailToSendTo($this->incomingText);
+        if ($email === null) {
+            return false;
+        }
+
+        $task = "Enviar material por e-mail para {$email}.";
+        $case = app(HandoffService::class)->open($this->conversation, 'outro', $task, $lead);
+        if (!$case) {
+            return false;
+        }
+        if (($case->detalhes['email'] ?? null) !== $email) {
+            $case->update(['detalhes' => [...(array) $case->detalhes, 'email' => $email]]);
+            app(OwnerWhatsAppNotifier::class)->notifyHumanNeeded($this->conversation->empresa, $this->conversation, $lead, "{$case->protocolo} {$task}");
+        }
+
+        return true;
     }
 
     /**

@@ -20,7 +20,7 @@ final class OutreachMessageValidator
         'espero que estes bien', 'mi nombre es', 'me gustaria presentar', 'solucion innovadora',
     ];
 
-    private const LINK = '/(https?:\/\/|www\.|wa\.me|\b[a-z0-9-]+\.(com|net|org|io|app|me|br|ar)\b)/iu';
+    private const LINK = '/(https?:\/\/|www\.|wa\.me|\b[a-z0-9-]+\.(com|net|org|io|app|me|br|ar|ly|co|info|store|online|site|shop|biz|page|link|xyz|dev|ai|gg)\b)/iu';
 
     private const EMOJI = '/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]/u';
 
@@ -52,7 +52,9 @@ final class OutreachMessageValidator
             $violations[] = 'link';
         }
 
-        if (preg_match_all(self::EMOJI, $message) > 1) {
+        // Counted as the reader sees them: a flag or a family is several code points and one emoji.
+        preg_match_all('/\X/u', $message, $characters);
+        if (count(preg_grep(self::EMOJI, $characters[0])) > 1) {
             $violations[] = 'emojis';
         }
 
