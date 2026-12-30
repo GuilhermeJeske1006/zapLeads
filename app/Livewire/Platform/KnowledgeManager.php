@@ -2,7 +2,6 @@
 
 namespace App\Livewire\Platform;
 
-use App\Livewire\Concerns\UsesAiBriefing;
 use App\Models\Document;
 use App\Models\Empresa;
 use App\Models\KnowledgeBase;
@@ -11,6 +10,7 @@ use App\Services\Operations\RoleAccessService;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 /**
  * Tenant Livewire CRUD for isolated knowledge bases: create bases, ingest/reindex/delete documents,
@@ -18,7 +18,7 @@ use Livewire\Component;
  */
 class KnowledgeManager extends Component
 {
-    use UsesAiBriefing;
+    use WithFileUploads;
 
     private const ALLOWED_UPLOAD_EXTENSIONS = ['txt', 'md', 'csv', 'json'];
     private const MAX_UPLOAD_KB = 512;
@@ -65,18 +65,6 @@ class KnowledgeManager extends Component
         $this->resultadosTeste = [];
     }
 
-    public function generateKnowledgeDraft(): void
-    {
-        $draft = $this->draftFromBriefing('knowledge');
-        if ($draft === null) {
-            return;
-        }
-
-        $this->novaBaseNome = $draft['name'];
-        $this->novaBaseDescricao = $draft['description'];
-        $this->feedback = 'Revise o nome e o escopo da base antes de criar.';
-    }
-
     public function editBase(int $baseId): void
     {
         $this->authorizeAdmin();
@@ -92,26 +80,6 @@ class KnowledgeManager extends Component
     {
         $this->reset('editingBaseId', 'novaBaseNome', 'novaBaseDescricao', 'novaBaseRetencaoDias');
         $this->resetErrorBag();
-    }
-
-    /** The AI changes the name and scope of the base open in the form. Nothing is saved until "Salvar". */
-    public function reviseBaseWithAi(): void
-    {
-        $this->authorizeAdmin();
-        if (!$this->editingBaseId) {
-            return;
-        }
-        $draft = $this->revisionFromBriefing('knowledge', [
-            'name' => $this->novaBaseNome,
-            'description' => $this->novaBaseDescricao,
-        ]);
-        if ($draft === null) {
-            return;
-        }
-
-        $this->novaBaseNome = $draft['name'];
-        $this->novaBaseDescricao = $draft['description'];
-        $this->feedback = 'A IA ajustou a base no formulário. Revise e clique em Salvar alterações.';
     }
 
     public function createBase(): void

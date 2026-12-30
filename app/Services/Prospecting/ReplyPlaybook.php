@@ -2,14 +2,11 @@
 
 namespace App\Services\Prospecting;
 
-use App\Models\VeddiCliente;
 use App\Models\Conversation;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Models\SalesMaterial;
 use App\Models\ScheduledCallback;
-use App\Services\Agenda\AvailabilityService;
-use App\Services\Agenda\MeetingService;
 use App\Services\Templates\CustomFieldService;
 use Carbon\CarbonImmutable;
 
@@ -23,12 +20,11 @@ final class ReplyPlaybook
     /**
      * Null when the contact wasn't approached by prospecting. "sources" is what a reply may quote.
      *
-     * "agenda" says whether times are offered here, "slots" the free ones, "booked" the lead's meeting,
-     * "materials" the images that may go with this reply, by id.
+     * "materials" are the images that may go with this reply, by id.
      *
      * "links" are the hosts a reply may link to; "bridge_link" the one link to the owner it may also carry.
      *
-     * @return array{system: string, sources: string, links: list<string>, bridge_link: ?string, lead: Lead, papel: string, gatekeeper: bool, agenda: bool, slots: list<\Carbon\CarbonImmutable>, booked: ?\Carbon\CarbonImmutable, materials: \Illuminate\Support\Collection<int, SalesMaterial>}|null
+     * @return array{system: string, sources: string, links: list<string>, bridge_link: ?string, lead: Lead, papel: string, gatekeeper: bool, materials: \Illuminate\Support\Collection<int, SalesMaterial>}|null
      */
     /** Post-sale journey stages where a converted customer must route to post-sale/support, never cold prospecting. */
     private const POST_SALE_STAGES = ['contratado', 'implantacao', 'primeiro_pedido', 'ativo', 'em_risco', 'cancelamento'];
@@ -78,32 +74,8 @@ final class ReplyPlaybook
             $linkFirst => "LINK_PARA_O_RESPONSAVEL: {$bridgeLink}\nSó escrevemos para quem nos procurou ou autorizou: em vez de pedir o número de quem decide, peça em uma frase que a pessoa encaminhe este link para quem cuida do tema (ao tocar, essa pessoa fala direto com a gente). Se já passaram um número, agradeça e peça para encaminhar o link. Escreva o link exatamente assim, sem mudar nada.",
             default => "LINK_PARA_O_RESPONSAVEL: {$bridgeLink}\nSe a pessoa preferir não passar o número de quem decide, ofereça que ela encaminhe este link para essa pessoa (ao tocar, ela fala direto com a gente). Escreva o link exatamente assim, sem mudar nada.",
         };
-        // Past "reuniao" (proposta, convertido) a person is already dealing with the lead.
-        // With the empresa's playbook on this number, only the seller offers and books times.
+        // With the empresa's playbook on this number, its own rules and handovers apply.
         $regras = ProspectingPlaybook::for($conversation->empresa, $conversation->whatsappChannel);
-        $offersAgenda = !$regras && $conversation->empresa->agenda_ativa && !$referred && in_array($lead->status ?? 'novo', MeetingService::BOOKABLE, true);
-
-        $slots = [];
-        $booked = null;
-        $agenda = null;
-        if ($offersAgenda) {
-            $availability = app(AvailabilityService::class);
-            $slots = $availability->freeSlots($conversation->empresa);
-            $meeting = app(MeetingService::class)->upcoming($lead);
-            $tz = $conversation->empresa->timezone ?: config('app.timezone');
-            $booked = $meeting?->starts_at->setTimezone($tz)->toImmutable();
-
-            $calledOff = $booked ? null : $lead->meetings()->where('cancelled_by_owner', true)->where('starts_at', '>', now())->first();
-
-            $agora = CarbonImmutable::now($tz);
-            $agenda = implode("\n", array_filter([
-                "AGENDA (hoje é {$agora->format('Y-m-d H:i')}; reunião de {$conversation->empresa->agenda_duracao} minutos):",
-                $booked ? 'Reunião já marcada com este contato: ' . $booked->format('Y-m-d H:i') . ' (' . $availability->label($conversation->empresa, $booked) . ').' : null,
-                $calledOff ? 'A empresa desmarcou a reunião de ' . $availability->label($conversation->empresa, $calledOff->starts_at) . ': não confirme esse horário.' : null,
-                "HORARIOS_LIVRES (horários de início; \"09:00 a 11:00\" vale cada início de {$conversation->empresa->agenda_duracao} em {$conversation->empresa->agenda_duracao} minutos nesse intervalo):",
-                $availability->describe($conversation->empresa, $slots) ?: '(nenhum)',
-            ]));
-        }
 
         $origin = self::numberOrigin($lead, $conversation);
         // The company's other conversations with this lead (another number, an earlier time) and what happened since.
@@ -167,23 +139,18 @@ final class ReplyPlaybook
             $links !== []
                 ? 'LINKS_PERMITIDOS: só estes endereços podem ir numa resposta, e só quando a pessoa pedir ou precisar (agenda, suporte, documentação), escritos exatamente assim: ' . implode(', ', $linkEntries) . '. Nenhum outro link.'
                 : null,
-            $agenda,
             $images,
             $regras?->replyRules(),
         ], fn ($line) => $line !== null));
 
         return [
             'system'  => $system,
-            // The meeting's length is ours to quote too.
-            'sources' => "{$empresa}\n{$leadData}\n{$entrada}\n{$first->texto_final}\n{$origin}" . ($history ? "\n{$history}" : '') . ($offersAgenda ? "\n{$conversation->empresa->agenda_duracao} minutos" : '') . ($prices !== null ? "\n{$prices}" : ''),
+            'sources' => "{$empresa}\n{$leadData}\n{$entrada}\n{$first->texto_final}\n{$origin}" . ($history ? "\n{$history}" : '') . ($prices !== null ? "\n{$prices}" : ''),
             'links'   => $links,
             'bridge_link' => $bridgeLink,
             'lead'       => $lead,
             'papel'      => $role,
             'gatekeeper' => $gatekeeper,
-            'agenda'     => $offersAgenda,
-            'slots'   => $slots,
-            'booked'  => $booked,
             'materials' => $materials,
             'regras'    => $regras,
             'campos'    => $regras ? PlaybookConversation::FIELDS : [],
@@ -257,7 +224,7 @@ final class ReplyPlaybook
     /** Converted customers and leads already in post-sale stages belong to atendimento/pós-venda, never cold prospecting. */
     private static function isPostSaleCustomer(Lead $lead, Conversation $conversation): bool
     {
-        if ($lead->status === 'convertido' || VeddiCliente::registered($lead)) {
+        if ($lead->status === 'convertido') {
             return true;
         }
 

@@ -2,15 +2,11 @@
 
 namespace Tests\Feature;
 
-use App\Jobs\FollowUpWhatsAppJob;
-use App\Jobs\ProcessSequenceStepJob;
 use App\Jobs\SendWhatsAppMessageJob;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\Message;
-use App\Models\Sequence;
-use App\Models\SequenceEnrollment;
 use App\Models\User;
 use App\Models\WhatsAppChannel;
 use App\Models\WhatsAppTemplate;
@@ -90,50 +86,6 @@ class LeadMessengerTest extends TestCase
         $this->assertSame(LeadMessenger::NO_CHANNEL, $this->messenger()->send($third, 'Oi!'));
 
         $this->assertDatabaseCount('messages', 0);
-    }
-
-    public function test_catalog_follow_up_goes_in_the_empresa_language_unless_the_conversation_moved(): void
-    {
-        // A day later and nobody wrote: a linked number still sends the follow-up as free text.
-        $this->empresa->update(['locale' => 'es']);
-        $this->conversation(lastInbound: now()->subHours(25));
-
-        (new FollowUpWhatsAppJob($this->lead->fresh()))->handle($this->messenger());
-
-        $this->assertSame(__('messages.follow_up_message', ['nome' => 'Carla', 'loja' => 'Doce Lar'], 'es'), Message::sole()->message);
-
-        // The conversation moved: someone wrote in the last day, or the lead left "novo".
-        Message::query()->delete();
-        (new FollowUpWhatsAppJob($this->lead->fresh()))->handle($this->messenger());
-        $this->lead->update(['status' => 'respondeu']);
-        Conversation::query()->update(['last_message_at' => now()->subDays(2)]);
-        (new FollowUpWhatsAppJob($this->lead->fresh()))->handle($this->messenger());
-        $this->assertDatabaseCount('messages', 0);
-    }
-
-    public function test_sequence_step_goes_out_a_step_without_a_way_to_deliver_moves_on_and_an_opt_out_ends_it(): void
-    {
-        $sequence = Sequence::create(['empresa_id' => $this->empresa->id, 'nome' => 'Boas-vindas', 'trigger' => 'lead_capture', 'status' => 'active']);
-        $sequence->steps()->create(['ordem' => 1, 'tipo' => 'text', 'mensagem' => 'Oi {nome}, aqui é da {loja}!', 'delay_hours' => 0]);
-        $sequence->steps()->create(['ordem' => 2, 'tipo' => 'text', 'mensagem' => 'Ainda precisa de algo?', 'delay_hours' => 24]);
-        $sequence->steps()->create(['ordem' => 3, 'tipo' => 'text', 'mensagem' => 'Última chamada!', 'delay_hours' => 24]);
-        $enrollment = SequenceEnrollment::create(['sequence_id' => $sequence->id, 'lead_id' => $this->lead->id, 'current_step' => 0, 'status' => 'active', 'next_send_at' => now()]);
-
-        (new ProcessSequenceStepJob($enrollment))->handle($this->messenger());
-
-        $this->assertSame('Oi Carla, aqui é da Doce Lar!', Message::sole()->message);
-        $this->assertSame([1, 'active'], [$enrollment->fresh()->current_step, $enrollment->fresh()->status]);
-        Queue::assertPushed(ProcessSequenceStepJob::class);
-
-        $this->channel->update(['ativo' => false]);
-        (new ProcessSequenceStepJob($enrollment->fresh()))->handle($this->messenger());
-
-        $this->assertDatabaseCount('messages', 1); // no channel: skipped
-        $this->assertSame([2, 'active'], [$enrollment->fresh()->current_step, $enrollment->fresh()->status]);
-
-        Conversation::query()->update(['status' => 'blocked']);
-        (new ProcessSequenceStepJob($enrollment->fresh()))->handle($this->messenger());
-        $this->assertSame('opted_out', $enrollment->fresh()->status);
     }
 
     private function messenger(): LeadMessenger

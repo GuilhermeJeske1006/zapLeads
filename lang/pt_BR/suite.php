@@ -2,7 +2,7 @@
 
 return [
     'title' => 'Testes automáticos da Veddi',
-    'info' => '25 cenários em português com cliente fictício e perfil salvo. A IA é cobrada por execução. A conversa manual fica preservada. Mantenha a página aberta.',
+    'info' => '22 cenários em português com cliente fictício e perfil salvo. A IA é cobrada por execução. A conversa manual fica preservada. Mantenha a página aberta.',
     'all' => 'Executar todos',
     'stop' => 'Parar após este teste',
     'pass' => 'Aprovado',
@@ -34,9 +34,6 @@ return [
         'Concorrente e dinheiro',
         'Atendimento em espanhol',
         'ERP e envio de imagem',
-        'Agendamento',
-        'Remarcação e cancelamento',
-        'Jornada de 14 etapas',
         'Preço sem insistência',
     ],
 ];

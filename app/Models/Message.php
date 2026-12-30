@@ -14,7 +14,7 @@ class Message extends Model
         'conversation_id', 'reply_to_message_id', 'sender', 'message', 'type',
         'media_url', 'status', 'provider_message_id', 'ai_generated',
         'error_code', 'content_sid', 'content_variables',
-        'outreach_draft_id', 'automation_purpose', 'meeting_id', 'transcribed_at', 'sales_material_id',
+        'outreach_draft_id', 'automation_purpose', 'transcribed_at', 'sales_material_id',
         'automation_reply_state', 'origem', 'whatsapp_channel_id',
     ];
 

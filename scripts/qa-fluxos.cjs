@@ -21,8 +21,8 @@ if (!['127.0.0.1','localhost'].includes(base.hostname)) throw Error('Local fixtu
             await page.press('[name=password]', 'Enter');
             await page.waitForURL(u => u.pathname !== '/login');
             const paths = role === 'owner'
-                ? ['/', '/empresa','/produtos','/chat','/leads','/prospeccao','/piloto','/calendario','/operacoes','/plataforma','/simulador','/profile','/loja/demo']
-                : ['/admin/operacoes','/admin/agentes','/admin/empresas','/admin/empresas/nova','/admin/empresas/1/plataforma','/admin/dominios','/admin/custos'];
+                ? ['/', '/empresa','/chat','/leads','/prospeccao','/piloto','/operacoes','/plataforma','/simulador','/profile']
+                : ['/admin/operacoes','/admin/empresas','/admin/empresas/1/plataforma','/admin/custos'];
             for (const locale of ['es','pt_BR']) {
                 await page.goto(base.origin+'/lang/'+locale, {referer: base.origin+paths[0]});
                 for (const path of paths) {
@@ -64,29 +64,12 @@ if (!['127.0.0.1','localhost'].includes(base.hostname)) throw Error('Local fixtu
                     else await page.locator('#add-nome').waitFor({state:'hidden'});
                 }
             } else {
-                for (const tab of ['projeto','dados','agentes','workflows','integracoes','templates','conhecimento','membros','operacoes']) {
+                for (const tab of ['dados','conhecimento','membros','operacoes']) {
                     await page.goto(base.origin+'/admin/empresas/1/plataforma?tab='+tab);
                     await page.locator('nav details[open] a[aria-current=page]').waitFor();
                     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) errors.push(tab+' overflow 320');
                 }
-                await page.goto(base.origin+'/admin/empresas/nova');
-                await page.fill('#quick-empresa-nome','Empresa '+run);
-                await page.fill('#quick-owner-name','Responsável QA');
-                await page.fill('#quick-owner-email','owner'+run+'@example.test');
-                await page.fill('#quick-owner-password','SenhaSegura98765');
-                await page.locator('form[wire\\:submit="createTenant"] button[type=submit]').click();
-                await page.getByText('Projeto criado em rascunho',{exact:true}).waitFor();
-                await page.getByText('Abrir projeto e homologar',{exact:true}).click();
-                await page.getByRole('button',{name:'Iniciar revisão',exact:true}).click();
-                await page.locator('li[aria-current=step]').filter({hasText:'Revisão'}).waitFor();
-                await page.getByText('Pacote do projeto',{exact:true}).click();
-                const [file] = await Promise.all([
-                    page.waitForEvent('download'),
-                    page.getByRole('button',{name:'Baixar pacote JSON'}).click()
-                ]);
-                JSON.parse(require('fs').readFileSync(await file.path(), 'utf8'));
-                await file.delete();
-                const tenant = new URL(page.url()).pathname.match(/empresas\/(\d+)\/plataforma/)[1];
+                const tenant = '1';
                 await page.goto(base.origin+'/admin/operacoes');
                 const switchForm = page.locator('form[data-confirm-action]:has(input[name="empresa_id"][value="'+tenant+'"]):has(input[name="action"])');
                 for (const [action,next] of [['Pausar','Retomar'],['Retomar','Pausar']]) {

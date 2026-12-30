@@ -4,7 +4,6 @@ namespace App\Observers;
 
 use App\Models\Lead;
 use App\Models\LeadMilestone;
-use App\Models\Meeting;
 
 class LeadMilestoneObserver
 {

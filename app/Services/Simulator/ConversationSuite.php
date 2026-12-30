@@ -6,10 +6,8 @@ use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\HandoffCase;
 use App\Models\Lead;
-use App\Models\Meeting;
 use App\Models\Message;
 use App\Models\ScheduledCallback;
-use App\Services\Agenda\AvailabilityService;
 use App\Services\Prospecting\OpportunityFollowUp;
 use App\Services\Prospecting\OwnerBridge;
 use App\Services\Prospecting\VeddiQuote;
@@ -40,16 +38,12 @@ final class ConversationSuite
         'competitor' => ['Já uso iFood e não quero trocar.', 'Posso receber em dinheiro na entrega?'],
         'language' => ['Hola, soy el dueño. ¿Cuánto cuesta? ¿Funciona en Argentina?'],
         'material' => ['Preciso integrar meu ERP. Vocês garantem isso?', 'Pode me mandar um print do cardápio?'],
-        'schedule' => [],
-        'reschedule' => [],
-        'full' => [],
         'price' => ['Como funciona?', 'Qual é a mensalidade? Tem taxa por pedido?', 'Precisa de cartão?'],
     ];
 
     public function __construct(
         private SimulatorSandbox $sandbox,
         private ProspectingSimulator $simulator,
-        private CompanyJourney $journey,
     ) {}
 
     public function run(Empresa $company, string $key, ?int $channelId = null): array
@@ -66,14 +60,14 @@ final class ConversationSuite
                 'nome' => 'Pizzaria Forno Alegre', 'cidade' => 'Blumenau', 'segmento' => 'Pizzaria',
                 'resumo' => 'Delivery de pizza pelo WhatsApp e iFood',
                 'estrategia' => in_array($key, ['gate', 'referral'], true) ? 'pedir_indicacao' : 'direto',
-            ], true, $channelId);
+            ], $channelId);
             $this->send($id);
             $ok = $this->exercise($id, $key);
             $state = $this->simulator->snapshot($id);
             $messages = collect($state['conversations'])->flatMap(fn ($c) => $c['messages'])->sortBy('id')
                 ->map(fn ($m) => [$m['lead'], $m['texto'], $m['status']])->values()->all();
 
-            return ['ok' => $ok, 'messages' => $messages, 'cost' => $state['cost'], 'progress' => $state['progress']];
+            return ['ok' => $ok, 'messages' => $messages, 'cost' => $state['cost'], 'sent' => $state['sent']];
         } finally {
             config(['simulator.path' => $path]);
             \Illuminate\Support\Facades\DB::purge('simulador');
@@ -89,7 +83,7 @@ final class ConversationSuite
             throw new \RuntimeException('Draft unavailable');
         }
         $this->simulator->approve($id, $draft['id'], $draft['texto'], $draft['angulo']);
-        if (!$this->simulator->snapshot($id)['progress']['outreach']) {
+        if (!$this->simulator->snapshot($id)['sent']) {
             throw new \RuntimeException('Outreach failed');
         }
     }
@@ -107,37 +101,9 @@ final class ConversationSuite
 
             return $sim->advanceFollowUp($id);
         }
+        // A failure report only counts as one from a customer.
         if (in_array($key, ['outage', 'pix'], true)) {
-            $this->journey->advance($id, 'trial');
-            $this->journey->advance($id, 'activation');
-        }
-        if (in_array($key, ['schedule', 'reschedule', 'full'], true)) {
-            $slots = $this->sandbox->run($id, fn () => app(AvailabilityService::class)->freeSlots(Empresa::firstOrFail()));
-            if (!$slots) {
-                return false;
-            }
-            $sim->reply($id, $phone, 'Sou o dono e confirmo a demonstração em '.$slots[0]->format('d/m/Y H:i').'.', 'Rafa');
-            if (!$sim->snapshot($id)['progress']['meeting']) {
-                return false;
-            }
-            if ($key === 'reschedule') {
-                if (!isset($slots[1])) {
-                    return false;
-                }
-                $sim->reply($id, $phone, 'Quero remarcar para '.$slots[1]->format('d/m/Y H:i').'.', 'Rafa');
-                $sim->reply($id, $phone, 'Cancele a minha reunião, por favor.', 'Rafa');
-
-                return $this->sandbox->run($id, fn () => Meeting::where('status', 'cancelled')->count() === 2 && !Meeting::where('status', 'scheduled')->exists());
-            }
-            if ($key === 'full') {
-                foreach (['trial', 'activation', 'onboarding', 'menu', 'order', 'cancel'] as $step) {
-                    $this->journey->advance($id, $step);
-                }
-
-                return !in_array(false, $sim->snapshot($id)['progress'], true);
-            }
-
-            return true;
+            $this->sandbox->run($id, fn () => Lead::firstOrFail()->update(['status' => 'convertido']));
         }
 
         foreach (self::CASES[$key] as $text) {

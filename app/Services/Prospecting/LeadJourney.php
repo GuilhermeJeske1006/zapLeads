@@ -5,7 +5,6 @@ namespace App\Services\Prospecting;
 use App\Models\Conversation;
 use App\Models\Lead;
 use App\Models\LeadMilestone;
-use App\Models\Meeting;
 use App\Models\Message;
 use App\Models\OpportunityTask;
 use App\Models\OutreachDraft;
@@ -169,10 +168,6 @@ class LeadJourney
             return ['opt_out', 'conversa_bloqueada'];
         }
 
-        $upcoming = $lead->meetings()->where('status', Meeting::SCHEDULED)->where('ends_at', '>', now())->exists();
-        if ($upcoming) {
-            return ['agendado', 'reuniao_marcada'];
-        }
         if ($conversation && !in_array($conversation->automation_mode, ['bot', null], true)) {
             return ['aguardando_humano', $conversation->automation_mode];
         }
@@ -190,9 +185,6 @@ class LeadJourney
         }
 
         if (in_array($lead->status, ['respondeu', 'reuniao', 'proposta'], true)) {
-            if ($conversation?->etapa_bot === 'convite' && $lead->empresa?->agenda_ativa) {
-                return ['escolhendo_horario', 'horarios_oferecidos'];
-            }
             if ($this->unansweredFollowUp($lead, $conversation)) {
                 return ['sem_resposta', 'retomada_sem_resposta'];
             }

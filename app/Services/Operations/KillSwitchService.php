@@ -16,18 +16,12 @@ class KillSwitchService
 {
     public const SCOPE_ALL = 'all';
     public const SCOPE_AGENT_ENGINE = 'agent_engine';
-    public const SCOPE_DELEGATIONS = 'delegations';
     public const SCOPE_PROSPECTING = 'prospecting';
-    public const SCOPE_TOOLS = 'tools';
-    public const SCOPE_WORKFLOWS = 'workflows';
 
     public const SCOPES = [
         self::SCOPE_ALL,
         self::SCOPE_AGENT_ENGINE,
-        self::SCOPE_DELEGATIONS,
         self::SCOPE_PROSPECTING,
-        self::SCOPE_TOOLS,
-        self::SCOPE_WORKFLOWS,
     ];
 
     public function __construct(private readonly AuditLogger $audit) {}
@@ -48,6 +42,14 @@ class KillSwitchService
         }
 
         return false;
+    }
+
+    /** Automation may run for this company: not paused by the team and no kill switch on. */
+    public function permitsAutomation(?Empresa $empresa, string $scope, bool $activating = false): bool
+    {
+        return $empresa !== null
+            && ($activating || !Empresa::whereKey($empresa->id)->whereNotNull('operacao_pausada_at')->exists())
+            && !$this->isHalted($empresa, $scope);
     }
 
     public function isGlobalHalted(string $scope = self::SCOPE_ALL): bool

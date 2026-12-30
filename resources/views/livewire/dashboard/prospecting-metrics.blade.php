@@ -75,7 +75,7 @@
         <div class="overflow-x-auto">
             <table class="ui-table ui-table-compact">
                 <thead><tr>
-                    @foreach (['segment', 'leads', 'attended', 'won', 'cost_per_attended', 'cost_per_won'] as $column)
+                    @foreach (['segment', 'leads', 'won', 'cost_per_won'] as $column)
                         <th scope="col">{{ __('prospecting.metric_' . $column) }}</th>
                     @endforeach
                 </tr></thead>
@@ -83,8 +83,8 @@
                     @forelse ($segments as $row)
                         <tr>
                             <th scope="row">{{ $row['segment'] }}</th>
-                            <td>{{ $row['leads'] }}</td><td>{{ $row['attended'] }}</td><td>{{ $row['won'] }}</td>
-                            @foreach (['cost_per_attended', 'cost_per_won'] as $cost)
+                            <td>{{ $row['leads'] }}</td><td>{{ $row['won'] }}</td>
+                            @foreach (['cost_per_won'] as $cost)
                                 <td>{{ $row[$cost] === null ? '—' : 'US$ ' . number_format($row[$cost], 4) }}</td>
                             @endforeach
                         </tr>

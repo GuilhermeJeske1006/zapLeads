@@ -43,7 +43,6 @@ class FunnelReport
             ->when(! $searchId && $days, fn ($q) => $q->where('created_at', '>=', now()->subDays($days)))
             ->select(['id', 'status', 'enrichment_status', 'contact_confidence', 'telefone_e164'])
             ->with('milestones')
-            ->withExists(['meetings as teve_reuniao'])
             ->withExists([
                 'outreachAttempts as foi_abordado',
                 'outreachAttempts as respondeu_abordagem' => fn ($q) => $q->whereNotNull('responded_at'),
@@ -55,7 +54,7 @@ class FunnelReport
                 $stages = $lead->milestones->pluck('stage');
                 $counts['abordados'] += (int) ($lead->foi_abordado || $stages->contains('abordados') || in_array($lead->status, self::APPROACHED, true));
                 $counts['responderam'] += (int) ($lead->respondeu_abordagem || $stages->contains('responderam') || in_array($lead->status, self::REPLIED, true));
-                $counts['reuniao'] += (int) ($lead->teve_reuniao || $stages->contains('reuniao') || in_array($lead->status, self::MEETING, true));
+                $counts['reuniao'] += (int) ($stages->contains('reuniao') || in_array($lead->status, self::MEETING, true));
                 $counts['convertidos'] += (int) ($stages->contains('convertidos') || $lead->status === 'convertido');
             });
 
@@ -103,7 +102,7 @@ class FunnelReport
     public function outcomes(int $empresaId, ?CarbonInterface $since = null): array
     {
         $metrics = [];
-        foreach (['interesse' => 'interested', 'compareceu' => 'attended', 'proposta' => 'proposals', 'convertidos' => 'won'] as $stage => $key) {
+        foreach (['interesse' => 'interested', 'proposta' => 'proposals', 'convertidos' => 'won'] as $stage => $key) {
             $metrics[$key] = LeadMilestone::where('empresa_id', $empresaId)->where('stage', $stage)
                 ->when($since, fn ($q) => $q->where('reached_at', '>=', $since))->count();
         }
@@ -112,28 +111,12 @@ class FunnelReport
             ->whereIn('purpose', \App\Models\ContactPermission::COMMERCIAL_PURPOSES)
             ->when($since, fn ($q) => $q->where('granted_at', '>=', $since))
             ->distinct()->count('telefone_e164');
-        // Meetings by recorded result: "no result" is neither held nor a no-show.
-        $meetings = \App\Models\Meeting::where('empresa_id', $empresaId)->where('starts_at', '<', now())
-            ->when($since, fn ($q) => $q->where('starts_at', '>=', $since))
-            ->groupBy('resultado')->selectRaw('resultado, count(*) as total')->pluck('total', 'resultado');
-        $metrics['meetings_held'] = (int) ($meetings[\App\Models\Meeting::RESULT_HELD] ?? 0);
-        $metrics['no_show'] = (int) ($meetings[\App\Models\Meeting::RESULT_NO_SHOW] ?? 0);
-        $metrics['meetings_unknown'] = (int) ($meetings[\App\Models\Meeting::RESULT_UNKNOWN] ?? 0);
-        // Post-sale facts confirmed by Veddi events.
-        foreach (['trials' => \App\Models\CustomerMilestone::TRIAL, 'activated' => \App\Models\CustomerMilestone::ACTIVATED] as $key => $marco) {
-            $metrics[$key] = \App\Models\CustomerMilestone::where('empresa_id', $empresaId)->where('marco', $marco)
-                ->when($since, fn ($q) => $q->where('occurred_at', '>=', $since))->count();
-        }
         $handoffs = \App\Models\HandoffCase::where('empresa_id', $empresaId)
             ->when($since, fn ($q) => $q->where('created_at', '>=', $since))
             ->groupBy('motivo')->selectRaw('motivo, count(*) as total')->orderByDesc('total')->pluck('total', 'motivo');
         $metrics['handoffs'] = $handoffs->isEmpty() ? 0 : $handoffs
             ->map(fn ($count, $motivo) => __('handoff.motivo_' . $motivo) . ' ' . $count)->take(4)->implode(' · ');
         $metrics['overdue'] = OpportunityTask::where('empresa_id', $empresaId)->where('status', 'open')->where('due_at', '<', now())->count();
-        $cost = (float) ApiUsage::where('empresa_id', $empresaId)
-            ->when($since, fn ($q) => $q->where('created_at', '>=', $since))->sum('custo_usd');
-        $metrics['cost_per_attended'] = $metrics['attended'] ? 'US$ '.number_format($cost / $metrics['attended'], 4) : '—';
-        $metrics['cost_per_held'] = $metrics['meetings_held'] ? 'US$ '.number_format($cost / $metrics['meetings_held'], 4) : '—';
 
         return $metrics;
     }
@@ -170,16 +153,14 @@ class FunnelReport
                     $label = $code[1].$code[2].$code[3];
                 }
                 $label = (string) ($label ?: '—');
-                $groups[$label] ??= ['segment' => $label, 'leads' => 0, 'attended' => 0, 'won' => 0, 'cost_usd' => 0.0];
+                $groups[$label] ??= ['segment' => $label, 'leads' => 0, 'won' => 0, 'cost_usd' => 0.0];
                 $row = &$groups[$label];
                 $row['leads']++;
                 $stages = $lead->milestones->filter(fn ($m) => $m->empresa_id === $lead->empresa_id && $m->reached_at->gte($lead->created_at))->pluck('stage');
-                $row['attended'] += (int) $stages->contains('compareceu');
                 $row['won'] += (int) $stages->contains('convertidos');
                 $row['cost_usd'] += (float) $lead->lead_cost + ($lead->search_leads ? (float) $lead->search_cost / $lead->search_leads : 0);
             });
         foreach ($groups as &$row) {
-            $row['cost_per_attended'] = $row['attended'] ? $row['cost_usd'] / $row['attended'] : null;
             $row['cost_per_won'] = $row['won'] ? $row['cost_usd'] / $row['won'] : null;
         }
 

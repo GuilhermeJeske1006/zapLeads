@@ -7,7 +7,6 @@ use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\LeadContact;
-use App\Models\Meeting;
 use App\Models\OutreachDraft;
 use App\Models\User;
 use App\Models\WhatsAppChannel;
@@ -91,16 +90,6 @@ class LeadMemoryTest extends TestCase
 
         $this->assertStringNotContainsString('correria', (string) LeadMemory::timeline($this->lead, $this->owner));
         $this->assertSame([$this->owner->id], LeadMemory::conversations($this->lead)->pluck('id')->all());
-    }
-
-    public function test_meetings_and_callbacks_are_events_of_the_timeline(): void
-    {
-        Meeting::create([
-            'empresa_id' => $this->empresa->id, 'lead_id' => $this->lead->id, 'conversation_id' => $this->owner->id,
-            'starts_at' => now()->addDay(), 'ends_at' => now()->addDay()->addMinutes(30), 'slot_key' => 'k1',
-        ]);
-
-        $this->assertStringContainsString('reunião de', LeadMemory::timeline($this->lead, $this->owner));
     }
 
     public function test_the_memory_is_written_from_all_conversations_and_keeps_no_phone(): void

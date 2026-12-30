@@ -312,30 +312,14 @@ class AutopilotTest extends TestCase
         $this->assertTrue($this->empresa->fresh()->piloto_ativo);
         Queue::assertPushed(RunAutopilotJob::class);
 
-        $panel->set('agendaAtiva', true)->set('agendaDias', ['5', '1'])->set('agendaFim', '08:00')->call('salvarAgenda')->assertHasErrors('agendaFim')
-            ->set('agendaFim', '17:00')->call('salvarAgenda')->assertHasNoErrors()
-            ->set('abordagensDia', 500)->call('salvarLimites')->assertHasErrors('abordagensDia')
-            ->call('gerarLinkAgenda');
+        $panel->set('abordagensDia', 500)->call('salvarLimites')->assertHasErrors('abordagensDia');
 
         $empresa = $this->empresa->fresh();
-        $this->assertSame([1, 5], $empresa->agenda_dias);
-        $this->assertSame(40, strlen($empresa->agenda_token));
 
         $empresa->whatsappChannels()->delete();
         $empresa->update(['piloto_ativo' => false]);
         Livewire::test(AutopilotPanel::class, ['empresa' => $empresa])->call('alternarPiloto');
         $this->assertFalse($empresa->fresh()->piloto_ativo);
-    }
-
-    public function test_panel_cannot_touch_another_empresas_meeting(): void
-    {
-        $other = $this->empresa();
-        $meeting = $other->meetings()->create(['lead_id' => $this->lead($other)->id, 'starts_at' => now()->addDay(), 'ends_at' => now()->addDay()->addHour()]);
-        $this->actingAs($this->empresa->user);
-
-        Livewire::test(AutopilotPanel::class, ['empresa' => $this->empresa])->call('cancelarReuniao', $meeting->id);
-
-        $this->assertSame('scheduled', $meeting->fresh()->status);
     }
 
     private function run_(): void

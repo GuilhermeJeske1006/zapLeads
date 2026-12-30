@@ -5,7 +5,7 @@
         <div class="ui-card lg:border-r-0 lg:rounded-r-none p-10">
             <div class="mb-8">
                 <h1 class="text-2xl font-bold text-white mb-2">{{ __('messages.register_title') }}</h1>
-                <p class="text-gray-400 text-sm">{{ __('messages.register_subtitle', ['app' => app(\App\Services\WhiteLabel\BrandContext::class)->name()]) }}</p>
+                <p class="text-gray-400 text-sm">{{ __('messages.register_subtitle', ['app' => \App\Support\Branding::name()]) }}</p>
             </div>
 
             <form method="POST" action="{{ route('register') }}" class="space-y-5">
@@ -54,21 +54,10 @@
         <div class="hidden lg:flex flex-col justify-center bg-gray-900/70 border border-gray-800 rounded-r-2xl p-10">
             <div class="mb-8">
                 <h3 class="text-xl font-bold text-white mb-2">{{ __('Tudo que você precisa para vender mais') }}</h3>
-                <p class="text-gray-400 text-sm">{{ __('Agentes de IA, automação WhatsApp e catálogo — tudo integrado.') }}</p>
+                <p class="text-gray-400 text-sm">{{ __('Busca de clientes, WhatsApp e atendimento com IA num só lugar.') }}</p>
             </div>
 
             <ul class="space-y-4">
-                <li class="flex items-start gap-3.5 rounded-xl border border-gray-800/80 bg-gray-950/40 p-3.5">
-                    <div class="w-9 h-9 bg-green-600/15 border border-green-500/20 rounded-lg flex items-center justify-center shrink-0 mt-0.5">
-                        <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V7a2 2 0 00-1-1l-7-4a2 2 0 00-2 0L3 6a2 2 0 00-1 1v6a2 2 0 001 1l7 4a2 2 0 002 0l7-4a2 2 0 001-1zM3 7l9 5 9-5M12 22V12"/>
-                        </svg>
-                    </div>
-                    <div>
-                        <p class="text-sm font-semibold text-white">{{ __('Catálogo digital') }}</p>
-                        <p class="text-xs text-gray-400 mt-0.5">{{ __('Link único para seus produtos com fotos e preços') }}</p>
-                    </div>
-                </li>
                 <li class="flex items-start gap-3.5 rounded-xl border border-gray-800/80 bg-gray-950/40 p-3.5">
                     <div class="w-9 h-9 bg-green-600/15 border border-green-500/20 rounded-lg flex items-center justify-center shrink-0 mt-0.5">
                         <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">

@@ -4,17 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Models\Empresa;
 use App\Services\Operations\AuditLogger;
-use App\Services\WhiteLabel\BrandContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 /**
  * Explicit active-tenant session switcher for users belonging to multiple Empresas.
- * Strictly verifies membership on the backend and blocks switching away from a tenant-bound domain.
+ * Strictly verifies membership on the backend.
  */
 class TenantSwitchController extends Controller
 {
-    public function __invoke(Request $request, BrandContext $brand, AuditLogger $audit): RedirectResponse
+    public function __invoke(Request $request, AuditLogger $audit): RedirectResponse
     {
         $data = $request->validate([
             'empresa_id' => ['required', 'integer', 'min:1'],
@@ -24,12 +23,6 @@ class TenantSwitchController extends Controller
         $targetId = (int) $data['empresa_id'];
 
         abort_unless($user && $user->belongsToEmpresa($targetId), 403);
-
-        // Tenant-bound custom domains cannot switch to a different Empresa.
-        $domain = $brand->domain();
-        if ($domain?->empresa_id !== null && (int) $domain->empresa_id !== $targetId) {
-            abort(403);
-        }
 
         $empresa = Empresa::findOrFail($targetId);
         $request->session()->put('active_tenant_id', $empresa->id);

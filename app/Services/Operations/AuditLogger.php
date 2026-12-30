@@ -3,7 +3,6 @@
 namespace App\Services\Operations;
 
 use App\Models\AuditLog;
-use App\Models\Brand;
 use App\Models\Empresa;
 use App\Models\User;
 use App\Services\Tools\LogRedactor;
@@ -15,20 +14,16 @@ class AuditLogger
         string $action,
         ?User $actor = null,
         ?Empresa $empresa = null,
-        ?Brand $brand = null,
         ?string $targetType = null,
         ?int $targetId = null,
         array $context = [],
         ?string $correlationId = null,
         ?string $ipAddress = null,
     ): AuditLog {
-        $resolvedBrandId = $brand?->id ?? ($empresa?->brand_id ? (int) $empresa->brand_id : null);
-
         return AuditLog::create([
             'empresa_id' => $empresa?->id,
-            'brand_id' => $resolvedBrandId,
             'actor_user_id' => $actor?->id,
-            'actor_role' => $this->resolveRole($actor, $empresa, $brand),
+            'actor_role' => $this->resolveRole($actor, $empresa),
             'action' => mb_substr(trim($action), 0, 80),
             'target_type' => $targetType ? mb_substr($targetType, 0, 60) : null,
             'target_id' => $targetId,
@@ -39,16 +34,13 @@ class AuditLogger
         ]);
     }
 
-    private function resolveRole(?User $actor, ?Empresa $empresa, ?Brand $brand): ?string
+    private function resolveRole(?User $actor, ?Empresa $empresa): ?string
     {
         if (!$actor) {
             return 'system';
         }
         if ($actor->isMasterAdmin()) {
             return 'superadmin';
-        }
-        if ($brand && $actor->isBrandAdmin($brand)) {
-            return 'brand_admin';
         }
         if ($empresa) {
             return $actor->roleIn($empresa) ?? 'user';

@@ -12,14 +12,12 @@ use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\LeadAssignment;
-use App\Models\Meeting;
 use App\Models\Message;
 use App\Models\OutreachAttempt;
 use App\Models\OutreachDraft;
 use App\Models\SequenceEnrollment;
 use App\Models\WhatsAppChannel;
 use App\Notifications\ProspectNeedsYou;
-use App\Services\Agenda\AvailabilityService;
 use App\Services\Costs\UsageMeter;
 use App\Services\Prospecting\ContactPermissionService;
 use App\Services\Prospecting\ContactRoleReader;
@@ -373,11 +371,9 @@ class InboundMessageService
                 : $query->where('id', $conversation->lead_id))
             ->get();
         $leadIds = $leads->pluck('id');
-        $upcoming = Meeting::scheduled()->whereIn('lead_id', $leadIds)->where('ends_at', '>', now())->orderBy('starts_at')->get();
-        $keepTalking = $kind === OptOutDetector::STOP_MARKETING && $upcoming->isNotEmpty();
 
         // Before recording it: afterwards nothing can be sent to the number.
-        $this->confirmOptOut($empresa, $conversation, $keepTalking ? $upcoming->first() : null);
+        $this->confirmOptOut($empresa, $conversation);
 
         if ($conversation->telefone_e164) {
             $this->permissions->revoke($empresa->id, $conversation->telefone_e164, $kind === OptOutDetector::STOP_ALL
@@ -385,15 +381,13 @@ class InboundMessageService
                 : ContactPermission::COMMERCIAL_PURPOSES);
         }
 
-        if (!$keepTalking) {
-            Lead::whereKey($leadIds)->whereNull('opted_out_at')->update(['opted_out_at' => now()]);
-            Conversation::where('empresa_id', $empresa->id)
-                ->where(function ($query) use ($conversation) {
-                    $query->whereKey($conversation->id)
-                        ->when($conversation->telefone_e164, fn ($query, $phone) => $query->orWhere('telefone_e164', $phone))
-                        ->when($conversation->provider_user_id, fn ($query, $id) => $query->orWhere('provider_user_id', $id));
-                })->update(['status' => 'blocked']);
-        }
+        Lead::whereKey($leadIds)->whereNull('opted_out_at')->update(['opted_out_at' => now()]);
+        Conversation::where('empresa_id', $empresa->id)
+            ->where(function ($query) use ($conversation) {
+                $query->whereKey($conversation->id)
+                    ->when($conversation->telefone_e164, fn ($query, $phone) => $query->orWhere('telefone_e164', $phone))
+                    ->when($conversation->provider_user_id, fn ($query, $id) => $query->orWhere('provider_user_id', $id));
+            })->update(['status' => 'blocked']);
 
         $leads->each(fn (Lead $lead) => $this->cadence->stop($lead));
 
@@ -406,14 +400,7 @@ class InboundMessageService
             ->whereIn('status', OutreachDraft::PENDING)
             ->update(['status' => 'skipped']);
 
-        // Blocked with a meeting ahead: its reminders can't go out; the owner decides what to do.
-        if ($kind === OptOutDetector::STOP_ALL) {
-            $upcoming->each(fn (Meeting $meeting) => $empresa->user?->notify(
-                (new ProspectNeedsYou($meeting->lead, ProspectNeedsYou::OPT_OUT_MEETING, $meeting->id, conversationId: $conversation->id))
-                    ->locale($empresa->locale ?: 'pt_BR')));
-        }
-
-        Log::info('Contact opted out', ['kind' => $kind, 'lead_ids' => $leadIds->all(), 'conversation_id' => $conversation->id, 'meeting_kept' => $upcoming->isNotEmpty()]);
+        Log::info('Contact opted out', ['kind' => $kind, 'lead_ids' => $leadIds->all(), 'conversation_id' => $conversation->id]);
 
         // Prospects asking to stop hurt the number's quality: the channels that approached them are checked.
         $channelIds = OutreachAttempt::whereIn('lead_id', $leadIds)->whereNotNull('whatsapp_channel_id')->distinct()->pluck('whatsapp_channel_id');
@@ -422,12 +409,10 @@ class InboundMessageService
         return true;
     }
 
-    private function confirmOptOut(Empresa $empresa, Conversation $conversation, ?Meeting $kept = null): void
+    private function confirmOptOut(Empresa $empresa, Conversation $conversation): void
     {
         $locale = $empresa->locale ?: 'pt_BR';
-        $text = $kept
-            ? __('messages.opt_out_marketing_confirmation', ['quando' => app(AvailabilityService::class)->label($empresa, $kept->starts_at)], $locale)
-            : __('messages.opt_out_confirmation', [], $locale);
+        $text = __('messages.opt_out_confirmation', [], $locale);
 
         // Created first: its id makes the send idempotent and lets the status webhooks find it.
         $message = Message::create([

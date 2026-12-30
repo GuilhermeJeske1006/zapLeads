@@ -2,19 +2,12 @@
 
 namespace Tests\Feature;
 
-use App\Livewire\Platform\AgentsManager;
-use App\Livewire\Platform\IntegrationsManager;
 use App\Livewire\Platform\KnowledgeManager;
 use App\Livewire\Platform\MembersManager;
-use App\Livewire\Platform\TemplatesAndFieldsManager;
-use App\Livewire\Platform\WorkflowsManager;
-use App\Models\Agent;
-use App\Models\AuditLog;
 use App\Models\Empresa;
 use App\Models\EmpresaUser;
 use App\Models\KnowledgeBase;
 use App\Models\User;
-use App\Models\Workflow;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -39,7 +32,7 @@ class SuperadminSeparationTest extends TestCase
         ])->assertRedirect(route('admin.operations.index', absolute: false));
 
         // Visiting tenant routes without an owned empresa redirects cleanly to Superadmin panel and creates 0 empresas.
-        foreach (['/', '/empresa', '/leads', '/produtos', '/piloto', '/prospeccao', '/plataforma', '/operacoes', '/chat', '/calendario'] as $tenantPath) {
+        foreach (['/', '/empresa', '/leads', '/piloto', '/prospeccao', '/plataforma', '/operacoes', '/chat'] as $tenantPath) {
             $this->actingAs($superadmin)
                 ->get($tenantPath)
                 ->assertRedirect(route('admin.operations.index'));
@@ -47,25 +40,18 @@ class SuperadminSeparationTest extends TestCase
 
         $this->assertSame(0, Empresa::count());
 
-        // Superadmin sidebar shows only Superadmin links (including Agentes & Fluxos) and NO tenant-only links.
+        // Superadmin sidebar shows only Superadmin links and NO tenant-only links.
         $this->actingAs($superadmin)
             ->get(route('admin.operations.index'))
             ->assertOk()
             ->assertSee('Painel Superadmin')
             ->assertSee('Operações')
-            ->assertSee('Agentes &amp; Fluxos', false)
-            ->assertSee('Marcas e Domínios')
             ->assertDontSee('Fluxos da Empresa')
             ->assertDontSee('Painel da Empresa');
 
-        // /admin/agentes renders empty state cleanly when no empresas exist yet.
-        $this->actingAs($superadmin)
-            ->get(route('admin.agents.index'))
-            ->assertOk()
-            ->assertSee('Nenhuma empresa cadastrada ainda');
     }
 
-    public function test_normal_user_is_blocked_from_all_superadmin_and_agent_config_routes_and_components(): void
+    public function test_normal_user_is_blocked_from_all_superadmin_routes(): void
     {
         [$owner, $empresa] = $this->createTenant('Clinica Normal');
 
@@ -97,30 +83,8 @@ class SuperadminSeparationTest extends TestCase
         // All Superadmin routes return 403 for normal user.
         $this->actingAs($owner)->get('/admin')->assertForbidden();
         $this->actingAs($owner)->get('/admin/operacoes')->assertForbidden();
-        $this->actingAs($owner)->get('/admin/agentes')->assertForbidden();
         $this->actingAs($owner)->get('/admin/custos')->assertForbidden();
-        $this->actingAs($owner)->get('/admin/dominios')->assertForbidden();
         $this->actingAs($owner)->get("/admin/empresas/{$empresa->id}/plataforma")->assertForbidden();
-        $this->actingAs($owner)->post('/admin/operacoes/empresas/provisionar', [
-            'template_slug' => 'atendimento',
-            'empresa_nome' => 'Tentativa Invasao',
-            'owner_email' => $owner->email,
-        ])->assertForbidden();
-
-        // Admin-only studio tabs on /plataforma are forbidden for normal user.
-        foreach (['agentes', 'workflows', 'integracoes', 'templates'] as $blockedTab) {
-            $this->actingAs($owner)
-                ->get("/plataforma?tab={$blockedTab}")
-                ->assertForbidden();
-        }
-
-        // Direct Livewire mounts for admin-only components are blocked with 403 for normal user.
-        Livewire::actingAs($owner)->test(AgentsManager::class, ['empresa' => $empresa])->assertForbidden();
-        Livewire::actingAs($owner)->test(WorkflowsManager::class, ['empresa' => $empresa])->assertForbidden();
-        Livewire::actingAs($owner)->test(IntegrationsManager::class, ['empresa' => $empresa])->assertForbidden();
-        Livewire::actingAs($owner)->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])->assertForbidden();
-
-        $this->assertDatabaseMissing('empresas', ['nome' => 'Tentativa Invasao']);
     }
 
     public function test_normal_user_manages_knowledge_and_team_while_operator_is_read_only(): void
@@ -175,99 +139,6 @@ class SuperadminSeparationTest extends TestCase
             ->set('email', 'outro@empresa.test')
             ->call('addMember')
             ->assertForbidden();
-    }
-
-    public function test_superadmin_can_provision_tenant_and_configure_custom_agents_workflows_and_ai_persona_per_company(): void
-    {
-        $superadmin = User::factory()->create(['onboarding_completed_at' => now()]);
-        $superadmin->forceFill(['is_master_admin' => true])->save();
-
-        $clientOwner = User::factory()->create([
-            'email' => 'dono@cliente.test',
-            'onboarding_completed_at' => now(),
-        ]);
-
-        // Superadmin provisions a new company from /admin/operacoes.
-        $this->actingAs($superadmin)
-            ->post(route('admin.operations.tenants.provision'), [
-                'template_slug' => 'atendimento',
-                'empresa_nome' => 'Cliente Provisionado',
-                'owner_email' => 'dono@cliente.test',
-                'create_knowledge_base' => true,
-            ])
-            ->assertRedirect();
-
-        $empresa = Empresa::where('nome', 'Cliente Provisionado')->firstOrFail();
-        $this->assertDatabaseHas('audit_logs', [
-            'action' => 'superadmin.tenant_provisioned_from_template',
-            'empresa_id' => $empresa->id,
-        ]);
-
-        // /admin/agentes redirects directly to the company's Agents & Workflows studio.
-        $this->actingAs($superadmin)
-            ->get(route('admin.agents.index'))
-            ->assertRedirect(route('admin.tenants.studio', ['empresa' => $empresa->id, 'tab' => 'agentes']));
-
-        // Superadmin opens that client's studio via /admin/empresas/{empresa}/plataforma (only admin tabs, no Membros).
-        $this->actingAs($superadmin)
-            ->get(route('admin.tenants.studio', ['empresa' => $empresa->id, 'tab' => 'agentes']))
-            ->assertOk()
-            ->assertSee('Painel Admin — Agentes &amp; Fluxos Personalizados', false)
-            ->assertSee('Cliente Provisionado')
-            ->assertSee('Painel Superadmin')
-            ->assertSee('Personalidade da IA (Bot Legado / Fallback)')
-            ->assertDontSee('Equipe &amp; Permissões', false)
-            ->assertDontSee('IA &amp; Automação', false);
-
-        foreach (['workflows', 'integracoes', 'templates', 'conhecimento', 'operacoes'] as $adminTab) {
-            $this->actingAs($superadmin)
-                ->get(route('admin.tenants.studio', ['empresa' => $empresa->id, 'tab' => $adminTab]))
-                ->assertOk();
-        }
-
-        $this->assertTrue(
-            AuditLog::where('action', 'superadmin.tenant_studio_opened')
-                ->where('empresa_id', $empresa->id)
-                ->exists()
-        );
-
-        // Superadmin configures custom agent, workflow, and legacy AI persona for the client company.
-        Livewire::actingAs($superadmin)
-            ->test(AgentsManager::class, ['empresa' => $empresa])
-            ->set('novoNome', 'Agente Implantado Superadmin')
-            ->set('novasInstrucoes', 'Atendimento padrão implantado pelo superadmin.')
-            ->call('createAgent')
-            ->call('publish')
-            ->set('aiPersona', 'Você é o assistente exclusivo da Cliente Provisionado.')
-            ->call('saveAiPersona')
-            ->assertHasNoErrors();
-
-        Livewire::actingAs($superadmin)
-            ->test(WorkflowsManager::class, ['empresa' => $empresa])
-            ->set('novoNome', 'Fluxo Personalizado Admin')
-            ->set('novoTrigger', 'message.received')
-            ->set('novaDefinicaoJson', json_encode([
-                'entry_step' => 'fim',
-                'steps' => ['fim' => ['type' => 'end']],
-            ]))
-            ->call('createWorkflow')
-            ->call('publish')
-            ->assertHasNoErrors();
-
-        $this->assertDatabaseHas('agents', [
-            'empresa_id' => $empresa->id,
-            'nome' => 'Agente Implantado Superadmin',
-        ]);
-        $this->assertDatabaseHas('workflows', [
-            'empresa_id' => $empresa->id,
-            'nome' => 'Fluxo Personalizado Admin',
-        ]);
-        $this->assertSame('Você é o assistente exclusivo da Cliente Provisionado.', $empresa->fresh()->ai_persona);
-        $this->assertTrue(
-            AuditLog::where('action', 'empresa.ai_persona_updated')
-                ->where('empresa_id', $empresa->id)
-                ->exists()
-        );
     }
 
     public function test_invited_tenant_admin_member_resolves_company_without_creating_ghost_empresa(): void

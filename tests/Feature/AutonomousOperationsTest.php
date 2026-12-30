@@ -224,7 +224,6 @@ class AutonomousOperationsTest extends TestCase
         $this->assertTrue($empresa->piloto_ativo);
         $this->assertFalse((bool) $empresa->prospeccao_envio_automatico);
         $this->assertTrue((bool) $empresa->bot_ativo);
-        $this->assertTrue((bool) $empresa->agenda_ativa);
         $this->assertNotNull($empresa->operacao_pausada_at);
         $this->assertSame('weekly', $empresa->piloto_resumo_frequencia);
         $this->assertEquals(2.5, $empresa->piloto_atendimento_dia_usd);

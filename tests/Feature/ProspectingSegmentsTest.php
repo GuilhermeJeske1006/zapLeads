@@ -32,7 +32,6 @@ class ProspectingSegmentsTest extends TestCase
         $report = app(FunnelReport::class);
         $rows = collect($report->segments($empresa))->keyBy('segment');
         $this->assertCount(2, $rows);
-        $this->assertEquals(3, $rows['receita']['cost_per_attended']);
         $this->assertEquals(3, $rows['receita']['cost_per_won']);
         $this->assertNull($rows['overture']['cost_per_won']);
         $this->assertEquals(5, $rows->sum('cost_usd'));

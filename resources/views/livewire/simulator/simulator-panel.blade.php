@@ -13,7 +13,6 @@
         <div role="alert" class="ui-alert ui-alert-error">{{ $erro }}</div>
     @endif
 
-    @include('livewire.simulator.journey')
     @include('livewire.simulator.suite')
 
     <div class="grid grid-cols-1 gap-4 xl:grid-cols-[20rem_minmax(0,1fr)_18rem] items-start">
@@ -70,11 +69,6 @@
                     @endforeach
                 </div>
             </details>
-
-            <label class="flex items-center gap-2 text-sm text-gray-300">
-                <input type="checkbox" wire:model="agenda" class="rounded border-gray-700 bg-gray-800 text-green-600">
-                {{ __('simulator.agenda') }}
-            </label>
 
             <div class="flex flex-wrap gap-2">
                 <button type="submit" class="{{ $primary }}" wire:loading.attr="disabled">{{ __('simulator.start') }}</button>
@@ -289,13 +283,6 @@
                         @endif
                         <div class="flex justify-between"><dt class="text-gray-500">{{ __('simulator.owner') }}</dt><dd>{{ __($estado['lead']['dono_confirmado'] ? 'simulator.yes' : 'simulator.no') }}</dd></div>
                         <div class="flex justify-between"><dt class="text-gray-500">{{ __('simulator.opted_out') }}</dt><dd>{{ __($estado['lead']['opted_out'] ? 'simulator.yes' : 'simulator.no') }}</dd></div>
-                        @foreach ($estado['meetings'] as $meeting)
-                            <div class="flex justify-between"><dt class="text-gray-500">{{ __('simulator.meeting') }}</dt><dd>{{ $meeting['quando'] }}@if ($meeting['cancelada']) ({{ __('simulator.cancelled') }}) @endif</dd></div>
-                        @endforeach
-                        @if (count($estado['meetings']))
-                            <p class="pt-2 text-gray-400">{{ __('calendar.simulation_hint') }}</p>
-                            <a href="{{ route('agenda.index', ['source' => 'simulation']) }}" class="inline-flex min-h-11 items-center text-green-400 underline">{{ __('calendar.view_simulation') }}</a>
-                        @endif
                         @if ($estado['lead']['reuniao_quando'])
                             <div class="flex justify-between gap-2"><dt class="text-gray-500">{{ __('simulator.agreed') }}</dt><dd class="text-right">{{ $estado['lead']['reuniao_quando'] }}</dd></div>
                         @endif

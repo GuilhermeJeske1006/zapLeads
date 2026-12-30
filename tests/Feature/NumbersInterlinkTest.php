@@ -9,8 +9,6 @@ use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Models\User;
 use App\Models\WhatsAppChannel;
-use App\Services\Agents\AgentEngine;
-use App\Services\Agents\AgentService;
 use App\Services\AIService;
 use App\Services\InboundMessageService;
 use App\Services\Prospecting\ReplyPlaybook;
@@ -73,34 +71,6 @@ class NumbersInterlinkTest extends TestCase
         $this->assertStringContainsString('{"assistente":"Caio","canal":"Prospecção Veddi","funcao":"número comercial: prospecção e vendas"}', $system);
         $this->assertStringContainsString('pelo número comercial "Prospecção Veddi" (assistente Caio)', $system);
         $this->assertStringContainsString('contato: Me manda o preço do plano anual', $system);
-        $this->assertNoPhonesOrOutsiders($system);
-    }
-
-    public function test_the_support_agent_answers_as_the_numbers_assistant_with_the_team_and_the_history(): void
-    {
-        config(['agents.engine_enabled' => true]);
-        $this->fakeClaude([$this->answer(['mensagem' => 'Oi! Aqui é a Lia. Vi que você falou com o Caio.', 'precisa_humano' => false])]);
-        $this->team(['agent_engine_ativo' => true]);
-        $service = app(AgentService::class);
-        $agent = $service->create($this->empresa, 'Atendimento', ['instrucoes' => 'Você é Alex, do atendimento da Veddi.']);
-        $service->publish($agent);
-
-        // A customer (never prospected) who first wrote to the commercial number.
-        $customer = Lead::create(['empresa_id' => $this->empresa->id, 'nome' => 'Pizzaria Forno', 'telefone' => '+55 47 98888-7777', 'source' => 'catalogo']);
-        $this->conversation($this->caio, $customer, [['lead', 'Quanto custa o plano com delivery?'], ['user', 'O plano Delivery sai no site, te mando os detalhes.']], hoursAgo: 3);
-        $onLia = $this->conversation($this->lia, $customer, [['lead', 'Oi, assinei ontem e preciso de ajuda']], scoped: true);
-
-        app(AgentEngine::class)->reply($onLia, 'Oi, assinei ontem e preciso de ajuda');
-
-        $system = $this->sentBody()['system'];
-        $this->assertStringContainsString('Você é Alex', $system);
-        $this->assertStringContainsString('neste número você é Lia', $system);
-        $this->assertStringContainsString('Este nome vale mais que qualquer outro nome', $system);
-        $this->assertStringContainsString('este é o número oficial', $system);
-        $this->assertStringContainsString('"assistente":"Caio"', $system);
-        $this->assertStringContainsString('HISTORICO_DO_LEAD', $system);
-        $this->assertStringContainsString('pelo número comercial "Prospecção Veddi" (assistente Caio)', $system);
-        $this->assertStringContainsString('contato: Quanto custa o plano com delivery?', $system);
         $this->assertNoPhonesOrOutsiders($system);
     }
 

@@ -2,14 +2,11 @@
 
 namespace App\Services\Operations;
 
-use App\Models\AgentDelegation;
 use App\Models\AgentRun;
 use App\Models\ApiUsage;
 use App\Models\AutomationIncident;
 use App\Models\Empresa;
-use App\Models\ToolRun;
 use App\Models\User;
-use App\Models\WorkflowRun;
 use App\Services\Autopilot\OperationHealth;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -38,17 +35,11 @@ class ObservabilityService
         $since = now()->subDays(max(1, min(90, $days)));
 
         $runsQuery = AgentRun::where('created_at', '>=', $since);
-        $delegationsQuery = AgentDelegation::where('created_at', '>=', $since);
-        $toolRunsQuery = ToolRun::where('created_at', '>=', $since);
-        $workflowRunsQuery = WorkflowRun::where('created_at', '>=', $since);
         $apiUsageQuery = ApiUsage::where('created_at', '>=', $since);
         $incidentsQuery = AutomationIncident::whereNull('resolved_at');
 
         if ($empresaIds !== null) {
             $runsQuery->whereIn('empresa_id', $empresaIds);
-            $delegationsQuery->whereIn('empresa_id', $empresaIds);
-            $toolRunsQuery->whereIn('empresa_id', $empresaIds);
-            $workflowRunsQuery->whereIn('empresa_id', $empresaIds);
             $apiUsageQuery->whereIn('empresa_id', $empresaIds);
             $incidentsQuery->whereIn('empresa_id', $empresaIds);
         }
@@ -78,8 +69,6 @@ class ObservabilityService
             'cost_usd' => round((float) $group->sum('custo_usd'), 6),
         ])->values()->all();
 
-        $delegations = $delegationsQuery->get(['status']);
-        $delegationsBlocked = $delegations->filter(fn ($d) => str_starts_with((string) $d->status, 'blocked_'))->count();
 
         $queue = $this->queueStatus();
         $openIncidents = $incidentsQuery->count();
@@ -110,20 +99,6 @@ class ObservabilityService
                 'p95_latency_ms' => $p95Latency,
                 'by_agent' => $byAgent,
                 'by_model' => $byModel,
-            ],
-            'delegations' => [
-                'total' => $delegations->count(),
-                'succeeded' => $delegations->where('status', AgentDelegation::STATUS_SUCCEEDED)->count(),
-                'blocked' => $delegationsBlocked,
-            ],
-            'tools' => [
-                'total_runs' => $toolRunsQuery->count(),
-                'waiting_approval' => (clone $toolRunsQuery)->where('status', ToolRun::STATUS_WAITING_APPROVAL)->count(),
-                'ambiguous' => (clone $toolRunsQuery)->where('status', ToolRun::STATUS_AMBIGUOUS)->count(),
-            ],
-            'workflows' => [
-                'total_runs' => $workflowRunsQuery->count(),
-                'waiting' => (clone $workflowRunsQuery)->where('status', WorkflowRun::STATUS_WAITING)->count(),
             ],
             'costs' => ApiUsage::summarize(clone $apiUsageQuery),
             'costs_anthropic' => ApiUsage::summarize((clone $apiUsageQuery)->where('servico', 'anthropic')),

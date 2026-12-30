@@ -3,13 +3,10 @@
 namespace App\Services\Agents;
 
 use App\Models\Agent;
-use App\Models\AgencyProject;
 use App\Models\AgentVersion;
 use App\Models\Conversation;
 use App\Models\Empresa;
-use App\Models\WorkflowVersion;
 use App\Models\KnowledgeBase;
-use App\Models\Tool;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -27,9 +24,9 @@ class AgentService
         }
         $config = AgentConfig::normalize(
             $config,
-            $this->registeredToolsFor($empresa->id),
+            [],
             $this->knowledgeBaseIdsFor($empresa->id),
-            $this->delegateAgentIdsFor($empresa->id),
+            [],
         );
 
         return DB::transaction(function () use ($empresa, $nome, $tipo, $config) {
@@ -73,9 +70,9 @@ class AgentService
     {
         $config = AgentConfig::normalize(
             $config,
-            $this->registeredToolsFor((int) $agent->empresa_id),
+            [],
             $this->knowledgeBaseIdsFor((int) $agent->empresa_id),
-            $this->delegateAgentIdsFor((int) $agent->empresa_id, (int) $agent->id),
+            [],
         );
 
         return DB::transaction(function () use ($agent, $config) {
@@ -106,9 +103,9 @@ class AgentService
             // Revalidated: the rules may have changed since the draft was saved.
             AgentConfig::normalize(
                 $draft->config,
-                $this->registeredToolsFor((int) $agent->empresa_id),
+                [],
                 $this->knowledgeBaseIdsFor((int) $agent->empresa_id),
-                $this->delegateAgentIdsFor((int) $agent->empresa_id, (int) $agent->id),
+                [],
             );
 
             $this->activate($agent, $draft);
@@ -145,51 +142,11 @@ class AgentService
             throw new InvalidArgumentException("Pause o agente '{$agent->nome}' antes de excluí-lo.");
         }
 
-        $delegators = Agent::where('empresa_id', $agent->empresa_id)->whereKeyNot($agent->id)->get()
-            ->filter(function (Agent $other) use ($agent) {
-                return $other->versions()->whereIn('status', [AgentVersion::DRAFT, AgentVersion::PUBLISHED])->get()
-                    ->contains(fn (AgentVersion $v) => in_array((int) $agent->id, array_map('intval', (array) ($v->config['delegados_permitidos'] ?? [])), true));
-            });
-        if ($delegators->isNotEmpty()) {
-            throw new InvalidArgumentException('Remova este agente dos delegados de: ' . $delegators->pluck('nome')->implode(', ') . '.');
-        }
-
-        $usedByWorkflow = WorkflowVersion::where('empresa_id', $agent->empresa_id)
-            ->whereIn('status', [WorkflowVersion::DRAFT, WorkflowVersion::PUBLISHED])->get()
-            ->contains(fn (WorkflowVersion $v) => collect($v->definition['steps'] ?? [])
-                ->contains(fn ($step) => is_array($step) && (int) ($step['agent_id'] ?? 0) === (int) $agent->id));
-        if ($usedByWorkflow) {
-            throw new InvalidArgumentException('Um workflow usa este agente em uma decisão por IA. Ajuste o workflow antes de excluir.');
-        }
-
-        $versionIds = $agent->versions()->pluck('id');
-        $inProject = AgencyProject::where('empresa_id', $agent->empresa_id)
-            ->whereIn('tested_version_id', $versionIds)
-            ->whereIn('status', [AgencyProject::TESTED, AgencyProject::READY, AgencyProject::PILOT, AgencyProject::ACTIVE])
-            ->exists();
-        if ($inProject) {
-            throw new InvalidArgumentException('Este agente é a versão homologada do projeto. Volte o projeto para revisão antes de excluir.');
-        }
-
         DB::transaction(function () use ($agent) {
             Conversation::where('empresa_id', $agent->empresa_id)->where('agent_id', $agent->id)->update(['agent_id' => null]);
             $agent->update(['published_version_id' => null]);
             $agent->delete();
         });
-    }
-
-    /**
-     * What an agent's draft may reference right now (the same lists saveDraft() accepts).
-     *
-     * @return array{tools: list<string>, bases: list<int>, delegates: list<int>}
-     */
-    public function allowedReferences(Agent $agent): array
-    {
-        return [
-            'tools' => $this->registeredToolsFor((int) $agent->empresa_id),
-            'bases' => $this->knowledgeBaseIdsFor((int) $agent->empresa_id),
-            'delegates' => $this->delegateAgentIdsFor((int) $agent->empresa_id, (int) $agent->id),
-        ];
     }
 
     private function activate(Agent $agent, AgentVersion $version): void
@@ -200,33 +157,11 @@ class AgentService
         $agent->update(['published_version_id' => $version->id]);
     }
 
-    /** @return list<string> */
-    private function registeredToolsFor(int $empresaId): array
-    {
-        return Tool::where('empresa_id', $empresaId)
-            ->where('ativo', true)
-            ->pluck('name')
-            ->values()
-            ->all();
-    }
-
     /** @return list<int> */
     private function knowledgeBaseIdsFor(int $empresaId): array
     {
         return KnowledgeBase::where('empresa_id', $empresaId)
             ->where('ativo', true)
-            ->pluck('id')
-            ->map(fn ($id) => (int) $id)
-            ->values()
-            ->all();
-    }
-
-    /** @return list<int> */
-    private function delegateAgentIdsFor(int $empresaId, ?int $excludeAgentId = null): array
-    {
-        return Agent::where('empresa_id', $empresaId)
-            ->where('ativo', true)
-            ->when($excludeAgentId !== null, fn ($q) => $q->whereKeyNot($excludeAgentId))
             ->pluck('id')
             ->map(fn ($id) => (int) $id)
             ->values()

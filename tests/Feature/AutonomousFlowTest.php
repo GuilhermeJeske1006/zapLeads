@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use Anthropic\Client as AnthropicClient;
 use App\Models\Empresa;
 use App\Models\Lead;
-use App\Models\Meeting;
 use App\Models\Message;
 use App\Models\OutreachDraft;
 use App\Models\ProspectingSearch;
@@ -26,7 +25,7 @@ use Tests\TestCase;
 
 /**
  * The whole autonomous funnel with the real code: places copy → autopilot search → enrichment →
- * first message → send → the contact's reply on the webhook → meeting booked. Only Claude and
+ * first message → send → the contact's reply on the webhook → meeting agreed. Only Claude and
  * WuzAPI are fakes.
  */
 class AutonomousFlowTest extends TestCase
@@ -64,12 +63,12 @@ class AutonomousFlowTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_from_an_empty_base_to_a_booked_meeting(): void
+    public function test_from_an_empty_base_to_an_agreed_meeting(): void
     {
         $this->import(['a' => '+5547999990001', 'b' => '+5547999990002']);
         $empresa = $this->empresa([
             'tipo_cliente_alvo' => 'barbearias', 'piloto_ativo' => true, 'piloto_abordagens_dia' => 1,
-            'prospeccao_envio_automatico' => true, 'bot_ativo' => true, 'agenda_ativa' => true,
+            'prospeccao_envio_automatico' => true, 'bot_ativo' => true,
         ]);
         $channel = $this->channel($empresa);
         $channel->update(['webhook_hmac_key' => 'hmac-key']);
@@ -93,16 +92,13 @@ class AutonomousFlowTest extends TestCase
         $this->assertSame('abordado', $lead->status);
         Http::assertSent(fn ($request) => str_ends_with($request->url(), '/chat/send/text') && $request['Body'] === self::OPENING);
 
-        // The contact accepts a time; the bot books it.
+        // The contact accepts a time; the team confirms it.
         $this->travel(1)->hours();
         $this->deliver($channel, $lead->telefone_e164, 'pode ser quinta às 15h');
 
-        $meeting = Meeting::sole();
-        $this->assertSame([$lead->id, 'scheduled'], [$meeting->lead_id, $meeting->status]);
-        $this->assertSame('2026-12-03 15:00', $meeting->starts_at->setTimezone('America/Sao_Paulo')->format('Y-m-d H:i'));
-        $this->assertSame('reuniao', $lead->fresh()->status);
-        $this->assertSame('Combinado: quinta, 03/12 às 15h.', Message::where('sender', 'user')->latest('id')->value('message'));
-        Notification::assertSentTo($empresa->user, ProspectNeedsYou::class, fn ($n) => $n->motivo === ProspectNeedsYou::SCHEDULED);
+        $this->assertSame(['reuniao', 'quinta às 15h'], [$lead->fresh()->status, $lead->fresh()->reuniao_quando]);
+        $this->assertSame('Combinado: quinta às 15h.', Message::where('sender', 'user')->latest('id')->value('message'));
+        Notification::assertSentTo($empresa->user, ProspectNeedsYou::class, fn ($n) => $n->motivo === ProspectNeedsYou::MEETING);
     }
 
     public function test_the_next_autopilot_search_brings_only_places_not_seen(): void
@@ -145,9 +141,8 @@ class AutonomousFlowTest extends TestCase
 
             $answer = match (true) {
                 in_array('categorias', $fields, true) => ['categorias' => ['barber_shop'], 'nomes' => []],
-                in_array('reuniao_inicio', $fields, true) => [
-                    'etapa' => 'agendada', 'mensagem' => 'Combinado: quinta, 03/12 às 15h.', 'reuniao_quando' => 'quinta às 15h',
-                    'reuniao_inicio' => '2026-12-03 15:00', 'reuniao_cancelada' => false,
+                in_array('etapa', $fields, true) => [
+                    'etapa' => 'agendada', 'mensagem' => 'Combinado: quinta às 15h.', 'reuniao_quando' => 'quinta às 15h',
                 ],
                 in_array('variantes', $fields, true) => [
                     'variantes' => array_map(fn ($angulo) => ['angulo' => $angulo, 'mensagem' => self::OPENING, 'gancho_usado' => null], ['observacao', 'dor_do_segmento', 'roteamento']),

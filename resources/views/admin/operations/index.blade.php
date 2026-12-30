@@ -8,9 +8,6 @@
         $scopeLabels = [
             'all' => 'Tudo (Global)',
             'agent_engine' => 'Motor de Agentes',
-            'delegations' => 'Delegações',
-            'tools' => 'Ferramentas',
-            'workflows' => 'Workflows',
         ];
         $implantationLabels = [
             'none' => 'Não aplicável',
@@ -22,7 +19,6 @@
         $quotaMap = $empresas->mapWithKeys(fn ($e) => [
             (string) $e->id => [
                 'runs' => $e->quota?->monthly_agent_runs_limit ?? '',
-                'delegations' => $e->quota?->monthly_delegations_limit ?? '',
                 'cost' => $e->quota?->monthly_cost_usd_limit ?? '',
                 'fee' => $e->quota?->implantation_fee_cents ?? 0,
                 'status' => $e->quota?->implantation_status ?? 'none',
@@ -37,19 +33,12 @@
             <div>
                 <p class="text-[11px] font-semibold text-violet-300 uppercase tracking-wider">Área Exclusiva Superadmin</p>
                 <p class="mt-0.5 text-sm text-gray-200 max-w-3xl">
-                    Crie empresas em 1 tela, edite <strong>Agentes IA</strong>, <strong>Fluxos</strong> e integrações por empresa, e acompanhe custos da <strong>API Anthropic</strong> isoladamente.
+                    Acompanhe as empresas e os custos da <strong>API Anthropic</strong>, e pause a automação quando precisar.
                 </p>
             </div>
             <div class="flex min-w-0 flex-wrap items-center gap-2">
-                <a href="{{ route('admin.tenants.create', ['modo' => 'ia']) }}" class="ui-btn ui-btn-sm ui-btn-accent">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/></svg>
-                    Criar por Texto / Áudio (IA)
-                </a>
                 <a href="{{ route('admin.costs.index') }}" class="ui-btn ui-btn-sm ui-btn-secondary">
                     Custos Anthropic →
-                </a>
-                <a href="{{ route('admin.tenants.create') }}" class="ui-btn ui-btn-sm ui-btn-primary">
-                    + Nova Empresa
                 </a>
             </div>
         </div>
@@ -86,9 +75,8 @@
                 @endif</p>
             </div>
             <div class="ui-card">
-                <p class="text-xs text-gray-400">Empresas &amp; Delegações</p>
+                <p class="text-xs text-gray-400">Empresas</p>
                 <p class="text-2xl font-bold text-white mt-1 tabular-nums">{{ $empresas->count() }} empresas</p>
-                <p class="text-xs text-gray-400 mt-1 tabular-nums">Delegações: {{ $metrics['delegations']['total'] }} (bloq.: {{ $metrics['delegations']['blocked'] }})</p>
             </div>
             <div class="ui-card">
                 <p class="text-xs text-gray-400">Fila &amp; Saúde</p>
@@ -104,7 +92,7 @@
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h2 class="text-base font-semibold text-white">Empresas / Tenants ({{ $empresas->count() }})</h2>
-                    <p class="text-xs text-gray-400">Acesso direto para editar agentes, fluxos, integrações, custos Anthropic ou pausar automação.</p>
+                    <p class="text-xs text-gray-400">Acesso direto aos dados da empresa, custos Anthropic e pausa da automação.</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                     @if ($empresas->count() > 2)
@@ -112,9 +100,6 @@
                         <input id="admin-emp-search" type="search" x-model="search" placeholder="Filtrar empresa ou e-mail..."
                                class="ui-control ui-control-sm w-full sm:w-56">
                     @endif
-                    <a href="{{ route('admin.tenants.create') }}" class="ui-btn ui-btn-sm ui-btn-primary shrink-0">
-                        + Nova Empresa
-                    </a>
                 </div>
             </div>
 
@@ -122,19 +107,15 @@
                 <div class="p-6 rounded-xl border border-dashed border-gray-800 bg-gray-950/40 text-center space-y-3">
                     <p class="text-sm font-medium text-gray-200">Nenhuma empresa cadastrada ainda</p>
                     <p class="text-xs text-gray-400 max-w-md mx-auto">
-                        Crie a primeira empresa em 1 tela — já com conta do proprietário, módulos, agente IA e base de conhecimento prontos.
+                        A empresa aparece aqui quando alguém cria a conta e conclui o cadastro.
                     </p>
-                    <a href="{{ route('admin.tenants.create') }}" class="ui-btn ui-btn-sm ui-btn-primary">
-                        Criar Primeira Empresa →
-                    </a>
                 </div>
             @else
                 <div class="divide-y divide-gray-800">
                     @foreach ($empresas as $emp)
                         @php
                             $empAnthropic = (float) ($anthropicByEmpresa[$emp->id]->usd ?? 0.0);
-                            $activeDom = $emp->domains->firstWhere('status', 'active');
-                            $searchKey = mb_strtolower($emp->nome . ' ' . ($emp->user?->email ?? '') . ' ' . ($emp->brand?->nome ?? '') . ' ' . ($activeDom?->hostname ?? ''));
+                            $searchKey = mb_strtolower($emp->nome . ' ' . ($emp->user?->email ?? ''));
                         @endphp
                         <div class="py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
                              x-show="!search || @js($searchKey).includes(search.toLowerCase())">
@@ -148,9 +129,6 @@
                                             {{ $emp->agent_engine_ativo ? 'Motor IA' : 'Legado' }}
                                         </span>
                                     @endif
-                                    @if ($activeDom)
-                                        <span class="ui-badge ui-badge-blue font-mono">{{ $activeDom->hostname }}</span>
-                                    @endif
                                     @if ($emp->hasCustomAnthropicApiKey())
                                         <span class="ui-badge ui-badge-violet">Anthropic própria</span>
                                     @else
@@ -161,8 +139,7 @@
                                     @if ($emp->user?->email)
                                         {{ $emp->user->email }} ·
                                     @endif
-                                    {{ $emp->brand?->nome ?? 'Padrão' }} ·
-                                    {{ $emp->agents_count ?? 0 }} agente(s) · {{ $emp->workflows_count ?? 0 }} fluxo(s) ·
+                                    {{ $emp->agents_count ?? 0 }} agente(s) ·
                                     <span class="text-violet-300 tabular-nums">Anthropic: {{ $usd($empAnthropic) }}</span>
                                     @if ($emp->quota?->monthly_cost_usd_limit)
                                         <span class="tabular-nums">/ teto {{ $usd((float) $emp->quota->monthly_cost_usd_limit) }}</span>
@@ -173,18 +150,6 @@
                                 </p>
                             </div>
                             <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-                                <a href="{{ route('admin.tenants.studio', ['empresa' => $emp->id, 'tab' => 'agentes']) }}"
-                                   class="ui-btn ui-btn-sm ui-btn-accent">
-                                    Agentes
-                                </a>
-                                <a href="{{ route('admin.tenants.studio', ['empresa' => $emp->id, 'tab' => 'workflows']) }}"
-                                   class="ui-btn ui-btn-sm ui-btn-secondary">
-                                    Fluxos
-                                </a>
-                                <a href="{{ route('admin.tenants.studio', ['empresa' => $emp->id, 'tab' => 'integracoes']) }}"
-                                   class="ui-btn ui-btn-sm ui-btn-secondary">
-                                    Integrações
-                                </a>
                                 <a href="{{ route('admin.costs.index', ['empresa' => $emp->id]) }}"
                                    class="ui-btn ui-btn-sm ui-btn-ghost">
                                     Custos
@@ -209,39 +174,15 @@
 
         {{-- Secondary Operational Panels --}}
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {{-- Brands --}}
-            <section class="ui-card space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                    <h2 class="text-sm font-semibold text-white">Marcas &amp; Domínios ({{ $brands->count() }})</h2>
-                    <a href="{{ route('admin.domains.index') }}" class="text-xs text-emerald-400 hover:underline">Gerenciar links →</a>
-                </div>
-                <ul class="divide-y divide-gray-800 text-sm">
-                    @forelse ($brands as $b)
-                        <li class="py-2 flex items-center justify-between gap-3">
-                            <div>
-                                <span class="text-gray-200 font-medium">{{ $b->nome }}</span>
-                                <span class="text-xs text-gray-400">({{ $b->slug }})</span>
-                                <span class="block text-xs text-gray-400">{{ $b->empresas_count }} empresas · {{ $b->domains_count }} domínios</span>
-                            </div>
-                            <a href="{{ route('brand.panel.index', $b) }}" class="ui-btn ui-btn-sm ui-btn-secondary shrink-0">
-                                Painel da Marca
-                            </a>
-                        </li>
-                    @empty
-                        <li class="py-3 text-xs text-gray-400">Nenhuma marca White Label cadastrada ainda.</li>
-                    @endforelse
-                </ul>
-            </section>
-
             {{-- Quotas & Implantation (auto-prefills selected company quota!) --}}
             <section class="ui-card space-y-4"
                      x-data="{
                          quotas: @js($quotaMap),
                          selected: @js((string) ($empresas->first()?->id ?? '')),
-                         runs: '', delegations: '', cost: '', fee: 0, status: 'none', notes: '',
+                         runs: '', cost: '', fee: 0, status: 'none', notes: '',
                          load() {
-                             const q = this.quotas[this.selected] || { runs: '', delegations: '', cost: '', fee: 0, status: 'none', notes: '' };
-                             this.runs = q.runs; this.delegations = q.delegations; this.cost = q.cost;
+                             const q = this.quotas[this.selected] || { runs: '', cost: '', fee: 0, status: 'none', notes: '' };
+                             this.runs = q.runs; this.cost = q.cost;
                              this.fee = q.fee; this.status = q.status; this.notes = q.notes;
                          }
                      }"
@@ -260,14 +201,10 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                             <label for="quota-runs" class="ui-label text-xs">Execuções/mês</label>
                             <input id="quota-runs" type="number" name="monthly_agent_runs_limit" x-model="runs" min="1" placeholder="Ilimitado" class="ui-control ui-control-sm">
-                        </div>
-                        <div>
-                            <label for="quota-delegations" class="ui-label text-xs">Delegações/mês</label>
-                            <input id="quota-delegations" type="number" name="monthly_delegations_limit" x-model="delegations" min="1" placeholder="Ilimitado" class="ui-control ui-control-sm">
                         </div>
                         <div>
                             <label for="quota-cost" class="ui-label text-xs">Teto IA (US$)</label>
@@ -290,7 +227,7 @@
                     </div>
                     <div>
                         <label for="quota-impl-notes" class="ui-label text-xs">Observações comerciais (opcional)</label>
-                        <input id="quota-impl-notes" type="text" name="implantation_notes" x-model="notes" maxlength="255" placeholder="Ex.: Pacote onboarding + 2 agentes" class="ui-control ui-control-sm">
+                        <input id="quota-impl-notes" type="text" name="implantation_notes" x-model="notes" maxlength="255" placeholder="Ex.: Pacote de implantação" class="ui-control ui-control-sm">
                     </div>
                     <button type="submit" class="ui-btn ui-btn-sm ui-btn-primary">
                         Salvar Franquias e Implantação

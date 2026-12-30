@@ -4,7 +4,6 @@ namespace App\Livewire\Leads;
 
 use App\Models\Empresa;
 use App\Models\Lead;
-use App\Models\Meeting;
 use App\Services\Prospecting\OutreachService;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
@@ -70,11 +69,8 @@ class PipelineBoard extends Component
         foreach (array_keys(Lead::STATUSES) as $status) {
             $columns[$status] = (clone $base)
                 ->where('status', $status)
-                // Before withExists, which adds its column to this list.
                 ->select(['id', 'nome', 'cidade', 'status', 'lead_score', 'enrichment_status', 'contact_confidence', 'opted_out_at', 'updated_at', 'reuniao_quando', 'dono_confirmado_em'])
                 ->with('primaryContact:id,lead_id,origem')
-                // A time booked on the agenda (held or not) needs no confirmation.
-                ->withExists(['meetings as reuniao_reservada' => fn ($q) => $q->where('status', '!=', Meeting::CANCELLED)])
                 // New leads by who is most worth approaching; the others by latest movement.
                 ->when($status === 'novo', fn ($q) => $q->orderByDesc('lead_score'), fn ($q) => $q->orderByDesc('updated_at'))
                 ->limit(self::PER_COLUMN)

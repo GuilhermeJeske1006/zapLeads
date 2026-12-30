@@ -215,7 +215,7 @@ class AIServiceTest extends TestCase
 
         $reply = $ai->conduzirProspeccao($conversation, ReplyPlaybook::for($conversation));
 
-        $this->assertSame(['leitura' => '', 'mensagem' => '', 'etapa' => 'agendada', 'reuniao_quando' => 'quinta à tarde', 'reuniao_inicio' => null, 'reuniao_cancelada' => false, 'papel_declarado' => null], $reply);
+        $this->assertSame(['leitura' => '', 'mensagem' => '', 'etapa' => 'agendada', 'reuniao_quando' => 'quinta à tarde', 'papel_declarado' => null], $reply);
         $this->assertCount(2, $this->sent);
         $this->assertStringContainsString('tem link', $this->sentBody(1)['messages'][0]['content']);
     }
@@ -483,7 +483,7 @@ class AIServiceTest extends TestCase
             'outro_contato' => true, 'telefone' => '+5547996918841', 'nome' => 'João'];
         $this->fakeClaude([$this->answer([
             'leitura' => 'Pediu retorno com João.', 'etapa' => 'retorno', 'mensagem' => 'Combinado.',
-            'reuniao_quando' => null, 'reuniao_inicio' => null, 'reuniao_cancelada' => false, 'retorno' => $request,
+            'reuniao_quando' => null, 'retorno' => $request,
         ])]);
         [$conversation] = $this->prospect();
         $conversation->empresa->update(['timezone' => 'America/Sao_Paulo']);

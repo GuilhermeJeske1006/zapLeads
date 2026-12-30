@@ -2,7 +2,6 @@
 
 namespace App\Services\Prospecting;
 
-use App\Models\VeddiCliente;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Message;
@@ -94,7 +93,7 @@ class NextActionRunner
             return $this->cancel($task, 'missing');
         }
 
-        if (VeddiCliente::registered($lead) || in_array($conversation->etapa_bot, ['cadastro', 'encerrada', 'automatica', 'retorno'], true)) {
+        if (in_array($conversation->etapa_bot, ['cadastro', 'encerrada', 'automatica', 'retorno'], true)) {
             return $this->cancel($task, 'new_reply');
         }
 

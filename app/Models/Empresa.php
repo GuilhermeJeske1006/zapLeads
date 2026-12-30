@@ -67,14 +67,6 @@ class Empresa extends Model
         'piloto_buscas_dia',
         'piloto_gasto_dia_usd',
         'piloto_ultima_execucao_at',
-        'agenda_ativa',
-        'agenda_dias',
-        'agenda_inicio',
-        'agenda_fim',
-        'agenda_duracao',
-        'agenda_antecedencia_horas',
-        'agenda_horizonte_dias',
-        'agenda_token',
         'piloto_ativado_at',
         'piloto_ultimo_sucesso_at',
         'operacao_pausada_at',
@@ -82,29 +74,22 @@ class Empresa extends Model
         'piloto_resumo_frequencia',
         'piloto_atendimento_dia_usd',
         'piloto_retorno_bot_horas',
-        'reuniao_auto_encerrar_horas',
         'notificar_dono_whatsapp',
         'notificar_dono_telefone',
         'silencio_cutucar_min',
         'silencio_avisar_min',
         'agent_engine_ativo',
         'agent_prospecting_ativo',
-        'brand_id',
-        'modulos_habilitados',
-        'pos_venda_ativo',
         'playbook_prospeccao',
     ];
 
     protected $hidden = [
         'anthropic_api_key',
-        'veddi_webhook_secret',
     ];
 
     protected $casts = [
         'ativo' => 'boolean',
         'anthropic_api_key' => 'encrypted',
-        'veddi_webhook_secret' => 'encrypted',
-        'pos_venda_ativo' => 'boolean',
         'playbook_prospeccao' => 'array',
         'prospeccao_envio_automatico' => 'boolean',
         'indicacao_envio_automatico' => 'boolean',
@@ -119,18 +104,12 @@ class Empresa extends Model
         'piloto_buscas_dia' => 'integer',
         'piloto_gasto_dia_usd' => 'float',
         'piloto_ultima_execucao_at' => 'datetime',
-        'agenda_ativa' => 'boolean',
-        'agenda_dias' => 'array',
-        'agenda_duracao' => 'integer',
-        'agenda_antecedencia_horas' => 'integer',
-        'agenda_horizonte_dias' => 'integer',
         'piloto_ativado_at' => 'datetime',
         'piloto_ultimo_sucesso_at' => 'datetime',
         'operacao_pausada_at' => 'datetime',
         'piloto_ultimo_resumo_at' => 'datetime',
         'piloto_atendimento_dia_usd' => 'float',
         'piloto_retorno_bot_horas' => 'integer',
-        'reuniao_auto_encerrar_horas' => 'integer',
         'notificar_dono_whatsapp' => 'boolean',
         'silencio_cutucar_min' => 'integer',
         'silencio_avisar_min' => 'integer',
@@ -139,7 +118,6 @@ class Empresa extends Model
         'bot_fluxo_completo_ia' => 'boolean',
         'agent_engine_ativo' => 'boolean',
         'agent_prospecting_ativo' => 'boolean',
-        'modulos_habilitados' => 'array',
     ];
 
     protected $attributes = [
@@ -152,16 +130,9 @@ class Empresa extends Model
         'piloto_abordagens_dia'     => 10,
         'piloto_buscas_dia'         => 2,
         'piloto_gasto_dia_usd'      => 2,
-        'agenda_ativa'              => false,
-        'agenda_inicio'             => '09:00',
-        'agenda_fim'                => '18:00',
-        'agenda_duracao'            => 30,
-        'agenda_antecedencia_horas' => 3,
-        'agenda_horizonte_dias'     => 14,
         'piloto_resumo_frequencia' => 'daily',
         'piloto_atendimento_dia_usd' => 1,
         'piloto_retorno_bot_horas' => 0,
-        'reuniao_auto_encerrar_horas' => 0,
         'notificar_dono_whatsapp' => false,
         'silencio_cutucar_min' => 15,
         'silencio_avisar_min' => 60,
@@ -218,34 +189,9 @@ class Empresa extends Model
             ->withTimestamps();
     }
 
-    public function brand(): BelongsTo
-    {
-        return $this->belongsTo(Brand::class);
-    }
-
-    public function domains(): HasMany
-    {
-        return $this->hasMany(Domain::class);
-    }
-
     public function agents(): HasMany
     {
         return $this->hasMany(Agent::class);
-    }
-
-    public function workflows(): HasMany
-    {
-        return $this->hasMany(Workflow::class);
-    }
-
-    public function integrations(): HasMany
-    {
-        return $this->hasMany(Integration::class);
-    }
-
-    public function tools(): HasMany
-    {
-        return $this->hasMany(Tool::class);
     }
 
     public function quota(): \Illuminate\Database\Eloquent\Relations\HasOne
@@ -263,29 +209,14 @@ class Empresa extends Model
         return $this->hasMany(AuditLog::class);
     }
 
-    public function meetings(): HasMany
-    {
-        return $this->hasMany(Meeting::class);
-    }
-
     public function salesMaterials()
     {
         return $this->hasMany(SalesMaterial::class);
     }
 
-    public function sellers(): HasMany
-    {
-        return $this->hasMany(Seller::class);
-    }
-
     public function autopilotEvents(): HasMany
     {
         return $this->hasMany(AutopilotEvent::class);
-    }
-
-    public function produtos(): HasMany
-    {
-        return $this->hasMany(Produto::class);
     }
 
     public function leads(): HasMany

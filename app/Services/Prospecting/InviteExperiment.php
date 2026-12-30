@@ -6,7 +6,6 @@ use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\HandoffCase;
 use App\Models\Lead;
-use App\Models\Meeting;
 
 /**
  * A/B test of one thing: the invitation after a confirmed difficulty. Each conversation gets one
@@ -77,9 +76,8 @@ class InviteExperiment
                 $row['recusas'] += (int) $refused;
                 $row['respostas_uteis'] += (int) ($replied && !$out && !$refused && $conversation->etapa_bot !== 'automatica');
                 $row['demonstracoes'] += (int) $cases->contains(fn (HandoffCase $c) => $c->motivo === 'demonstracao' || !empty($c->detalhes['demo_pedida']));
-                // Recorded on the agenda, or by the team on the case (prospeccao:playbook --realizada).
-                $row['reunioes_realizadas'] += (int) ($cases->contains(fn (HandoffCase $c) => !empty($c->detalhes['reuniao_realizada_em']))
-                    || ($lead && Meeting::where('lead_id', $lead->id)->where('resultado', Meeting::RESULT_HELD)->where('starts_at', '>=', $since)->exists()));
+                // Recorded by the team on the case (prospeccao:playbook --realizada).
+                $row['reunioes_realizadas'] += (int) $cases->contains(fn (HandoffCase $c) => !empty($c->detalhes['reuniao_realizada_em']));
                 unset($row);
             }
         });

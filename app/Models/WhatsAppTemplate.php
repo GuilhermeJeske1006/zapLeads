@@ -37,13 +37,11 @@ class WhatsAppTemplate extends Model
         'variaveis',
         'status',
         'ativo',
-        'synced_at',
     ];
 
     protected $casts = [
         'variaveis' => 'array',
         'ativo'     => 'boolean',
-        'synced_at' => 'datetime',
     ];
 
     public function empresa(): BelongsTo

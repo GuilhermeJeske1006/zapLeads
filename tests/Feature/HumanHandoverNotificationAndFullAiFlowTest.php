@@ -8,7 +8,6 @@ use App\Livewire\Autopilot\AutopilotPanel;
 use App\Livewire\Chat\ChatPanel;
 use App\Models\AutomationIncident;
 use App\Models\Conversation;
-use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Models\WhatsAppChannel;
@@ -16,8 +15,6 @@ use App\Notifications\ContactWentSilent;
 use App\Notifications\OperationAlert;
 use App\Notifications\ProspectNeedsYou;
 use App\Services\AIService;
-use App\Services\Agenda\AvailabilityService;
-use App\Services\Agenda\MeetingService;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Tenancy\TenantContext;
 use App\Services\WhatsAppService;
@@ -209,8 +206,6 @@ class HumanHandoverNotificationAndFullAiFlowTest extends TestCase
             $ai1,
             app(WhatsAppService::class),
             app(OutreachService::class),
-            app(MeetingService::class),
-            app(AvailabilityService::class),
             app(TenantContext::class),
         );
 
@@ -237,8 +232,6 @@ class HumanHandoverNotificationAndFullAiFlowTest extends TestCase
             $ai2,
             app(WhatsAppService::class),
             app(OutreachService::class),
-            app(MeetingService::class),
-            app(AvailabilityService::class),
             app(TenantContext::class),
         );
 

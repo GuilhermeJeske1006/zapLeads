@@ -4,7 +4,6 @@ namespace App\Jobs;
 
 use App\Models\Lead;
 use App\Models\ProspectingSearch;
-use App\Services\Agency\ProjectDeployment;
 use App\Services\Enrichment\LeadEnrichmentService;
 use App\Services\Operations\KillSwitchService;
 use Illuminate\Bus\Batchable;
@@ -55,7 +54,7 @@ class EnrichLeadJob implements ShouldQueue
 
         if ($lead = Lead::find($this->leadId)) {
             $manual = $this->manual || ($this->searchId !== null && ProspectingSearch::find($this->searchId)?->isManual() === true);
-            if (!$manual && !app(ProjectDeployment::class)->permitsAutomation($lead->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+            if (!$manual && !app(KillSwitchService::class)->permitsAutomation($lead->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
                 return;
             }
             $enrichment->enrich($lead, $this->searchId, $this->companyOnly, $this->free, $manual);

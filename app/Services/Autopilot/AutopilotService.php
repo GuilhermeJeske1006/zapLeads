@@ -4,7 +4,6 @@ namespace App\Services\Autopilot;
 
 use App\Services\Prospecting\ContactPermissionService;
 use App\Jobs\FindInternetLeadsJob;
-use App\Services\Agency\ProjectDeployment;
 use App\Services\Operations\KillSwitchService;
 use App\Models\ApiUsage;
 use App\Models\AutopilotEvent;
@@ -14,7 +13,6 @@ use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Models\ProspectingSearch;
 use App\Services\Places\PlacesDatabase;
-use App\Services\Agenda\AvailabilityService;
 use App\Services\Anthropic\AnthropicKeyResolver;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
@@ -86,7 +84,7 @@ class AutopilotService
     {
         Cache::lock("autopilot:{$empresa->id}", 120)->get(function () use ($empresa) {
             $empresa->refresh();
-            if (!$empresa->piloto_ativo || !app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+            if (!$empresa->piloto_ativo || !app(KillSwitchService::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
                 return;
             }
             $empresa->update(['piloto_ultima_execucao_at' => now()]);
@@ -118,11 +116,6 @@ class AutopilotService
         if ($this->spentToday($empresa) >= $empresa->piloto_gasto_dia_usd) {
             AutopilotEvent::recordOnce($empresa, 'budget', ['teto' => number_format($empresa->piloto_gasto_dia_usd, 2)]);
             return ['status' => 'budget'];
-        }
-
-        if ($empresa->agenda_ativa && app(AvailabilityService::class)->freeSlots($empresa) === []) {
-            AutopilotEvent::recordOnce($empresa, 'agenda_full');
-            return ['status' => 'capacity'];
         }
 
         $this->approach($empresa);

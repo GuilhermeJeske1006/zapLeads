@@ -35,13 +35,6 @@ class Agent extends Model
         return $this->hasMany(AgentVersion::class);
     }
 
-    public function tools(): BelongsToMany
-    {
-        return $this->belongsToMany(Tool::class, 'agent_tools')
-            ->withPivot(['empresa_id', 'ativo'])
-            ->withTimestamps();
-    }
-
     /** The live version, only when it really belongs to this agent and tenant and is published. */
     public function publishedVersion(): ?AgentVersion
     {

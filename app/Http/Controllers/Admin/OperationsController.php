@@ -6,18 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\TenantOperationsController;
 use App\Models\ApiUsage;
 use App\Models\AuditLog;
-use App\Models\Brand;
-use App\Models\Domain;
 use App\Models\Empresa;
-use App\Models\SolutionTemplate;
 use App\Models\TenantQuota;
-use App\Models\User;
 use App\Services\Admin\TenantLifecycle;
 use App\Services\Operations\AuditLogger;
 use App\Services\Operations\KillSwitchService;
 use App\Services\Operations\ObservabilityService;
-use App\Services\Templates\TemplateCatalog;
-use App\Services\Templates\TenantProvisioner;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,12 +19,12 @@ use Illuminate\View\View;
 use InvalidArgumentException;
 
 /**
- * Superadmin operational console: brands, domains, tenants, modules, costs,
+ * Superadmin operational console: tenants, costs,
  * observability metrics, global/tenant kill switches, queue recovery, and audit logs.
  */
 class OperationsController extends Controller
 {
-    private const STUDIO_TABS = ['projeto', 'dados', 'agentes', 'workflows', 'integracoes', 'templates', 'conhecimento', 'membros', 'operacoes'];
+    private const STUDIO_TABS = ['dados', 'conhecimento', 'membros', 'operacoes'];
 
     public function __construct(
         private readonly ObservabilityService $observability,
@@ -50,11 +44,9 @@ class OperationsController extends Controller
             ipAddress: $request->ip(),
         );
 
-        app(TemplateCatalog::class)->syncDefaults();
-
         $since = now()->subDays($days);
-        $empresas = Empresa::with(['brand:id,nome', 'quota', 'user:id,name,email', 'domains:id,empresa_id,hostname,status'])
-            ->withCount(['agents', 'workflows'])
+        $empresas = Empresa::with(['quota', 'user:id,name,email'])
+            ->withCount('agents')
             ->orderBy('nome')
             ->limit(100)
             ->get();
@@ -70,11 +62,8 @@ class OperationsController extends Controller
         return view('admin.operations.index', [
             'days' => $days,
             'metrics' => $this->observability->metrics(null, $days),
-            'brands' => Brand::withCount(['empresas', 'domains'])->orderBy('nome')->get(),
-            'domains' => Domain::with(['brand:id,nome', 'empresa:id,nome'])->orderBy('hostname')->limit(50)->get(),
             'empresas' => $empresas,
             'anthropicByEmpresa' => $anthropicByEmpresa,
-            'templates' => SolutionTemplate::where('ativo', true)->orderBy('id')->get(),
             'auditLogs' => AuditLog::latest('id')->limit(50)->get(),
         ]);
     }
@@ -83,9 +72,7 @@ class OperationsController extends Controller
     {
         $search = $request->string('busca')->trim()->toString();
         $empresas = Empresa::query()
-            ->with(['user:id,name,email', 'brand:id,nome'])
-            ->addSelect(['project_status' => \App\Models\AgencyProject::select('status')
-                ->whereColumn('empresa_id', 'empresas.id')->latest('id')->limit(1)])
+            ->with('user:id,name,email')
             ->withExists([
                 'whatsappChannels as channel_configured' => fn ($channels) => $channels->sendable(),
                 'whatsappChannels as channel_ready' => fn ($channels) => $channels->sendable()->where('status', 'ready'),
@@ -100,39 +87,6 @@ class OperationsController extends Controller
             ->withQueryString();
 
         return view('admin.tenants.index', compact('empresas', 'search'));
-    }
-
-    /**
-     * Dedicated guided wizard for creating and provisioning a new Empresa (Superadmin only).
-     */
-    public function createTenant(TemplateCatalog $catalog): View
-    {
-        $catalog->syncDefaults();
-
-        return view('admin.tenants.create');
-    }
-
-    /**
-     * Direct Superadmin entry point for managing custom Agents & Workflows per company.
-     * Redirects to the selected (or first) company's studio, or shows an empty state if none exist.
-     */
-    public function agentsHub(Request $request): View|RedirectResponse
-    {
-        $requestedId = (int) $request->query('empresa', 0);
-        $empresa = $requestedId > 0
-            ? Empresa::find($requestedId)
-            : Empresa::orderBy('nome')->first();
-
-        if (!$empresa) {
-            return view('admin.agents.empty');
-        }
-
-        $tab = $request->query('tab');
-
-        return redirect()->route('admin.tenants.studio', [
-            'empresa' => $empresa->id,
-            'tab' => in_array($tab, self::STUDIO_TABS, true) ? $tab : 'agentes',
-        ]);
     }
 
     /**
@@ -164,9 +118,6 @@ class OperationsController extends Controller
             ->sum('custo_usd');
 
         $studioCounts = [
-            'agentes' => $empresa->agents()->count(),
-            'workflows' => $empresa->workflows()->count(),
-            'integracoes' => \App\Models\Integration::where('empresa_id', $empresa->id)->count(),
             'conhecimento' => \App\Models\KnowledgeBase::where('empresa_id', $empresa->id)->count(),
         ];
 
@@ -181,54 +132,6 @@ class OperationsController extends Controller
             'userRole' => 'superadmin',
             'canAdmin' => true,
         ]);
-    }
-
-    /**
-     * Provisions a new independent Empresa (tenant) from a commercial SolutionTemplate.
-     * Exclusively restricted to Superadmin.
-     */
-    public function provisionTenant(Request $request, TenantProvisioner $provisioner, TemplateCatalog $catalog): RedirectResponse
-    {
-        $catalog->syncDefaults();
-
-        $data = $request->validate([
-            'template_slug' => ['required', 'string', 'max:60'],
-            'empresa_nome' => ['required', 'string', 'min:2', 'max:120'],
-            'owner_email' => ['required', 'email'],
-            'create_knowledge_base' => ['nullable', 'boolean'],
-        ]);
-
-        $owner = User::where('email', strtolower(trim((string) $data['owner_email'])))->first();
-        if (!$owner) {
-            return back()
-                ->withErrors(['owner_email' => 'Usuário proprietário não encontrado com este e-mail.'])
-                ->withInput();
-        }
-
-        try {
-            $result = $provisioner->provisionFromTemplate($owner, (string) $data['template_slug'], [
-                'empresa_nome' => (string) $data['empresa_nome'],
-                'create_knowledge_base' => (bool) ($data['create_knowledge_base'] ?? false),
-            ]);
-        } catch (InvalidArgumentException $e) {
-            return back()
-                ->withErrors(['empresa_nome' => $e->getMessage()])
-                ->withInput();
-        }
-
-        $created = $result['empresa'];
-
-        $this->audit->record(
-            action: 'superadmin.tenant_provisioned_from_template',
-            actor: $request->user(),
-            empresa: $created,
-            targetType: 'empresa',
-            targetId: $created->id,
-            context: ['template' => $data['template_slug'], 'owner_id' => $owner->id],
-            ipAddress: $request->ip(),
-        );
-
-        return back()->with('status', "Empresa '{$created->nome}' provisionada a partir do template '{$data['template_slug']}' para {$owner->email}.");
     }
 
     public function toggleTenantActive(Request $request, Empresa $empresa, TenantLifecycle $lifecycle): RedirectResponse
@@ -310,7 +213,6 @@ class OperationsController extends Controller
         $data = $request->validate([
             'empresa_id' => ['required', 'integer', 'exists:empresas,id'],
             'monthly_agent_runs_limit' => ['nullable', 'integer', 'min:1', 'max:10000000'],
-            'monthly_delegations_limit' => ['nullable', 'integer', 'min:1', 'max:10000000'],
             'monthly_cost_usd_limit' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             'implantation_fee_cents' => ['nullable', 'integer', 'min:0', 'max:100000000'],
             'implantation_status' => ['required', 'in:' . implode(',', TenantQuota::IMPLANTATION_STATUSES)],
@@ -322,7 +224,6 @@ class OperationsController extends Controller
             ['empresa_id' => $empresa->id],
             [
                 'monthly_agent_runs_limit' => $data['monthly_agent_runs_limit'] ?? null,
-                'monthly_delegations_limit' => $data['monthly_delegations_limit'] ?? null,
                 'monthly_cost_usd_limit' => isset($data['monthly_cost_usd_limit']) ? (float) $data['monthly_cost_usd_limit'] : null,
                 'implantation_fee_cents' => (int) ($data['implantation_fee_cents'] ?? 0),
                 'implantation_status' => $data['implantation_status'],
@@ -340,7 +241,6 @@ class OperationsController extends Controller
             targetId: $quota->id,
             context: [
                 'monthly_agent_runs_limit' => $quota->monthly_agent_runs_limit,
-                'monthly_delegations_limit' => $quota->monthly_delegations_limit,
                 'monthly_cost_usd_limit' => $quota->monthly_cost_usd_limit,
                 'implantation_fee_cents' => $quota->implantation_fee_cents,
                 'implantation_status' => $quota->implantation_status,

@@ -1,17 +1,15 @@
 # Contexto comercial e prospecção do Veddi
 
-Validado em 11/12/2026 no código e material comercial locais. Empresa selecionada pelo usuário: Veddi.
+Perfil revisado em 30/12/2026 para a empresa Veddi no SQLite local.
 
-## Evidências e escopo
+## Fontes oficiais
 
-- Perfil comercial existente no banco SQLite local do ZapLeads.
-- Produto: `/Users/guilhermejeske/projetos/veddi/sistema/config/plans.php` e `app/Services/Company/AddonModulePricing.php`.
-- Dependências e valores adicionais: `config/pdv.php`, `fiscal.php`, `waiter.php`, `kiosk.php`, `stock.php` e `connecttef.php` nesse repositório.
-- Conteúdo de módulos e FAQ: `/Users/guilhermejeske/projetos/veddi/veddi-landing/scripts/modules_data.py` e `index.html`.
-- Integrações: seções 99Food e Keeta de `sistema/CLAUDE.md`; a existência de código não comprova habilitação comercial em produção.
-- O site público não pôde ser aberto pela ferramenta de pesquisa. As conclusões comerciais abaixo usam as fontes locais, não uma auditoria do ambiente publicado.
+Foram consultadas as 36 páginas do [mapa do site](https://veddi.com.br/sitemap.xml), incluindo os sete segmentos e as páginas de módulos. A revisão atualiza o levantamento local de 11/12/2026.
 
-Os preços do perfil coincidem com os valores padrão do código e a landing local. Variáveis de ambiente e condições comerciais publicadas podem divergir. Não foi alterado o repositório do produto Veddi.
+- [Preços](https://veddi.com.br/precos.html) e [termos](https://veddi.com.br/termos-de-uso.html) sustentam valores, testes e dependências. A tabela indica conferência em 23/12/2026.
+- [Marketplaces](https://veddi.com.br/modulos/marketplaces.html), [WhatsApp](https://veddi.com.br/modulos/whatsapp.html) e [Financeiro](https://veddi.com.br/modulos/financeiro.html) detalham as integrações, a funcionalidade em desenvolvimento e o módulo adicional.
+- [Contato](https://veddi.com.br/contato.html), [cancelamento](https://veddi.com.br/politica-cancelamento.html), [privacidade](https://veddi.com.br/politica-privacidade.html) e [entrega](https://veddi.com.br/politica-entrega.html) orientam as respostas de atendimento.
+- A persona, o encaminhamento de suporte e a abordagem por segmento seguem a configuração interna. O telefone público é o contato geral.
 
 ## Diagnóstico do perfil anterior
 
@@ -31,7 +29,9 @@ A dor era apresentada como fato geral, incluindo uma faixa de comissão de marke
 | Totem e maquininha | Autoatendimento e pagamento integrado; cobranças e equipamento próprios | Fila e atendimento no balcão |
 | Fiscal | NFC-e; adicional e requisitos fiscais | Necessidade de emissão fiscal |
 | Estoque Geral | Insumos, embalagens, fichas técnicas, XML NF-e, compras e CMV; adicional ou combo | Controle de insumos e custos |
-| Marketplaces | iFood/99Food dependem de aprovação e conexão; Keeta consta como futura na landing | Uso confirmado de marketplace |
+| Marketplaces | iFood, 99Food e Keeta incluídos, sujeitos à aprovação e conexão por loja | Uso confirmado de marketplace |
+| Financeiro | Contas, conciliação, repasses, fluxo de caixa, DRE e estimativa de impostos | Controle financeiro |
+| WhatsApp | Avisos autorizados via Meta. Pedidos por conversa em desenvolvimento | Atendimento pelo celular |
 
 Não abrir a conversa listando módulos. Escolher o assunto pelo sinal disponível e validar a necessidade antes de explicar o recurso.
 
@@ -39,8 +39,8 @@ Não abrir a conversa listando módulos. Escolher o assunto pelo sinal disponív
 
 - Plano base: R$99/mês com uma filial; R$79/mês por filial adicional.
 - Ativação: R$99 uma única vez, junto à primeira mensalidade após o teste.
-- Teste: sete dias sem cartão, uma filial e pedidos ilimitados. Módulos pagos são liberados depois da assinatura.
-- Adicionais por filial/mês: PDV R$99; Garçom R$99; Fiscal R$149; Totem R$199; Estoque Geral R$49.
+- Teste: sete dias sem cartão, uma filial e pedidos ilimitados. O teste da conta exclui adicionais. Cada módulo elegível tem teste separado de 14 dias por empresa em filial ativa, sujeito aos pré-requisitos. Expira sem cobrança se não contratado.
+- Adicionais por filial/mês: PDV R$99; Garçom R$99; Fiscal R$149; Totem R$199, Estoque Geral R$49 e Financeiro R$49.
 - Estoque Geral incluso com PDV e Fiscal ativos na mesma filial.
 - Maquininha integrada: R$60/mês por aparelho; exige PDV e Smart POS compatível.
 - Totem: até três aparelhos por filial. Equipamento e condições de pagamento precisam ser considerados.
@@ -56,8 +56,8 @@ Usar português do Brasil, tratamento por você e linguagem profissional. Confir
 
 Exemplos de abertura, para adaptação aos fatos disponíveis:
 
-- Roteamento: “Oi! Sou do atendimento do Veddi. Com quem posso falar sobre os pedidos e o delivery de vocês?”
-- Diagnóstico neutro: “Oi! Aqui é o atendimento do Veddi. Hoje vocês recebem os pedidos por WhatsApp, link próprio ou marketplace?”
+- Roteamento: “Oi! Sou a Ana da Veddi. Com quem posso falar sobre os pedidos e o delivery de vocês?”
+- Diagnóstico neutro: “Oi! Aqui é a Ana da Veddi. Hoje vocês recebem os pedidos por WhatsApp, link próprio ou marketplace?”
 - Salão, somente quando confirmado: “O Veddi também tem PDV para mesas e comandas. Como vocês organizam os pedidos do salão hoje?”
 - Sistema existente: “Entendi. O que você gostaria de melhorar no sistema que usa hoje?”
 - Preço: “O plano base custa R$99/mês com uma filial e ativação única de R$99 após o teste. PDV e outros módulos são adicionais.”
@@ -76,17 +76,12 @@ As instruções distinguem oferta do vendedor, fatos do lead e hipóteses de dor
 ## Aplicação e validação
 
 - Perfil estruturado: `docs/contexto-comercial/veddi.json`.
-- Aplicada somente a migration `2026_12_11_000005_add_commercial_context_to_empresas.php` no SQLite local.
-- Atualizados apenas descrição, problema resolvido, diferencial e contexto comercial da empresa Veddi.
-- Backup anterior em `storage/app/private/contexto-comercial/veddi-20261211-161257.json`, com permissão 0600.
-- Conferida a igualdade entre valores gravados e o arquivo de contexto.
-- 80 testes passaram, com 322 assertions: SalesProfile, OutreachWriter, AIService, LeadScoring, Referral e ScheduledCallback.
-- Testes de IA usam respostas simuladas. Validam integração e regras enviadas; não medem conversão nem garantem obediência de um modelo real.
+- O perfil inclui as informações da empresa, público, oferta, diferenciais, links de cadastro e os sete campos de contexto comercial.
+- A revisão local abrange também os documentos de planos, objeções, suporte a marketplaces e cancelamento. A reindexação usa o serviço de conhecimento da aplicação.
+- As mudanças valem para novas consultas. Mensagens anteriores, exclusões de segmentos, roteamento e permissões de envio permanecem inalterados.
 
 ## Informações ainda necessárias
 
-Região de atendimento não foi preenchida: a cidade cadastrada não comprova cobertura. Também precisam ser confirmados horários e canais de suporte, formato/prazo de implantação, migração de dados, equipamentos homologados, disponibilidade real das integrações por loja e condições financeiras vigentes.
+Confirmar cobertura por localidade, horários de suporte, implantação, migração, modelos de equipamentos e habilitação de cada loja. A sede em Maringá não determina a área atendida.
 
-Provas sociais continuam vazias até existirem casos autorizados e verificáveis. Não preencher com números de demonstração ou exemplos fictícios.
-
-Mensagens já geradas e avaliações anteriores dos leads não foram reescritas. O contexto novo participa das próximas gerações e qualificações. Publicação do código e migration em outros ambientes não foram executadas.
+Provas sociais continuam vazias até existirem casos autorizados e verificáveis. As telas de exemplo usam dados fictícios.

@@ -44,9 +44,8 @@ class SilenceFollowUpTest extends TestCase
         ]);
     }
 
-    public function test_nudges_once_then_alerts_the_owner_and_sellers(): void
+    public function test_nudges_once_then_alerts_the_owner(): void
     {
-        $this->empresa->sellers()->create(['nome' => 'Ana', 'email' => 'ana@example.com']);
         $this->botSays('Faz sentido para vocês?');
 
         $this->after(14);
@@ -61,8 +60,6 @@ class SilenceFollowUpTest extends TestCase
         $this->after(45);
         $this->after(60);
         Notification::assertSentToTimes($this->empresa->user, ContactWentSilent::class, 1);
-        Notification::assertSentTo(new AnonymousNotifiable, ContactWentSilent::class,
-            fn ($notification, $channels, $notifiable) => $notifiable->routes['mail'] === 'ana@example.com');
         Queue::assertPushed(SendWhatsAppMessageJob::class, 1);
         $this->assertNull($this->conversation->refresh()->silencio_message_id);
     }
@@ -115,7 +112,7 @@ class SilenceFollowUpTest extends TestCase
         Notification::assertNothingSent();
     }
 
-    public function test_the_mail_renders_for_owner_and_seller(): void
+    public function test_the_mail_links_the_chat_only_for_a_user(): void
     {
         $this->say('lead', 'Quanto custa?');
         $notification = new ContactWentSilent($this->conversation->id, 60);
@@ -135,24 +132,6 @@ class SilenceFollowUpTest extends TestCase
         Queue::assertNotPushed(SendWhatsAppMessageJob::class);
         Notification::assertNothingSent();
         $this->assertNull($this->conversation->fresh()->silencio_message_id);
-    }
-
-    public function test_a_prospect_choosing_a_time_gets_one_take_up_and_no_mail(): void
-    {
-        config(['prospecting.silence_commercial' => false, 'prospecting.silence_choosing_time_hours' => 4]);
-        $this->empresa->update(['agenda_ativa' => true]);
-        $this->conversation->update(['etapa_bot' => 'convite']);
-        $this->botSays('Tenho terça às 10h ou quarta às 15h. Qual fica melhor?');
-
-        $this->after(16);
-        $this->after(60);
-        Queue::assertNotPushed(SendWhatsAppMessageJob::class);
-
-        $this->after(4 * 60 - 76);
-        Queue::assertPushed(SendWhatsAppMessageJob::class, 1);
-        $this->after(24 * 60);
-        Queue::assertPushed(SendWhatsAppMessageJob::class, 1);
-        Notification::assertNothingSent();
     }
 
     private function say(string $sender, string $text): Message

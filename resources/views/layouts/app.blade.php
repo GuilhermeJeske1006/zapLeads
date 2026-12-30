@@ -1,17 +1,10 @@
 @php
-    $brand = app(\App\Services\WhiteLabel\BrandContext::class);
-    $empresa = app(\App\Services\Tenancy\TenantContext::class)->empresa();
-    $domain = $brand->domain();
-    if (request()->routeIs('admin.*', 'brand.panel.*')
-        || ($domain?->empresa_id !== null && (int) $domain->empresa_id !== $empresa?->id)) {
-        $empresa = null;
-    }
+    $empresa = request()->routeIs('admin.*') ? null : app(\App\Services\Tenancy\TenantContext::class)->empresa();
     $companyLogo = $empresa?->logo_url;
-    $brandName = ($companyLogo ? $empresa->nome : null) ?: $brand->name();
+    $brandName = ($companyLogo ? $empresa->nome : null) ?: \App\Support\Branding::name();
     $panelFont = \App\Models\Empresa::PANEL_FONTS[$empresa?->painel_fonte] ?? null;
     $isDenseWorkspace = request()->routeIs(
         'admin.tenants.studio',
-        'admin.agents.*',
         'admin.costs.*',
         'chat.*',
         'leads.*',
@@ -19,7 +12,7 @@
     );
 @endphp
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="{{ $brand->theme() }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="dark">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -29,8 +22,8 @@
 
     <x-brand-favicon />
 
-    <meta name="color-scheme" content="{{ $brand->theme() }}">
-    <meta name="theme-color" content="{{ $brand->backgroundColor() }}">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="{{ \App\Support\Branding::BACKGROUND }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -100,7 +93,7 @@
            :class="sidebarOpen && 'max-md:flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-2xl'">
         {{-- Logo --}}
         <div class="sidebar-header flex items-center gap-2.5 px-4 py-4 border-b border-gray-800 min-w-0">
-            <img src="{{ $companyLogo ?? $brand->logoUrl() }}" alt="" class="h-8 max-w-10 object-contain shrink-0">
+            <img src="{{ $companyLogo ?? \App\Support\Branding::logoUrl() }}" alt="" class="h-8 max-w-10 object-contain shrink-0">
             <x-brand-wordmark :name="$brandName" class="sidebar-label text-base text-white truncate" title="{{ $brandName }}" />
             <button type="button" @click="toggleSidebarCollapse()"
                     :aria-expanded="(!sidebarCollapsed).toString()"

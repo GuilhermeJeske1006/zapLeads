@@ -9,7 +9,6 @@ use App\Models\ContactPermission;
 use App\Models\Conversation;
 use App\Models\Lead;
 use App\Models\LeadMilestone;
-use App\Models\Meeting;
 use App\Models\OpportunityTask;
 use App\Models\OutreachAttempt;
 use App\Models\ScheduledCallback;
@@ -164,23 +163,19 @@ class ProspectingQualityTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_reply_does_not_count_as_interest_and_meeting_history_survives_discard(): void
+    public function test_reply_does_not_count_as_interest_and_funnel_history_survives_discard(): void
     {
         $empresa = $this->empresa();
         $lead = $this->lead($empresa, ['status' => 'respondeu']);
         $this->assertSame('unknown', app(LeadQuality::class)->summary($lead)['interest']);
-        $meeting = Meeting::create(['empresa_id' => $empresa->id, 'lead_id' => $lead->id,
-            'starts_at' => now()->addDay(), 'ends_at' => now()->addDay()->addMinutes(30)]);
-        $meeting->update(['status' => Meeting::DONE]);
+        $lead->update(['status' => 'reuniao']);
         $lead->update(['status' => 'proposta']);
         $lead->update(['status' => 'convertido']);
         $lead->update(['status' => 'descartado']);
         $report = app(FunnelReport::class);
         $this->assertSame(1, $report->funnel($empresa)['reuniao']);
         $this->assertSame(1, $report->funnel($empresa)['convertidos']);
-        $this->assertSame(1, $report->outcomes($empresa->id)['attended']);
         $this->assertSame(1, $report->outcomes($empresa->id)['proposals']);
-        $this->assertSame(0, $report->outcomes($this->empresa()->id)['attended']);
     }
 
     public function test_reconcile_is_idempotent_assigns_owner_and_closes_terminal_tasks(): void
@@ -295,22 +290,5 @@ class ProspectingQualityTest extends TestCase
         OutreachAttempt::create(['empresa_id' => $empresa->id, 'lead_id' => $lead->id,
             'canal' => 'assisted', 'mensagem' => 'Olá!', 'variante' => 'roteamento', 'etapa' => 0]);
         $this->assertSame(0, $experiment->commercialStats($empresa->id)['roteamento']['envios']);
-    }
-
-    public function test_cancelled_meeting_blocks_an_already_queued_reminder(): void
-    {
-        $empresa = $this->empresa();
-        $this->channel($empresa);
-        $lead = $this->lead($empresa);
-        $meeting = Meeting::create(['empresa_id' => $empresa->id, 'lead_id' => $lead->id,
-            'starts_at' => now()->addDay(), 'ends_at' => now()->addDay()->addMinutes(30)]);
-        $outcome = app(LeadMessenger::class)->send($lead, 'Lembrete fictício.',
-            beforeDispatch: fn ($message) => $message->update(['meeting_id' => $meeting->id]), purpose: 'meeting_reminder');
-        $this->assertSame(LeadMessenger::SENT, $outcome);
-        $message = $lead->conversations()->sole()->messages()->sole();
-        $meeting->update(['status' => Meeting::CANCELLED]);
-        (new SendWhatsAppMessageJob($message))->handle(app(WhatsAppService::class));
-        $this->assertSame('failed', $message->fresh()->status);
-        Http::assertNothingSent();
     }
 }

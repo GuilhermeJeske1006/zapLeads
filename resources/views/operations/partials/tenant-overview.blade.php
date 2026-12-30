@@ -33,8 +33,8 @@
             <p class="text-2xl font-bold text-white mt-1">{{ $leadsCount }} / {{ $conversationsCount }}</p>
         </div>
         <div class="ui-card">
-            <p class="text-xs text-gray-400">{{ __('Integrações / Conhecimento') }}</p>
-            <p class="text-2xl font-bold text-white mt-1">{{ $integrations->count() }} / {{ $knowledgeBases->count() }}</p>
+            <p class="text-xs text-gray-400">{{ __('Conhecimento') }}</p>
+            <p class="text-2xl font-bold text-white mt-1">{{ $knowledgeBases->count() }}</p>
         </div>
         <div class="ui-card">
             <p class="text-xs text-gray-400">{{ __('Consumo IA & Limites') }}</p>
@@ -52,9 +52,9 @@
                     @endif
                 </p>
             @endif
-            @if ($usage['limits']['monthly_agent_runs_limit'] !== null || $usage['limits']['monthly_delegations_limit'] !== null)
+            @if ($usage['limits']['monthly_agent_runs_limit'] !== null)
                 <p class="text-xs text-gray-400 mt-1">
-                    Franquias: {{ $usage['limits']['monthly_agent_runs_limit'] ?? '∞' }} exec. · {{ $usage['limits']['monthly_delegations_limit'] ?? '∞' }} deleg.
+                    Franquia: {{ $usage['limits']['monthly_agent_runs_limit'] }} exec.
                 </p>
             @endif
         </div>
@@ -83,7 +83,7 @@
         </div>
         @if ($canAdmin)
             <form method="POST" action="{{ route('tenant.operations.kill-switch') }}"
-                  data-confirm="{{ $usage['kill_switch_active'] ? __('Retomar a automação de agentes, ferramentas e workflows desta empresa?') : __('Pausar agentes, ferramentas e fluxos desta empresa agora?') }}"
+                  data-confirm="{{ $usage['kill_switch_active'] ? __('Retomar a automação desta empresa?') : __('Pausar a automação desta empresa agora?') }}"
                   data-confirm-tone="{{ $usage['kill_switch_active'] ? 'primary' : 'danger' }}"
                   data-confirm-action="{{ $usage['kill_switch_active'] ? __('Retomar Automação') : __('Pausar automações') }}">
                 @csrf

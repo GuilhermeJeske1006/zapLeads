@@ -3,7 +3,6 @@
 namespace App\Jobs;
 
 use App\Models\Message;
-use App\Services\Agency\ProjectDeployment;
 use App\Services\Agents\ReplyExecutionPolicy;
 use App\Services\Autopilot\IncidentService;
 use App\Services\Prospecting\SilenceFollowUp;
@@ -53,7 +52,6 @@ class DeliverAutomatedReplyJob implements ShouldQueue
 
             if (!$empresa?->bot_ativo || !$conversation->botMayReply($handingOver) || $conversation->lead?->isOptedOut()
                 || app(ReplyExecutionPolicy::class)->haltReason($empresa)
-                || !app(ProjectDeployment::class)->permitsReply($conversation, $sourceId)
                 || ($conversation->channel_scope_id && ((int) $channel?->id !== $conversation->channel_scope_id
                     || !$channel->canSend() || $channel->isUnlinked()))
                 || ($sourceId && $conversation->messages()->where('sender', 'lead')->where('id', '>', $sourceId)->exists())) {

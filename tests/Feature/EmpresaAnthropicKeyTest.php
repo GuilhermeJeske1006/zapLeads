@@ -3,9 +3,6 @@
 namespace Tests\Feature;
 
 use Anthropic\Client as AnthropicClient;
-use App\Livewire\Admin\CreateTenantWizard;
-use App\Livewire\Platform\IntegrationsManager;
-use App\Models\AuditLog;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
@@ -24,7 +21,6 @@ use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Livewire\Livewire;
 use Tests\TestCase;
 
 class EmpresaAnthropicKeyTest extends TestCase
@@ -322,73 +318,6 @@ class EmpresaAnthropicKeyTest extends TestCase
         $this->assertSame('sk-ant-platform-fallback', app(AnthropicKeyResolver::class)->forEmpresa($empresa));
     }
 
-    public function test_superadmin_can_manage_company_anthropic_key_in_studio_wizard_and_operations(): void
-    {
-        config(['services.anthropic.key' => 'sk-ant-platform-fallback']);
-
-        $superadmin = User::factory()->create([
-            'is_master_admin' => true,
-            'onboarding_completed_at' => now(),
-        ]);
-        $empresa = Empresa::create([
-            'user_id' => User::factory()->create(['onboarding_completed_at' => now()])->id,
-            'nome' => 'Empresa Studio',
-        ]);
-
-        $this->actingAs($superadmin);
-
-        // Superadmin sets key via IntegrationsManager in Tenant Studio.
-        Livewire::test(IntegrationsManager::class, ['empresa' => $empresa])
-            ->set('anthropicApiKey', 'sk-ant-studio-company-8888')
-            ->call('saveAnthropicApiKey')
-            ->assertHasNoErrors()
-            ->assertSet('anthropicApiKey', '')
-            ->assertSee('sk-ant-stu••••8888')
-            ->assertDontSee('sk-ant-studio-company-8888');
-
-        $this->assertSame('sk-ant-studio-company-8888', $empresa->fresh()->anthropic_api_key);
-
-        $audit = AuditLog::where('action', 'superadmin.tenant_anthropic_key_updated')->latest('id')->first();
-        $this->assertNotNull($audit);
-        $this->assertSame(['has_custom_key' => true], $audit->context);
-        $this->assertStringNotContainsString('sk-ant-studio-company-8888', json_encode($audit->toArray()));
-
-        // Operations dashboard shows badge for custom key vs fallback.
-        $fallbackEmpresa = Empresa::create([
-            'user_id' => User::factory()->create(['onboarding_completed_at' => now()])->id,
-            'nome' => 'Empresa Fallback',
-        ]);
-        $this->get(route('admin.operations.index'))
-            ->assertOk()
-            ->assertSee('Anthropic própria')
-            ->assertSee('Anthropic fallback');
-
-        // Superadmin clears key back to fallback.
-        Livewire::test(IntegrationsManager::class, ['empresa' => $empresa->fresh()])
-            ->call('clearAnthropicApiKey')
-            ->assertHasNoErrors()
-            ->assertSee('Usando fallback da plataforma');
-
-        $this->assertNull($empresa->fresh()->anthropic_api_key);
-
-        // Superadmin sets key during tenant creation in CreateTenantWizard.
-        Livewire::test(CreateTenantWizard::class)
-            ->set('empresaNome', 'Nova Tenant Com Chave')
-            ->set('ownerMode', 'new')
-            ->set('ownerName', 'Maria Dona')
-            ->set('ownerEmail', 'maria.chave@example.com')
-            ->set('ownerPassword', 'SenhaForte123!')
-            ->set('anthropicApiKey', 'sk-ant-wizard-tenant-6666')
-            ->call('createTenant')
-            ->assertHasNoErrors()
-            ->assertSet('anthropicApiKey', '');
-
-        $created = Empresa::where('nome', 'Nova Tenant Com Chave')->firstOrFail();
-        $this->assertSame('sk-ant-wizard-tenant-6666', $created->anthropic_api_key);
-        $this->assertSame('sk-ant-wizard-tenant-6666', app(AnthropicKeyResolver::class)->forEmpresa($created));
-        $this->assertSame('sk-ant-platform-fallback', app(AnthropicKeyResolver::class)->forEmpresa($fallbackEmpresa));
-    }
-
     public function test_invalid_or_autofilled_passwords_are_rejected_as_anthropic_api_keys(): void
     {
         $owner = User::factory()->create(['onboarding_completed_at' => now()]);
@@ -399,8 +328,6 @@ class EmpresaAnthropicKeyTest extends TestCase
             'endereco' => 'Rua A, 1',
             'cidade' => 'Blumenau',
         ]);
-        $admin = User::factory()->create(['onboarding_completed_at' => now()]);
-        $admin->forceFill(['is_master_admin' => true])->save();
 
         // Company settings rejects non-sk-ant- values (e.g., browser password autofill).
         $this->actingAs($owner)
@@ -413,26 +340,6 @@ class EmpresaAnthropicKeyTest extends TestCase
             ])
             ->assertSessionHasErrors('anthropic_api_key');
         $this->assertNull($empresa->fresh()->anthropic_api_key);
-
-        // Superadmin studio rejects non-sk-ant- values.
-        $this->actingAs($admin);
-        Livewire::test(IntegrationsManager::class, ['empresa' => $empresa])
-            ->set('anthropicApiKey', 'g1h2j34g')
-            ->call('saveAnthropicApiKey')
-            ->assertHasErrors(['anthropicApiKey']);
-        $this->assertNull($empresa->fresh()->anthropic_api_key);
-
-        // CreateTenantWizard rejects non-sk-ant- values.
-        Livewire::test(CreateTenantWizard::class)
-            ->set('empresaNome', 'Tenant Rejeitada')
-            ->set('ownerMode', 'new')
-            ->set('ownerName', 'João')
-            ->set('ownerEmail', 'joao.rejeitada@example.com')
-            ->set('ownerPassword', 'SenhaForte123!')
-            ->set('anthropicApiKey', 'g1h2j34g')
-            ->call('createTenant')
-            ->assertHasErrors(['anthropicApiKey']);
-        $this->assertDatabaseMissing('empresas', ['nome' => 'Tenant Rejeitada']);
     }
 
     /** @param array<int, Response> $responses */

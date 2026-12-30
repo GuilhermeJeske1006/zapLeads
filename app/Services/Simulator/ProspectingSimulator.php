@@ -11,7 +11,6 @@ use App\Models\Empresa;
 use App\Models\KnowledgeBase;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
-use App\Models\Seller;
 use App\Models\SequenceEnrollment;
 use App\Models\WhatsAppChannel;
 use App\Services\InboundMessageService;
@@ -23,7 +22,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * One prospect, from the first message to the meeting, through the same services production uses:
+ * One prospect, from the first message to the handover, through the same services production uses:
  * review queue, send, inbound webhook path, bot, referrals, opt-out and cold cadence. The user
  * plays the prospect. Everything happens inside SimulatorSandbox.
  */
@@ -47,10 +46,10 @@ class ProspectingSimulator
      * @param array<string, string> $profile  PROFILE_FIELDS
      * @param array{nome: string, cidade?: string, segmento?: string, resumo?: string, decisor?: string, gancho?: string, dor?: string, estrategia: string} $lead
      */
-    public function start(Empresa $empresa, array $profile, array $lead, bool $agenda, ?int $channelId = null): void
+    public function start(Empresa $empresa, array $profile, array $lead, ?int $channelId = null): void
     {
         $attributes = $empresa->getAttributes();
-        unset($attributes['id'], $attributes['user_id'], $attributes['slug'], $attributes['agenda_token']);
+        unset($attributes['id'], $attributes['user_id'], $attributes['slug']);
         $attributes = array_merge($attributes, array_intersect_key($profile, array_flip(self::PROFILE_FIELDS)), [
             'bot_ativo'                   => true,
             'bot_horario_inicio'          => null,
@@ -60,15 +59,7 @@ class ProspectingSimulator
             'notificar_dono_whatsapp'     => false,
             // Pausing the real operation must not block a simulation: nothing here is ever sent.
             'operacao_pausada_at'         => null,
-            'agenda_ativa'                => $agenda,
-            // The sandbox has no brands table rows: a copied brand_id breaks the foreign key.
-            'brand_id'                    => null,
         ]);
-
-        // The real sellers and their calendars (read only): the free times are the real ones. No
-        // e-mail address, so nothing could reach them from here.
-        $sellers = $empresa->sellers()->active()->get()
-            ->map(fn (Seller $s) => [...$s->getAttributes(), 'email' => null])->all();
 
         // The real images (rows only; the files are read from where they are).
         $materials = $empresa->salesMaterials()->where('ativo', true)->get()
@@ -90,17 +81,13 @@ class ProspectingSimulator
         }
 
         $this->sandbox->create($empresa->id);
-        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $sellers, $materials, $agentBundle, $assistant, $official, $remap) {
+        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $materials, $agentBundle, $assistant, $official, $remap) {
             $userId = DB::table('users')->insertGetId([
                 'name' => 'Simulador', 'email' => 'simulador@sandbox.invalid', 'password' => Str::random(40),
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             DB::table('empresas')->insert([...$attributes, 'user_id' => $userId]);
             $empresaId = DB::table('empresas')->value('id');
-            foreach ($sellers as $seller) {
-                unset($seller['id']);
-                DB::table('sellers')->insert([...$seller, 'empresa_id' => $empresaId]);
-            }
             foreach ($materials as $material) {
                 DB::table('sales_materials')->insert([...$material, 'empresa_id' => $empresaId]);
             }
@@ -119,7 +106,7 @@ class ProspectingSimulator
                 $empresa->forceFill(['playbook_prospeccao' => [...$empresa->playbook_prospeccao, 'canal_id' => $simulated->id]])->save();
             }
 
-            app(CompanyJourney::class)->officialChannel($empresa, $official);
+            $this->officialChannel($empresa, $official);
 
             // Asking for a referral only makes sense from a public company number: a number given
             // in the conversation then outranks it, as in production. A typed number would not be.
@@ -142,6 +129,16 @@ class ProspectingSimulator
             app(\App\Services\Prospecting\ContactPermissionService::class)->grant($empresa, $record->telefone_e164, 'written_request', 'Autorização fictícia exclusiva do banco isolado do simulador.');
             app(OutreachService::class)->request($record);
         });
+    }
+
+    /** The empresa's official number, for the team the bot knows about. Sandbox only. */
+    private function officialChannel(Empresa $empresa, ?string $assistant): void
+    {
+        WhatsAppChannel::firstOrCreate(['empresa_id' => $empresa->id, 'funcao' => WhatsAppChannel::FUNCAO_OFICIAL], [
+            'nome' => 'Oficial', 'assistente_nome' => $assistant, 'numero' => '+5547900000002', 'provider' => WhatsAppChannel::PROVIDER_WUZAPI,
+            'provider_account_id' => 'oficial', 'provider_token' => 'oficial', 'webhook_hmac_key' => 'oficial',
+            'status' => 'connected', 'ativo' => true, 'is_default' => false,
+        ]);
     }
 
     /** @throws OutreachException */
@@ -253,7 +250,7 @@ class ProspectingSimulator
         }
 
         return $this->sandbox->run($empresaId, function () {
-            $lead = Lead::with('contacts', 'meetings')->first();
+            $lead = Lead::with('contacts')->first();
             if (!$lead) {
                 return null;
             }
@@ -263,7 +260,7 @@ class ProspectingSimulator
             $enrollment = SequenceEnrollment::latest('id')->first();
 
             return [
-                'progress' => app(CompanyJourney::class)->progress($lead),
+                'sent' => OutreachDraft::where('status', 'sent')->exists(),
                 'lead' => [
                     'nome'            => $lead->nome,
                     'telefone'        => $lead->telefone_e164,
@@ -278,10 +275,6 @@ class ProspectingSimulator
                     'primary'   => (bool) $c->is_primary,
                     'confianca' => (int) $c->confianca,
                     'origens'   => implode(', ', $c->origens ?? [$c->origem]),
-                ])->all(),
-                'meetings' => $lead->meetings->map(fn ($m) => [
-                    'quando'    => $m->starts_at->setTimezone($timezone)->format('d/m H:i'),
-                    'cancelada' => $m->status === 'cancelled',
                 ])->all(),
                 'drafts' => OutreachDraft::whereIn('status', ['generating', 'draft', 'failed'])->orderBy('id')->get()->map(fn (OutreachDraft $d) => [
                     'id'        => $d->id,

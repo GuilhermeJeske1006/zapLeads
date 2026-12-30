@@ -6,9 +6,7 @@ use App\Models\AutomationIncident;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
-use App\Models\Meeting;
 use App\Models\WhatsAppChannel;
-use App\Services\Agenda\AvailabilityService;
 use App\Services\WhatsAppService;
 use App\Support\Phone;
 use Illuminate\Support\Facades\Cache;
@@ -16,7 +14,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
- * Sends operational alerts, meeting updates and digests straight to the owner's WhatsApp so the
+ * Sends operational alerts and digests straight to the owner's WhatsApp so the
  * business can run hands-free without anyone logging into the dashboard daily.
  */
 class OwnerWhatsAppNotifier
@@ -176,44 +174,12 @@ class OwnerWhatsAppNotifier
     {
         $locale = $empresa->locale ?: 'pt_BR';
         $lines = [__('operations.wa_digest_header', ['empresa' => $empresa->nome], $locale)];
-        foreach (['sent', 'meetings', 'meetings_held', 'interested', 'handoffs', 'humans', 'incidents', 'cost'] as $key) {
+        foreach (['sent', 'interested', 'handoffs', 'humans', 'incidents', 'cost'] as $key) {
             if (array_key_exists($key, $metrics)) {
                 $lines[] = '• ' . __('operations.metric_' . $key, [], $locale) . ': ' . $metrics[$key];
             }
         }
 
         return $this->send($empresa, implode("\n", $lines));
-    }
-
-    public function notifyMeeting(Empresa $empresa, Lead $lead, string $motivo, Meeting $meeting, ?string $antes = null): bool
-    {
-        $locale = $empresa->locale ?: 'pt_BR';
-        $quando = app(AvailabilityService::class)->label($empresa, $meeting->starts_at);
-        $phone = $lead->telefone_e164 ?: $lead->telefone;
-
-        $lines = [
-            __('operations.wa_meeting_' . $motivo, [
-                'empresa' => $empresa->nome,
-                'lead' => $lead->nome,
-                'quando' => $quando,
-            ], $locale),
-        ];
-
-        if ($phone) {
-            $lines[] = __('messages.prospect_mail_phone', ['telefone' => $phone], $locale);
-        }
-        if ($meeting->seller) {
-            $lines[] = __('sellers.owner_mail_line', ['vendedor' => $meeting->seller->nome], $locale);
-        }
-        if ($antes !== null) {
-            $lines[] = __('messages.prospect_scheduled_mail_moved', ['quando' => $antes], $locale);
-        }
-
-        return $this->send(
-            $empresa,
-            implode("\n", $lines),
-            dedupeKey: "meeting:{$meeting->id}:{$motivo}",
-            cooldownMinutes: 5,
-        );
     }
 }

@@ -2,9 +2,9 @@
 
 namespace App\Services\Prospecting;
 
+use App\Services\Agents\ReplyExecutionPolicy;
 use App\Models\Message;
 use App\Models\ScheduledCallback;
-use App\Services\Agency\ProjectDeployment;
 use App\Services\Operations\KillSwitchService;
 use App\Support\Phone;
 
@@ -30,11 +30,10 @@ class OutboundMessagePolicy
         if ($purpose === null) {
             return $message->ai_generated ? 'legacy_automation_review' : null;
         }
-        $deployment = app(ProjectDeployment::class);
         $reply = in_array($purpose, ['reply', 'handover', 'audio_not_heard'], true);
-        if (($reply && !$deployment->permitsReply($conversation, $message->reply_to_message_id))
-            || (!$reply && !$manualProspecting && !$deployment->permitsAutomation($conversation->empresa, KillSwitchService::SCOPE_PROSPECTING))) {
-            return 'project_operation_blocked';
+        if (($reply && app(ReplyExecutionPolicy::class)->haltReason($conversation->empresa))
+            || (!$reply && !$manualProspecting && !app(KillSwitchService::class)->permitsAutomation($conversation->empresa, KillSwitchService::SCOPE_PROSPECTING))) {
+            return 'operation_paused';
         }
         if ($reply && $message->reply_to_message_id
             && $conversation->messages()->where('sender', 'lead')->where('id', '>', $message->reply_to_message_id)->exists()) {
@@ -71,25 +70,7 @@ class OutboundMessagePolicy
 
             return app(ContactEligibility::class)->reason($lead, $conversation, manual: $manualProspecting);
         }
-        if ($purpose === \App\Services\PostSale\PostSaleJourney::PURPOSE) {
-            // Post-sale leaves from the official number only, to a customer still on contract.
-            if (!$conversation->whatsappChannel?->isOfficial()) {
-                return 'not_official_channel';
-            }
-            if (!$conversation->empresa?->pos_venda_ativo) {
-                return 'post_sale_disabled';
-            }
-            if (app(ContactPermissionService::class)->blocks($empresaId, $phone, \App\Models\ContactPermission::PURPOSE_OPERATIONAL)) {
-                return 'permission_required';
-            }
-            if (\App\Models\HandoffCase::open()->where('conversation_id', $conversation->id)->exists()) {
-                return 'handoff_open';
-            }
-            $cliente = \App\Models\VeddiCliente::where('empresa_id', $empresaId)->where('telefone_e164', $phone)->first();
-
-            return !$cliente || $cliente->etapa === \App\Models\VeddiCliente::ETAPA_CANCELADO ? 'customer_cancelled' : null;
-        }
-        if ($purpose !== 'meeting_reminder' && !$conversation->empresa?->bot_ativo) {
+        if (!$conversation->empresa?->bot_ativo) {
             return 'bot_disabled';
         }
         // "Are you still there?" must not follow an answer that arrived while it was queued.
@@ -106,14 +87,6 @@ class OutboundMessagePolicy
             }
             if (app(ContactPermissionService::class)->blocks($empresaId, $phone)) {
                 return 'permission_required';
-            }
-        }
-        if ($purpose === 'meeting_reminder') {
-            $meeting = \App\Models\Meeting::where('empresa_id', $empresaId)->find($message->meeting_id);
-            if (!$meeting || $meeting->status !== \App\Models\Meeting::SCHEDULED || $meeting->starts_at->lte(now())
-                || (int) $meeting->lead_id !== (int) $lead?->id
-                || ($meeting->conversation_id && (int) $meeting->conversation_id !== (int) $conversation->id)) {
-                return 'meeting_cancelled';
             }
         }
         if ($purpose === 'callback') {

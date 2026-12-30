@@ -4,8 +4,6 @@ namespace Tests\Feature;
 
 use App\Livewire\Platform\MembersManager;
 use App\Models\AuditLog;
-use App\Models\Brand;
-use App\Models\Domain;
 use App\Models\Empresa;
 use App\Models\EmpresaUser;
 use App\Models\User;
@@ -13,9 +11,6 @@ use App\Models\WhatsAppChannel;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
 use App\Services\WhatsApp\WhatsAppCloudProvider;
 use App\Services\WhatsApp\WuzapiProvider;
-use App\Services\WhiteLabel\Contracts\DnsLookup;
-use App\Services\WhiteLabel\Contracts\TlsProvisioner;
-use App\Services\WhiteLabel\DomainService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -83,66 +78,6 @@ class P1PlatformExtensionsTest extends TestCase
 
         $this->assertDatabaseMissing('empresa_users', ['id' => $membership->id]);
         $this->assertTrue(AuditLog::where('action', 'tenancy.member_removed')->where('empresa_id', $empresa->id)->exists());
-    }
-
-    public function test_domains_refresh_command_supports_dry_run_and_disables_drifted_domains(): void
-    {
-        $brand = Brand::create(['slug' => 'drift-brand', 'nome' => 'Drift Brand']);
-
-        $txtRecords = [];
-        $this->app->instance(DnsLookup::class, new class($txtRecords) implements DnsLookup {
-            public function __construct(private array &$records) {}
-            public function txtRecords(string $host): array { return $this->records[$host] ?? []; }
-            public function cnameTargets(string $host): array { return ['domains.plataforma.example']; }
-        });
-
-        $this->app->instance(TlsProvisioner::class, new class implements TlsProvisioner {
-            public function providerName(): string { return 'fake'; }
-            public function requestCertificate(Domain $domain): array
-            {
-                return ['status' => Domain::TLS_ACTIVE, 'external_id' => 'cert_1', 'expires_at' => now()->addMonths(3), 'error' => null];
-            }
-            public function checkStatus(Domain $domain): array
-            {
-                return ['status' => Domain::TLS_ACTIVE, 'external_id' => 'cert_1', 'expires_at' => now()->addMonths(3), 'error' => null];
-            }
-            public function revoke(Domain $domain): void {}
-        });
-
-        config(['domains.cname_target' => 'domains.plataforma.example']);
-        $domains = app(DomainService::class);
-        $domain = $domains->register($brand, 'app.drift.example', Domain::TYPE_TENANT_CUSTOM);
-        $txtRecords[$domain->txtRecordHost()] = [$domain->txtRecordValue()];
-        $domains->verifyDns($domain);
-        $domains->provisionTls($domain->fresh());
-        $this->assertTrue($domain->fresh()->isActive());
-
-        // Dry-run does not alter state.
-        $this->artisan('domains:refresh', ['--dry-run' => true])
-            ->expectsOutputToContain('app.drift.example')
-            ->assertSuccessful();
-        $this->assertTrue($domain->fresh()->isActive());
-
-        // Simulate DNS TXT drift (record removed) -> domains:refresh disables & audits!
-        $txtRecords = [];
-        $oldToken = $domain->fresh()->verification_token;
-
-        // The threshold (3) protects against a one-off empty answer.
-        foreach (range(1, 2) as $check) {
-            $this->artisan('domains:refresh')
-                ->expectsOutputToContain('Desativados por drift: 0')
-                ->assertSuccessful();
-        }
-        $this->assertTrue($domain->fresh()->isActive());
-
-        $this->artisan('domains:refresh')
-            ->expectsOutputToContain('Desativados por drift: 1')
-            ->assertSuccessful();
-
-        $domain->refresh();
-        $this->assertSame(Domain::STATUS_DISABLED, $domain->status);
-        $this->assertNotSame($oldToken, $domain->verification_token);
-        $this->assertTrue(AuditLog::where('action', 'domain.disabled_by_drift')->where('target_id', $domain->id)->exists());
     }
 
     public function test_whatsapp_cloud_provider_adapter_sends_normalizes_and_preserves_wuzapi_default(): void

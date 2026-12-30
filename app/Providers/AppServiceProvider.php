@@ -3,21 +3,12 @@
 namespace App\Providers;
 
 use Anthropic\Client as AnthropicClient;
-use App\Http\Middleware\EnsureDomainAccess;
 use App\Http\Middleware\EnsureMasterAdmin;
 use App\Services\Anthropic\AnthropicKeyResolver;
 use App\Services\Costs\UsageMeter;
 use App\Services\Tenancy\TenantContext;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
 use App\Services\WhatsApp\WuzapiProvider;
-use App\Services\WhiteLabel\BrandContext;
-use App\Services\WhiteLabel\CloudflareTlsProvisioner;
-use App\Services\WhiteLabel\Contracts\CertificateProbe;
-use App\Services\WhiteLabel\Contracts\DnsLookup;
-use App\Services\WhiteLabel\Contracts\TlsProvisioner;
-use App\Services\WhiteLabel\ManualTlsProvisioner;
-use App\Services\WhiteLabel\PhpDnsLookup;
-use App\Services\WhiteLabel\StreamCertificateProbe;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
@@ -41,14 +32,6 @@ class AppServiceProvider extends ServiceProvider
         // Its context (empresa, search, lead) must not leak from one queued job to the next.
         $this->app->scoped(UsageMeter::class);
         $this->app->scoped(TenantContext::class);
-        $this->app->scoped(BrandContext::class);
-
-        $this->app->bind(DnsLookup::class, PhpDnsLookup::class);
-        $this->app->bind(CertificateProbe::class, StreamCertificateProbe::class);
-        $this->app->bind(TlsProvisioner::class, fn () => match (config('domains.tls_provider')) {
-            'cloudflare' => new CloudflareTlsProvisioner,
-            default => $this->app->make(ManualTlsProvisioner::class),
-        });
     }
 
     /**
@@ -57,7 +40,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // Livewire updates go to their own endpoint: repeat the page's access checks on them.
-        Livewire::addPersistentMiddleware([EnsureDomainAccess::class, EnsureMasterAdmin::class]);
+        Livewire::addPersistentMiddleware([EnsureMasterAdmin::class]);
 
         // Clear tenant context around async queued jobs so a worker never leaks state between tenants.
         // Sync jobs run inline during an active HTTP request whose TenantContext is owned by SetTenantContext.
@@ -72,8 +55,7 @@ class AppServiceProvider extends ServiceProvider
         Queue::failing($clearTenant);
 
         \App\Models\Lead::observe(\App\Observers\LeadMilestoneObserver::class);
-        \App\Models\Meeting::observe(\App\Observers\MeetingMilestoneObserver::class);
-        foreach ([\App\Models\Lead::class, \App\Models\Conversation::class, \App\Models\Meeting::class, \App\Models\OutreachDraft::class,
+        foreach ([\App\Models\Lead::class, \App\Models\Conversation::class, \App\Models\OutreachDraft::class,
             \App\Models\ScheduledCallback::class, \App\Models\OpportunityTask::class, \App\Models\SequenceEnrollment::class] as $model) {
             $model::observe(\App\Observers\JourneyObserver::class);
         }

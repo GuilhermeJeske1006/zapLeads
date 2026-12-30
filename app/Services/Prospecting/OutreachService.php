@@ -5,7 +5,6 @@ namespace App\Services\Prospecting;
 use App\Jobs\GenerateOutreachDraftJob;
 use App\Jobs\SendOutreachDraftJob;
 use App\Jobs\SendWhatsAppMessageJob;
-use App\Services\Agency\ProjectDeployment;
 use App\Services\Operations\KillSwitchService;
 use App\Models\Conversation;
 use App\Models\Empresa;
@@ -16,7 +15,6 @@ use App\Models\OutreachDraft;
 use App\Models\WhatsAppChannel;
 use App\Models\WhatsAppTemplate;
 use App\Notifications\ProspectNeedsYou;
-use App\Services\Agenda\MeetingService;
 use App\Services\Costs\UsageMeter;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -44,7 +42,6 @@ class OutreachService
         private readonly UsageMeter $meter,
         private readonly AngleExperiment $experiment,
         private readonly LeadFunnel $funnel,
-        private readonly MeetingService $meetings,
     ) {}
 
     /** @throws OutreachException when the lead can't receive WhatsApp messages */
@@ -118,7 +115,7 @@ class OutreachService
         $this->assertReachable($lead, $manual);
 
         $empresa = $lead->empresa;
-        if (!$manual && !app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+        if (!$manual && !app(KillSwitchService::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
             throw new OutreachException('project_operation_blocked');
         }
         if ($channel && (int) $channel->empresa_id !== (int) $empresa->id) {
@@ -182,7 +179,7 @@ class OutreachService
     public function prepare(OutreachDraft $draft): void
     {
         $manual = (bool) $draft->manual;
-        $automationPermitted = app(ProjectDeployment::class)->permitsAutomation($draft->empresa, KillSwitchService::SCOPE_PROSPECTING);
+        $automationPermitted = app(KillSwitchService::class)->permitsAutomation($draft->empresa, KillSwitchService::SCOPE_PROSPECTING);
         if (!$manual && !$automationPermitted) {
             return;
         }
@@ -208,7 +205,7 @@ class OutreachService
 
         // A number the lead's own team passed on may skip review on its own switch: someone there asked for the contact.
         // Auto-send only runs while automation is permitted; manual drafts created during a pause wait for human review.
-        if (app(ProjectDeployment::class)->permitsAutomation($draft->empresa, KillSwitchService::SCOPE_PROSPECTING)
+        if (app(KillSwitchService::class)->permitsAutomation($draft->empresa, KillSwitchService::SCOPE_PROSPECTING)
             && ($draft->empresa->prospeccao_envio_automatico || ($draft->indicacao && $draft->empresa->indicacao_envio_automatico))) {
             try {
                 $this->approve($draft);
@@ -512,10 +509,6 @@ class OutreachService
     {
         $this->funnel->move($lead, $status);
 
-        // A discarded lead is no longer expected.
-        if ($status === 'descartado') {
-            $this->meetings->cancelAll($lead, notify: false);
-        }
     }
 
     /**

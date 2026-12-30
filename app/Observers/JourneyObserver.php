@@ -4,7 +4,6 @@ namespace App\Observers;
 
 use App\Models\Conversation;
 use App\Models\Lead;
-use App\Models\Meeting;
 use App\Models\OpportunityTask;
 use App\Models\OutreachDraft;
 use App\Models\ScheduledCallback;
@@ -26,7 +25,7 @@ class JourneyObserver
             $model instanceof Lead => in_array($model->source, ['internet', 'manual'], true)
                 && ($model->wasRecentlyCreated || $model->wasChanged(self::LEAD_FIELDS)) ? $model->id : null,
             $model instanceof Conversation => $model->wasChanged(self::CONVERSATION_FIELDS) || $model->wasRecentlyCreated ? $model->lead_id : null,
-            $model instanceof Meeting, $model instanceof OutreachDraft, $model instanceof ScheduledCallback,
+            $model instanceof OutreachDraft, $model instanceof ScheduledCallback,
             $model instanceof OpportunityTask, $model instanceof SequenceEnrollment => $model->lead_id,
             default => null,
         };

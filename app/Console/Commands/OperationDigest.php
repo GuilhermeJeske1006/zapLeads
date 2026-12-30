@@ -36,7 +36,6 @@ class OperationDigest extends Command
                     $metrics = [
                         'sent' => Message::whereHas('conversation', fn ($q) => $q->where('empresa_id', $empresa->id))
                             ->where('sender', 'user')->whereIn('status', ['sent', 'delivered', 'read'])->where('created_at', '>=', $since)->count(),
-                        'meetings' => $empresa->meetings()->where('created_at', '>=', $since)->count(),
                         'humans' => $empresa->conversations()->where('automation_mode', 'awaiting_human')->count(),
                         'incidents' => AutomationIncident::where('empresa_id', $empresa->id)->whereNull('resolved_at')->count(),
                         'cost' => 'US$ '.number_format((float) ApiUsage::where('empresa_id', $empresa->id)->where('created_at', '>=', $since)->sum('custo_usd'), 4),

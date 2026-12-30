@@ -2,7 +2,6 @@
 
 namespace App\Services\Autopilot;
 
-use App\Services\Agency\ProjectDeployment;
 use App\Services\Operations\KillSwitchService;
 use App\Jobs\EnrichLeadJob;
 use App\Jobs\FindInternetLeadsJob;
@@ -13,11 +12,9 @@ use App\Models\AutopilotRun;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
-use App\Models\Meeting;
 use App\Models\Message;
 use App\Models\OutreachDraft;
 use App\Models\ProspectingSearch;
-use App\Services\Agenda\MeetingService;
 use App\Services\Prospecting\OutreachException;
 use App\Services\Prospecting\OutreachService;
 use Illuminate\Support\Facades\Cache;
@@ -30,11 +27,10 @@ class AutopilotSupervisor
     {
         Cache::lock("operations:supervise:{$empresa->id}", 240)->get(function () use ($empresa) {
             $empresa->refresh();
-            if (!$empresa->piloto_ativo || !app(ProjectDeployment::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+            if (!$empresa->piloto_ativo || !app(KillSwitchService::class)->permitsAutomation($empresa, KillSwitchService::SCOPE_PROSPECTING)) {
                 return;
             }
 
-            $this->autoClosePastMeetings($empresa);
             $this->returnStaleHumanConversations($empresa);
 
             app(\App\Services\Prospecting\OpportunityFollowUp::class)->reconcile($empresa);
@@ -196,21 +192,6 @@ class AutopilotSupervisor
                     }
                 }, fn () => null);
             });
-    }
-
-    /** Hands-free option: closes past scheduled meetings after the configured grace period. */
-    private function autoClosePastMeetings(Empresa $empresa): void
-    {
-        $hours = (int) $empresa->reuniao_auto_encerrar_horas;
-        if ($hours <= 0) {
-            return;
-        }
-
-        $meetings = app(MeetingService::class);
-        $empresa->meetings()
-            ->where('status', Meeting::SCHEDULED)
-            ->where('ends_at', '<=', now()->subHours($hours))
-            ->each(fn (Meeting $meeting) => $meetings->close($meeting, Meeting::DONE));
     }
 
     /** Hands-free option: returns idle human/awaiting_human conversations back to the bot. */

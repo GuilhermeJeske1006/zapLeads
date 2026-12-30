@@ -1,9 +1,8 @@
 @php
 $user = auth()->user();
-$brand = app(\App\Services\WhiteLabel\BrandContext::class);
 $activeEmpresa = app(\App\Services\Tenancy\TenantContext::class)->empresa() ?? $user?->resolvedEmpresa();
 $accessibleEmpresas = $user ? $user->accessibleEmpresas() : collect();
-$canSwitchTenant = $accessibleEmpresas->count() > 1 && $brand->domain()?->empresa_id === null;
+$canSwitchTenant = $accessibleEmpresas->count() > 1;
 $isMasterAdmin = (bool) $user?->isMasterAdmin();
 $isSuperAdminArea = $isMasterAdmin && request()->routeIs('admin.*');
 $currentTab = (string) request()->query('tab', 'conhecimento');
@@ -20,9 +19,7 @@ if ($isSuperAdminArea) {
     $superAdminItems = [
         ['route' => 'admin.operations.index', 'match' => ['admin.operations.*'], 'label' => 'Operações', 'icon' => 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
         ['route' => 'admin.tenants.index', 'match' => ['admin.tenants.*'], 'label' => 'Empresas', 'icon' => 'M3 21h18M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M10 7h4m-4 4h4m-4 4h4'],
-        ['route' => 'admin.agents.index', 'match' => ['admin.agents.*'], 'label' => 'Agentes & Fluxos', 'icon' => 'M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z'],
         ['route' => 'admin.costs.index', 'match' => ['admin.costs.*'], 'label' => __('messages.nav_admin_costs'), 'icon' => 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],
-        ['route' => 'admin.domains.index', 'match' => ['admin.domains.*'], 'label' => 'Marcas e Domínios', 'icon' => 'M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9'],
     ];
 
     $awaitingHumanNavCount = $activeEmpresa
@@ -68,7 +65,6 @@ if ($isSuperAdminArea) {
                 ['module' => 'leads', 'route' => 'leads.index', 'label' => __('messages.nav_leads'), 'icon' => 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z'],
                 ['module' => 'chat', 'route' => 'chat.index', 'label' => __('messages.nav_chat'), 'badge' => $awaitingHumanNavCount, 'icon' => 'M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z'],
                 ['module' => 'chat', 'route' => 'handoff.index', 'label' => __('handoff.title'), 'icon' => 'M18.364 5.636l-3.536 3.536m0 5.656l3.536 3.536M9.172 9.172L5.636 5.636m3.536 9.192l-3.536 3.536M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-5 0a4 4 0 11-8 0 4 4 0 018 0z'],
-                ['module' => 'agenda', 'route' => 'agenda.index', 'label' => __('calendar.title'), 'icon' => 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z'],
             ],
         ],
         [
@@ -76,39 +72,13 @@ if ($isSuperAdminArea) {
             'items' => $prospeccaoItems,
         ],
         [
-            'label' => __('messages.nav_group_loja'),
+            'label' => null,
             'items' => [
-                ['module' => 'produtos', 'route' => 'produtos.index', 'label' => __('messages.nav_products'), 'icon' => 'M20 13V7a2 2 0 00-1-1l-7-4a2 2 0 00-2 0L3 6a2 2 0 00-1 1v6a2 2 0 001 1l7 4a2 2 0 002 0l7-4a2 2 0 001-1zM3 7l9 5 9-5M12 22V12'],
                 ['module' => 'empresa', 'route' => 'empresa.edit', 'label' => __('messages.nav_empresa'), 'icon' => 'M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4'],
                 ['module' => 'empresa', 'route' => 'platform.studio', 'query' => ['tab' => 'conhecimento'], 'tab_group' => ['conhecimento', 'membros', 'operacoes'], 'label' => __('Conhecimento & Equipe'), 'icon' => 'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253'],
             ],
         ],
     ];
-
-    $navGroups = array_values(array_filter(array_map(function (array $group) use ($brand, $activeEmpresa) {
-        $group['items'] = array_values(array_filter(
-            $group['items'],
-            fn (array $item) => !isset($item['module']) || $brand->hasModule($item['module'], $activeEmpresa),
-        ));
-
-        return $group;
-    }, $navGroups), fn (array $group) => count($group['items']) > 0));
-
-    $managedBrands = $user
-        ? $user->brands()->orderBy('nome')->get(['brands.id', 'brands.nome'])
-        : collect();
-
-    if ($managedBrands->isNotEmpty()) {
-        $navGroups[] = [
-            'label' => 'Marca',
-            'items' => $managedBrands->map(fn ($b) => [
-                'route' => 'brand.panel.index',
-                'params' => ['brand' => $b->id],
-                'label' => $managedBrands->count() === 1 ? 'Painel da Marca' : "Marca: {$b->nome}",
-                'icon' => 'M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z',
-            ])->all(),
-        ];
-    }
 }
 @endphp
 

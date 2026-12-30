@@ -176,18 +176,18 @@
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-2 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/>
                 </svg>
             </div>
-            <h3 class="text-base font-semibold text-white mb-1">{{ __('Seu catálogo público') }}</h3>
-            <p class="text-sm text-gray-400">{{ __('Esses dados aparecem no catálogo digital que seus clientes vão acessar.') }}</p>
+            <h3 class="text-base font-semibold text-white mb-1">{{ __('Sobre a empresa') }}</h3>
+            <p class="text-sm text-gray-400">{{ __('Esses dados são usados nas mensagens e na página de autorização.') }}</p>
         </div>
 
         <ul class="space-y-4">
             <li class="flex items-start gap-3">
                 <div class="w-1.5 h-1.5 rounded-full bg-green-500 mt-2 shrink-0"></div>
-                <p class="text-xs text-gray-400">{{ __('O nome da empresa aparece no topo do catálogo') }}</p>
+                <p class="text-xs text-gray-400">{{ __('O nome da empresa aparece nas mensagens') }}</p>
             </li>
             <li class="flex items-start gap-3">
                 <div class="w-1.5 h-1.5 rounded-full bg-green-500 mt-2 shrink-0"></div>
-                <p class="text-xs text-gray-400">{{ __('O WhatsApp recebe os leads capturados pelo catálogo') }}</p>
+                <p class="text-xs text-gray-400">{{ __('WhatsApp de contato da empresa') }}</p>
             </li>
             <li class="flex items-start gap-3">
                 <div class="w-1.5 h-1.5 rounded-full bg-green-500 mt-2 shrink-0"></div>

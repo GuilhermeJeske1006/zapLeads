@@ -4,17 +4,12 @@ namespace App\Livewire\Autopilot;
 
 use App\Jobs\RunAutopilotJob;
 use App\Models\Empresa;
-use App\Models\Meeting;
-use App\Services\Agenda\AvailabilityService;
-use App\Services\Agenda\MeetingService;
 use App\Services\Autopilot\AutopilotService;
-use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-/** /piloto: turns the autopilot on, sets its limits and the agenda, and shows what it did. */
+/** /piloto: turns the autopilot on, sets its limits, and shows what it did. */
 class AutopilotPanel extends Component
 {
     use WithPagination;
@@ -57,15 +52,6 @@ class AutopilotPanel extends Component
         });
         unset($this->taskResolutions[$id], $this->taskNextDates[$id]);
     }
-
-    public bool $agendaAtiva = false;
-    /** @var list<int|string> */
-    public array $agendaDias = [];
-    public string $agendaInicio = '09:00';
-    public string $agendaFim = '18:00';
-    public int $agendaDuracao = 30;
-    public int $agendaAntecedencia = 3;
-    public int $agendaHorizonte = 14;
 
     public int $silencioCutucar = 15;
     public int $silencioAvisar = 60;
@@ -139,23 +125,14 @@ class AutopilotPanel extends Component
         $this->atendimentoDia = (string) $e->piloto_atendimento_dia_usd;
         $this->resumoFrequencia = $e->piloto_resumo_frequencia;
         $this->retornoBotHoras = (int) $e->piloto_retorno_bot_horas;
-        $this->autoEncerrarReuniaoHoras = (int) $e->reuniao_auto_encerrar_horas;
         $this->notificarDonoWhatsapp = (bool) $e->notificar_dono_whatsapp;
         $this->notificarDonoTelefone = (string) ($e->notificar_dono_telefone ?? '');
         $this->botFluxoCompletoIa = (bool) $e->bot_fluxo_completo_ia;
-        $this->agendaAtiva = $e->agenda_ativa;
-        $this->agendaDias = array_map('strval', $e->agenda_dias ?? AvailabilityService::DEFAULT_DAYS);
-        $this->agendaInicio = $e->agenda_inicio;
-        $this->agendaFim = $e->agenda_fim;
-        $this->agendaDuracao = $e->agenda_duracao;
-        $this->agendaAntecedencia = $e->agenda_antecedencia_horas;
-        $this->agendaHorizonte = $e->agenda_horizonte_dias;
     }
 
     public string $atendimentoDia = '1';
     public string $resumoFrequencia = 'daily';
     public int $retornoBotHoras = 0;
-    public int $autoEncerrarReuniaoHoras = 0;
     public bool $notificarDonoWhatsapp = false;
     public string $notificarDonoTelefone = '';
     public bool $botFluxoCompletoIa = false;
@@ -171,7 +148,6 @@ class AutopilotPanel extends Component
         $control->activate($this->empresa, fullAuto: true);
         $this->empresa->refresh();
         $this->retornoBotHoras = (int) $this->empresa->piloto_retorno_bot_horas;
-        $this->autoEncerrarReuniaoHoras = (int) $this->empresa->reuniao_auto_encerrar_horas;
         $this->notificarDonoWhatsapp = (bool) $this->empresa->notificar_dono_whatsapp;
         $this->dispatch('toast', type: 'success', message: __('operations.full_auto_activated'));
     }
@@ -188,7 +164,6 @@ class AutopilotPanel extends Component
             'atendimentoDia' => 'required|numeric|min:0.1|max:100',
             'resumoFrequencia' => 'required|in:daily,weekly',
             'retornoBotHoras' => 'required|integer|min:0|max:720',
-            'autoEncerrarReuniaoHoras' => 'required|integer|min:0|max:168',
             'notificarDonoWhatsapp' => 'boolean',
             'notificarDonoTelefone' => 'nullable|string|max:32',
             'botFluxoCompletoIa' => 'boolean',
@@ -198,7 +173,6 @@ class AutopilotPanel extends Component
             'piloto_atendimento_dia_usd' => $this->atendimentoDia,
             'piloto_resumo_frequencia' => $this->resumoFrequencia,
             'piloto_retorno_bot_horas' => $this->retornoBotHoras,
-            'reuniao_auto_encerrar_horas' => $this->autoEncerrarReuniaoHoras,
             'notificar_dono_whatsapp' => $this->notificarDonoWhatsapp,
             'notificar_dono_telefone' => $telefone !== '' ? $telefone : null,
             'bot_fluxo_completo_ia' => $this->botFluxoCompletoIa,
@@ -289,74 +263,13 @@ class AutopilotPanel extends Component
         $this->dispatch('toast', type: 'success', message: __('messages.saved'));
     }
 
-    public function salvarAgenda(): void
-    {
-        $this->validate([
-            'agendaDias'         => 'required|array|min:1',
-            'agendaDias.*'       => 'integer|between:1,7',
-            'agendaInicio'       => 'required|date_format:H:i',
-            'agendaFim'          => 'required|date_format:H:i|after:agendaInicio',
-            'agendaDuracao'      => 'required|integer|min:10|max:240',
-            'agendaAntecedencia' => 'required|integer|min:0|max:168',
-            'agendaHorizonte'    => 'required|integer|min:1|max:60',
-        ], attributes: [
-            'agendaDias'         => __('messages.agenda_days'),
-            'agendaInicio'       => __('messages.agenda_from'),
-            'agendaFim'          => __('messages.agenda_to'),
-            'agendaDuracao'      => __('messages.agenda_length'),
-            'agendaAntecedencia' => __('messages.agenda_notice'),
-            'agendaHorizonte'    => __('messages.agenda_horizon'),
-        ]);
-
-        $dias = array_values(array_unique(array_map('intval', $this->agendaDias)));
-        sort($dias);
-
-        $this->empresa->update([
-            'agenda_ativa'              => $this->agendaAtiva,
-            'agenda_dias'               => $dias,
-            'agenda_inicio'             => $this->agendaInicio,
-            'agenda_fim'                => $this->agendaFim,
-            'agenda_duracao'            => $this->agendaDuracao,
-            'agenda_antecedencia_horas' => $this->agendaAntecedencia,
-            'agenda_horizonte_dias'     => $this->agendaHorizonte,
-        ]);
-
-        $this->dispatch('toast', type: 'success', message: __('messages.saved'));
-    }
-
-    /** A new secret address; the old one stops working. */
-    public function gerarLinkAgenda(): void
-    {
-        $this->empresa->update(['agenda_token' => Str::random(40)]);
-    }
-
-    public function cancelarReuniao(int $id, MeetingService $meetings): void
-    {
-        if ($meeting = $this->empresa->meetings()->find($id)) {
-            $meetings->cancel($meeting, notify: false);
-        }
-    }
-
-    public function encerrarReuniao(int $id, string $status, MeetingService $meetings): void
-    {
-        if ($meeting = $this->empresa->meetings()->find($id)) {
-            $meetings->close($meeting, $status);
-        }
-    }
-
-    private function scheduledMeetings(): HasMany
-    {
-        return $this->empresa->meetings()->where('status', Meeting::SCHEDULED)->with('lead:id,nome,telefone', 'seller:id,nome');
-    }
-
-    public function render(AutopilotService $autopilot, AvailabilityService $availability)
+    public function render(AutopilotService $autopilot)
     {
         $e = $this->empresa;
 
         $funnel = $autopilot->selectionFunnel($e);
 
         return view('livewire.autopilot.autopilot-panel', [
-            'implementation' => app(\App\Services\PostSale\ImplementationWatch::class)->pending($e),
             'funnel' => $funnel,
             'outcomes' => app(\App\Services\Metrics\FunnelReport::class)->outcomes($e->id, now()->subDays(30)),
             'readiness' => app(\App\Services\Autopilot\OperationReadiness::class)->report(),
@@ -372,12 +285,8 @@ class AutopilotPanel extends Component
                 'autopilot_stat_review'     => $e->outreachDrafts()->where('status', 'draft')->count(),
                 'autopilot_stat_spent'      => 'US$ ' . number_format($autopilot->spentToday($e), 2) . ' / ' . number_format($e->piloto_gasto_dia_usd, 2),
             ],
-            // Past ones waiting to be closed, then the next: separate limits, so neither hides the other.
-            'meetings'   => $this->scheduledMeetings()->where('ends_at', '<=', now())->orderByDesc('starts_at')->limit(10)->get()->reverse()
-                ->concat($this->scheduledMeetings()->where('ends_at', '>', now())->orderBy('starts_at')->limit(50)->get()),
             'events'     => $e->autopilotEvents()->latest('id')->limit(20)->get(),
-            'when'       => fn ($date) => $availability->label($e, $date),
-            'feedUrl'    => $e->agenda_token ? route('agenda.feed', $e->agenda_token) : null,
+            'when'       => fn ($date) => $date->copy()->setTimezone($e->timezone ?: config('app.timezone'))->locale($e->locale ?: 'pt_BR')->translatedFormat('D, d/m H:i'),
         ]);
     }
 }

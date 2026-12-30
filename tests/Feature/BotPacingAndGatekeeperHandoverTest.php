@@ -10,13 +10,9 @@ use App\Livewire\Simulator\SimulatorPanel;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
-use App\Models\Message;
 use App\Models\OutreachDraft;
-use App\Models\User;
 use App\Models\WhatsAppChannel;
 use App\Services\AIService;
-use App\Services\Agenda\AvailabilityService;
-use App\Services\Agenda\MeetingService;
 use App\Services\InboundMessageService;
 use App\Services\Prospecting\OutreachService;
 use App\Services\Simulator\ProspectingSimulator;
@@ -157,8 +153,6 @@ class BotPacingAndGatekeeperHandoverTest extends TestCase
             $ai,
             app(WhatsAppService::class),
             app(OutreachService::class),
-            app(MeetingService::class),
-            app(AvailabilityService::class),
             app(TenantContext::class),
         );
 
@@ -222,8 +216,6 @@ class BotPacingAndGatekeeperHandoverTest extends TestCase
             $ai,
             app(WhatsAppService::class),
             app(OutreachService::class),
-            app(MeetingService::class),
-            app(AvailabilityService::class),
             app(TenantContext::class),
         );
 
@@ -252,8 +244,6 @@ class BotPacingAndGatekeeperHandoverTest extends TestCase
             $ai2,
             app(WhatsAppService::class),
             app(OutreachService::class),
-            app(MeetingService::class),
-            app(AvailabilityService::class),
             app(TenantContext::class),
         );
 

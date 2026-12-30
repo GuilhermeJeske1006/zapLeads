@@ -13,16 +13,6 @@
 @endphp
 
 <div class="max-w-5xl mx-auto space-y-5" wire:poll.30s.visible>
-    @if($implementation->isNotEmpty())
-        <section class="ui-card space-y-2">
-            <h2 class="font-semibold">{{ __('conversation.watch') }}</h2>
-            @foreach($implementation as $item)
-                <p class="text-sm break-words"><strong>{{ $item['name'] }}</strong>
-                    · {{ implode(' · ', array_map(fn ($issue) => __('conversation.watch_'.$issue), $item['issues'])) }}
-                </p>
-            @endforeach
-        </section>
-    @endif
     {{-- On / off --}}
     <section class="{{ $card }}" aria-labelledby="piloto-titulo">
         <div class="flex flex-wrap items-start gap-4">
@@ -78,7 +68,7 @@
 
     <form wire:submit="saveBotHours" class="{{ $card }} space-y-3">
         <h2 class="font-semibold text-white">{{ __('Horário do bot') }}</h2>
-        <p class="text-sm text-gray-300">{{ __('Deixe os dois horários vazios para atender o dia todo. A agenda de reuniões é independente.') }} · {{ $empresa->timezone ?: config('app.timezone') }}</p>
+        <p class="text-sm text-gray-300">{{ __('Deixe os dois horários vazios para atender o dia todo.') }} · {{ $empresa->timezone ?: config('app.timezone') }}</p>
         <div class="grid grid-cols-2 gap-3">
             @foreach (['botStart' => __('Início'), 'botEnd' => __('Fim')] as $key => $caption)
                 <div>
@@ -144,7 +134,6 @@
                 </div>
             @endforeach
         </dl>
-        <p class="text-xs text-gray-400">{{ __('prospecting.internal_calendar') }}</p>
     </section>
 
     <section class="{{ $card }} space-y-3" aria-labelledby="opportunity-tasks">
@@ -179,7 +168,7 @@
         <p class="text-sm text-gray-400">{{ $empresa->operacao_pausada_at ? __('operations.paused') : __('operations.policy') }}</p>
         <details>
             <summary class="cursor-pointer text-sm font-medium py-3">{{ __('Ativação e pausa de toda a operação') }}</summary>
-            <p class="text-sm text-gray-400 mb-3">{{ __('Ativar operação liga prospecção, atendimento e agenda. O modo autônomo também habilita envios automáticos e supervisão.') }}</p>
+            <p class="text-sm text-gray-400 mb-3">{{ __('Ativar operação liga a prospecção e as respostas automáticas. O modo autônomo também habilita envios automáticos e supervisão.') }}</p>
             <div class="flex flex-wrap gap-3">
             <button type="button" wire:click="ativarModoAutonomoTotal" wire:confirm="{{ __('operations.activate_full_auto_confirm') }}" class="{{ $primary }}">{{ __('operations.activate_full_auto') }}</button>
             <button type="button" wire:click="ativarOperacao" wire:confirm="{{ __($empresa->prospeccao_envio_automatico ? 'operations.activate_confirm_auto' : 'operations.activate_confirm') }}" class="{{ $ghost }}">{{ __('operations.activate') }}</button>
@@ -206,12 +195,6 @@
                     <input id="bot-return-hours" type="number" min="0" max="720" wire:model="retornoBotHoras" class="{{ $input }}" @error('retornoBotHoras') aria-invalid="true" aria-describedby="bot-return-hours-error" @enderror>
                     <p class="text-xs text-gray-500 mt-1">{{ __('operations.bot_return_hours_hint') }}</p>
                     @error('retornoBotHoras') <p id="bot-return-hours-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                </div>
-                <div>
-                    <label class="{{ $label }}" for="meeting-auto-close-hours">{{ __('operations.meeting_auto_close_hours') }}</label>
-                    <input id="meeting-auto-close-hours" type="number" min="0" max="168" wire:model="autoEncerrarReuniaoHoras" class="{{ $input }}" @error('autoEncerrarReuniaoHoras') aria-invalid="true" aria-describedby="meeting-auto-close-hours-error" @enderror>
-                    <p class="text-xs text-gray-500 mt-1">{{ __('operations.meeting_auto_close_hours_hint') }}</p>
-                    @error('autoEncerrarReuniaoHoras') <p id="meeting-auto-close-hours-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
                 </div>
             </div>
             <label class="flex items-start gap-3 cursor-pointer" for="notify-owner-whatsapp">
@@ -284,31 +267,7 @@
         @endif
     </section>
 
-    {{-- Meetings --}}
-    <section class="{{ $card }}" aria-labelledby="reunioes-titulo">
-        <h2 id="reunioes-titulo" class="text-base font-semibold text-white">{{ __('messages.meetings_title') }}</h2>
-        @forelse ($meetings as $meeting)
-            <div class="flex flex-wrap items-center gap-3 py-3 border-b border-gray-800 last:border-0" wire:key="meeting-{{ $meeting->id }}">
-                <div class="flex-1 min-w-0 basis-48">
-                    <button type="button" wire:click="$dispatch('open-lead-dossier', { id: {{ $meeting->lead_id }} })"
-                            class="text-sm font-medium text-white hover:underline text-left rounded">
-                        {{ $meeting->lead?->nome }}
-                    </button>
-                    <p class="text-xs text-gray-400">{{ $when($meeting->starts_at) }}@if ($meeting->seller) · {{ $meeting->seller->nome }}@endif</p>
-                </div>
-                @if ($meeting->ends_at->isPast())
-                    <button type="button" wire:click="encerrarReuniao({{ $meeting->id }}, 'done')" class="{{ $ghost }}">{{ __('messages.meeting_done') }}</button>
-                    <button type="button" wire:click="encerrarReuniao({{ $meeting->id }}, 'no_show')" class="{{ $ghost }}">{{ __('messages.meeting_no_show') }}</button>
-                @else
-                    <button type="button" wire:click="cancelarReuniao({{ $meeting->id }})" wire:confirm="{{ __('messages.meeting_cancel_confirm') }}" class="{{ $ghost }}">{{ __('messages.meeting_cancel') }}</button>
-                @endif
-            </div>
-        @empty
-            <p class="text-sm text-gray-500 mt-2">{{ __('messages.meetings_empty') }}</p>
-        @endforelse
-    </section>
-
-    <div class="grid lg:grid-cols-2 gap-5">
+    <div>
         {{-- Limits --}}
         <form wire:submit="salvarLimites" class="{{ $card }} space-y-4">
             <h2 class="text-base font-semibold text-white">{{ __('messages.autopilot_limits') }}</h2>
@@ -320,39 +279,6 @@
                 </div>
             @endforeach
             <button type="submit" class="{{ $primary }}" wire:loading.attr="disabled">{{ __('messages.save') }}</button>
-        </form>
-
-        {{-- Agenda --}}
-        <form wire:submit="salvarAgenda" class="{{ $card }} space-y-4">
-            <h2 class="text-base font-semibold text-white">{{ __('messages.agenda_title') }}</h2>
-            <label class="flex items-start gap-3 cursor-pointer">
-                <input type="checkbox" wire:model="agendaAtiva" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-green-600">
-                <span class="text-sm text-gray-200">{{ __('messages.agenda_enable') }}</span>
-            </label>
-            <fieldset>
-                <legend class="{{ $label }}">{{ __('messages.agenda_days') }}</legend>
-                <div class="flex flex-wrap gap-x-4 gap-y-2">
-                    @foreach (range(1, 7) as $day)
-                        <label class="flex items-center gap-1.5 text-sm text-gray-300" for="piloto-agenda-dia-{{ $day }}">
-                            <input id="piloto-agenda-dia-{{ $day }}" type="checkbox" value="{{ $day }}" wire:model="agendaDias" class="rounded bg-gray-800 border-gray-600 text-green-600">
-                            {{ __("messages.weekday_{$day}") }}
-                        </label>
-                    @endforeach
-                </div>
-                @error('agendaDias') <p class="ui-error" role="alert">{{ $message }}</p> @enderror
-            </fieldset>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                @foreach ([['agendaInicio', 'agenda_from', 'time'], ['agendaFim', 'agenda_to', 'time'], ['agendaDuracao', 'agenda_length', 'number'], ['agendaAntecedencia', 'agenda_notice', 'number'], ['agendaHorizonte', 'agenda_horizon', 'number']] as [$model, $text, $type])
-                    <div>
-                        <label for="piloto-{{ $model }}" class="{{ $label }}">{{ __("messages.{$text}") }}</label>
-                        <input id="piloto-{{ $model }}" type="{{ $type }}" wire:model="{{ $model }}" class="{{ $input }}" @error($model) aria-invalid="true" aria-describedby="piloto-{{ $model }}-error" @enderror>
-                        @error($model) <p id="piloto-{{ $model }}-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
-                    </div>
-                @endforeach
-            </div>
-            <button type="submit" class="{{ $primary }}" wire:loading.attr="disabled">{{ __('messages.save') }}</button>
-
-            <a href="{{ route('agenda.index') }}#agenda-connections" class="inline-flex min-h-11 items-center text-sm text-green-400 underline">{{ __('calendar.connections') }}</a>
         </form>
     </div>
 

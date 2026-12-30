@@ -49,7 +49,6 @@ class TenantOperationsController extends Controller
             'role' => $user?->roleIn($empresa) ?? ($user?->isMasterAdmin() ? 'superadmin' : 'operator'),
             'agents' => $empresa->agents()->orderBy('id')->get(),
             'channels' => $empresa->whatsappChannels()->orderBy('id')->get(),
-            'integrations' => $empresa->integrations()->orderBy('nome')->get(),
             'knowledgeBases' => KnowledgeBase::where('empresa_id', $empresa->id)->orderBy('nome')->get(),
             'leadsCount' => $empresa->leads()->count(),
             'conversationsCount' => $empresa->conversations()->count(),

@@ -4,7 +4,6 @@
     <section class="ui-card space-y-5" aria-labelledby="companies-heading">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 id="companies-heading" class="text-lg font-semibold text-white">Empresas cadastradas</h2>
-            <a href="{{ route('admin.tenants.create') }}" class="ui-btn ui-btn-primary">Nova empresa</a>
         </div>
 
         <form method="GET" action="{{ route('admin.tenants.index') }}" role="search" class="flex flex-wrap items-end gap-2">
@@ -29,23 +28,18 @@
                         </span>
                         <span class="block break-words text-xs text-gray-400">
                             #{{ $empresa->id }}
-                            @if ($empresa->brand) · {{ $empresa->brand->nome }} @endif
                             @if ($empresa->user) · {{ $empresa->user->email }} @endif
                         </span>
                         <span class="block text-xs text-gray-300">
-                            {{ match ($empresa->project_status) {
-                                'draft' => 'Rascunho', 'review' => 'Em revisão', 'tested' => 'Testado',
-                                'ready' => 'Pronto para piloto', 'pilot' => 'Em piloto', 'active' => 'Publicado',
-                                default => 'Sem projeto',
-                            } }} · {{ $empresa->channel_ready ? 'Canal conectado' : ($empresa->channel_configured ? 'Reconectar WhatsApp' : 'Configurar WhatsApp') }}
+                            {{ $empresa->channel_ready ? 'Canal conectado' : ($empresa->channel_configured ? 'Reconectar WhatsApp' : 'Configurar WhatsApp') }}
                         </span>
                     </a>
                     <div class="flex flex-wrap gap-2 py-1">
-                        <a href="{{ route('admin.tenants.studio', $empresa) }}#editar-com-ia"
+                        <a href="{{ route('admin.tenants.studio', $empresa) }}"
                            class="ui-btn ui-btn-sm ui-btn-secondary" aria-label="Editar {{ $empresa->nome }}">Editar</a>
                         <details>
                             <summary class="cursor-pointer py-2 text-xs text-gray-300">Mais ações</summary>
-                            <a href="{{ route('admin.tenants.studio', $empresa) }}#excluir-empresa"
+                            <a href="{{ route('admin.tenants.studio', ['empresa' => $empresa, 'tab' => 'dados']) }}#excluir-empresa"
                                class="ui-btn ui-btn-sm ui-btn-danger" aria-label="Excluir {{ $empresa->nome }}">Excluir</a>
                         </details>
                     </div>

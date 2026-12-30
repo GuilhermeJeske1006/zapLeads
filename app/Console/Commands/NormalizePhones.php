@@ -68,7 +68,6 @@ class NormalizePhones extends Command
             'telefone_e164'       => $e164,
             'lead_id'             => $conversations->pluck('lead_id')->filter()->first(),
             'whatsapp_channel_id' => $conversations->pluck('whatsapp_channel_id')->filter()->first(),
-            'campaign_id'         => $conversations->pluck('campaign_id')->filter()->first(),
             'nome_contato'        => $conversations->pluck('nome_contato')->filter()->first(),
             'last_message'        => $latest->last_message,
             'last_message_at'     => $latest->last_message_at,

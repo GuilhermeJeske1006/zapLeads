@@ -141,7 +141,7 @@ class VeddiCadenceTest extends TestCase
     public function test_silence_and_next_actions_leave_take_ups_to_the_cadence(): void
     {
         config(['prospecting.silence_commercial' => true]);
-        $lead = $this->prospect(empresa: ['bot_ativo' => true, 'agenda_ativa' => true]);
+        $lead = $this->prospect(empresa: ['bot_ativo' => true]);
         $outreach = app(OutreachService::class);
         $conversation = $outreach->send($outreach->approve($this->draft($lead)))->conversation;
         $conversation->messages()->create(['sender' => 'lead', 'message' => 'Me conta mais', 'type' => 'text', 'status' => 'delivered']);

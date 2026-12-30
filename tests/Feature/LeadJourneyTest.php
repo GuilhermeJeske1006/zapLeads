@@ -7,7 +7,6 @@ use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\LeadMilestone;
-use App\Models\Meeting;
 use App\Models\Message;
 use App\Models\OpportunityTask;
 use App\Models\ScheduledCallback;
@@ -55,19 +54,9 @@ class LeadJourneyTest extends TestCase
         $lead->update(['status' => 'respondeu']);
         $this->assertSame('respondendo', $lead->fresh()->jornada_estado);
 
-        $this->empresa->update(['agenda_ativa' => true]);
-        $conversation->update(['etapa_bot' => 'convite']);
-        $this->assertSame('escolhendo_horario', $lead->fresh()->jornada_estado);
-
-        Meeting::create([
-            'empresa_id' => $this->empresa->id, 'lead_id' => $lead->id, 'conversation_id' => $conversation->id,
-            'starts_at' => now()->addDay(), 'ends_at' => now()->addDay()->addMinutes(30), 'slot_key' => 'x',
-        ]);
-        $this->assertSame('agendado', $lead->fresh()->jornada_estado);
-
         $stages = LeadMilestone::where('lead_id', $lead->id)->where('stage', 'like', 'j:%')->orderBy('id')->pluck('stage')->all();
-        $this->assertSame(['j:elegivel', 'j:contato_iniciado', 'j:respondendo', 'j:escolhendo_horario', 'j:agendado'], $stages);
-        $this->assertSame(5, \App\Models\AuditLog::where('action', 'journey.transition')->where('target_id', $lead->id)->count());
+        $this->assertSame(['j:elegivel', 'j:contato_iniciado', 'j:respondendo'], $stages);
+        $this->assertSame(3, \App\Models\AuditLog::where('action', 'journey.transition')->where('target_id', $lead->id)->count());
     }
 
     public function test_exits_permission_callback_takeover_and_opt_out(): void

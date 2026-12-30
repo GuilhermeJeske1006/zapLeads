@@ -6,7 +6,6 @@ use App\Jobs\FindInternetLeadsJob;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\ProspectingSearch;
-use App\Services\Agency\ProjectDeployment;
 use App\Services\Geo\GeocodingService;
 use App\Services\Operations\KillSwitchService;
 use App\Services\Places\PlacesDatabase;
@@ -678,7 +677,7 @@ class ProspectingWizard extends Component
             'placesLimited' => config('places.provider') === 'mapbox',
             'receitaCoverage' => app(ReceitaProspecting::class)->coverage(),
             'mapCoverage' => $this->mapCoverage(),
-            'automationPaused' => ! app(ProjectDeployment::class)->permitsAutomation($this->empresa, KillSwitchService::SCOPE_PROSPECTING),
+            'automationPaused' => ! app(KillSwitchService::class)->permitsAutomation($this->empresa, KillSwitchService::SCOPE_PROSPECTING),
         ]);
     }
 

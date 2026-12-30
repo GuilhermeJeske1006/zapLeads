@@ -10,7 +10,6 @@ use App\Jobs\SendWhatsAppMessageJob;
 use App\Livewire\Leads\LeadDossier;
 use App\Livewire\Leads\OutreachQueue;
 use App\Livewire\Prospecting\ProspectingWizard;
-use App\Models\AgencyProject;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Models\ProspectingSearch;
@@ -51,7 +50,6 @@ class ManualProspectingWhilePausedTest extends TestCase
             'descricao_empresa' => 'Sistema completo de gestão para clínicas e salões.',
             'tipo_cliente_alvo' => 'Clínicas de estética',
         ]);
-        AgencyProject::create(['empresa_id' => $empresa->id, 'status' => AgencyProject::DRAFT]);
         app(KillSwitchService::class)->haltTenant($empresa, 'pausa teste');
         app(KillSwitchService::class)->haltGlobal(KillSwitchService::SCOPE_PROSPECTING, 'pausa global teste');
 
@@ -139,7 +137,6 @@ class ManualProspectingWhilePausedTest extends TestCase
             'operacao_pausada_at' => now(),
         ]);
         $this->channel($empresa);
-        AgencyProject::create(['empresa_id' => $empresa->id, 'status' => AgencyProject::DRAFT]);
         app(KillSwitchService::class)->haltTenant($empresa, 'pausa teste');
 
         $search = ProspectingSearch::create([
@@ -212,7 +209,6 @@ class ManualProspectingWhilePausedTest extends TestCase
     public function test_manual_assisted_send_and_lead_dossier_work_while_paused(): void
     {
         $empresa = $this->empresa(['operacao_pausada_at' => now()]);
-        AgencyProject::create(['empresa_id' => $empresa->id, 'status' => AgencyProject::DRAFT]);
         $lead = $this->lead($empresa);
 
         Livewire::actingAs($empresa->user)

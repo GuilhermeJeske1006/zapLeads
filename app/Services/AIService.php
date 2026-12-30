@@ -6,7 +6,6 @@ use Anthropic\Beta\Messages\BetaWebSearchTool20260209;
 use Anthropic\Client as AnthropicClient;
 use App\Models\Conversation;
 use App\Services\WhatsApp\ConversationTone;
-use App\Services\Agenda\AvailabilityService;
 use App\Services\Anthropic\AnthropicKeyResolver;
 use App\Services\Costs\UsageMeter;
 use App\Services\Prospecting\ApproachProfile;
@@ -175,14 +174,6 @@ TASK;
                 'anyOf' => [['type' => 'string'], ['type' => 'null']],
                 'description' => 'Só com etapa "agendada": o dia ou período que o CONTATO aceitou ou propôs, com as palavras da conversa. Senão, null.',
             ],
-            'reuniao_inicio' => [
-                'anyOf' => [['type' => 'string'], ['type' => 'null']],
-                'description' => 'Só quando há AGENDA e o CONTATO aceitou um dia E uma hora que estão em HORARIOS_LIVRES: "AAAA-MM-DD HH:MM". Senão, null.',
-            ],
-            'reuniao_cancelada' => [
-                'type' => 'boolean',
-                'description' => 'true só quando o CONTATO desmarcou a reunião já marcada e não escolheu outro horário.',
-            ],
             'material_id' => [
                 'anyOf' => [['type' => 'integer'], ['type' => 'null']],
                 'description' => 'Só com etapa "convite" e quando há IMAGENS: o id da que mostra o que o CONTATO quer ver; a mensagem vira a legenda. Senão, null.',
@@ -206,7 +197,7 @@ TASK;
                 'additionalProperties' => false,
             ],
         ],
-        'required' => ['leitura', 'etapa', 'mensagem', 'reuniao_quando', 'reuniao_inicio', 'reuniao_cancelada', 'material_id', 'papel_declarado', 'retorno'],
+        'required' => ['leitura', 'etapa', 'mensagem', 'reuniao_quando', 'material_id', 'papel_declarado', 'retorno'],
         'additionalProperties' => false,
     ];
 
@@ -251,17 +242,6 @@ TASK;
                 . "\nDADOS_DA_EMPRESA:\n" . json_encode(OutreachWriter::empresaData($empresa, $conversation->whatsappChannel, [$persona]), JSON_UNESCAPED_UNICODE);
         }
 
-        if ($empresa?->slug) {
-            $produtos = $empresa->produtos()->where('ativo', true)->get(['nome', 'preco']);
-
-            if ($produtos->isNotEmpty()) {
-                $catalogoUrl = route('catalogo.show', $empresa->slug);
-                $listaProdutos = $produtos->map(fn ($p) => "- {$p->nome} (R$ " . number_format($p->preco, 2, ',', '.') . ")")->join("\n");
-
-                $systemPrompt .= "\n\nCATÁLOGO DE PRODUTOS DISPONÍVEL:\n{$listaProdutos}\n\nURL DO CATÁLOGO: {$catalogoUrl}\n\nINSTRUÇÃO IMPORTANTE: Quando o cliente demonstrar interesse em produtos, pedir informações sobre o que você vende, ou quando for natural na conversa, sugira o catálogo digital com a URL acima. Exemplo: 'Você pode ver nosso catálogo completo em: {$catalogoUrl}'. Use o catálogo como recurso de vendas para engajar o lead.";
-            }
-        }
-
         return app(UsageMeter::class)->within(
             ['empresa_id' => $conversation->empresa_id, 'lead_id' => $conversation->lead_id, 'origem' => 'conversa'],
             fn () => ConversationTone::finish($this->text('quality', $systemPrompt, $prompt, 2000, 'low')),
@@ -273,8 +253,8 @@ TASK;
      * contact accepted one, the meeting's day or period. 'mensagem' is '' when nothing should be
      * sent (another company's auto-reply, or a text that broke the rules twice). Null on failure.
      *
-     * @param  array{system: string, sources: string, slots?: list<\DateTimeInterface>, booked?: ?\DateTimeInterface}  $playbook  ReplyPlaybook::for()
-     * @return array{leitura: string, mensagem: string, etapa: string, reuniao_quando: ?string, reuniao_inicio: ?string, reuniao_cancelada: bool, material_id?: int, retorno?: array}|null
+     * @param  array{system: string, sources: string}  $playbook  ReplyPlaybook::for()
+     * @return array{leitura: string, mensagem: string, etapa: string, reuniao_quando: ?string, material_id?: int, retorno?: array}|null
      */
     public function conduzirProspeccao(Conversation $conversation, array $playbook, string $contexto = ''): ?array
     {
@@ -312,12 +292,11 @@ TASK;
         $ask = fn (array $correcoes) => app(UsageMeter::class)->within($meter, fn () => $this->structured(
             'quality', $system, $prompt . self::corrections($correcoes), $schema, 3000, 'low',
         ));
-        // Dates and times of the agenda may be quoted; any other number must come from the data.
-        $times = array_values(array_filter([...($playbook['slots'] ?? []), $playbook['booked'] ?? null]));
+        // Any number must come from the data.
         $violations = fn (array $reply) => ($reply['etapa'] ?? null) === 'automatica'
             ? []
             : [
-                ...OutreachMessageValidator::violations(AvailabilityService::withoutTimes(self::withoutBridgeLink(trim((string) ($reply['mensagem'] ?? '')), $playbook['bridge_link'] ?? null), $times), $sources, false, $playbook['links'] ?? []),
+                ...OutreachMessageValidator::violations(self::withoutBridgeLink(trim((string) ($reply['mensagem'] ?? '')), $playbook['bridge_link'] ?? null), $sources, false, $playbook['links'] ?? []),
                 ...($regras?->replyViolations(trim((string) ($reply['mensagem'] ?? '')), $lastInbound) ?? []),
             ];
 
@@ -340,8 +319,6 @@ TASK;
             'mensagem'       => $broken || $reply['etapa'] === 'automatica' ? '' : ConversationTone::finish((string) $reply['mensagem']),
             'etapa'          => $reply['etapa'],
             'reuniao_quando' => $reply['etapa'] === 'agendada' ? self::optionalText($reply['reuniao_quando'] ?? null) : null,
-            'reuniao_inicio' => $reply['etapa'] === 'agendada' ? self::optionalText($reply['reuniao_inicio'] ?? null) : null,
-            'reuniao_cancelada' => ($reply['reuniao_cancelada'] ?? false) === true,
             'papel_declarado' => in_array($reply['papel_declarado'] ?? null, ContactRoleReader::DECLARED, true) ? $reply['papel_declarado'] : null,
             // Not on the AI's word alone: only an invitation, and only an image offered for this reply.
             ...!$broken && $reply['etapa'] === 'convite' && isset($playbook['materials'][$reply['material_id'] ?? 0])

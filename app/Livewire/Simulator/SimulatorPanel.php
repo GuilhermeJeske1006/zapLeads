@@ -5,7 +5,6 @@ namespace App\Livewire\Simulator;
 use App\Services\Tenancy\TenantContext;
 use App\Models\Empresa;
 use App\Services\Prospecting\OutreachException;
-use App\Services\Simulator\CompanyJourney;
 use App\Services\Simulator\ConversationSuite;
 use App\Services\Simulator\ProspectingSimulator;
 use App\Services\Simulator\SimulatorLog;
@@ -21,7 +20,6 @@ class SimulatorPanel extends Component
     /** @var array<string, string> */
     public array $lead = [];
 
-    public bool $agenda = true;
 
     public ?int $channelId = null;
 
@@ -104,7 +102,7 @@ class SimulatorPanel extends Component
         ]);
 
         $this->reset('textos', 'angulos', 'resposta', 'perfilNome', 'conversa', 'eventos');
-        $this->act(fn (Empresa $empresa) => $simulator->start($empresa, $this->profile, $this->lead, $this->agenda, $this->channelId));
+        $this->act(fn (Empresa $empresa) => $simulator->start($empresa, $this->profile, $this->lead, $this->channelId));
     }
 
     public function escolherAngulo(int $draftId, string $angulo, string $mensagem): void
@@ -210,11 +208,6 @@ class SimulatorPanel extends Component
         }
     }
 
-    public function avancarJornada(CompanyJourney $journey, string $step): void
-    {
-        $this->act(fn (Empresa $empresa) => $journey->advance($empresa->id, $step));
-    }
-
     public function recomecar(ProspectingSimulator $simulator): void
     {
         $simulator->reset($this->empresa()->id);
@@ -242,8 +235,6 @@ class SimulatorPanel extends Component
             'estado' => $estado,
             'channels' => $empresa->whatsappChannels()->prospecting()->get(['id', 'nome', 'assistente_nome']),
             'empresaNome' => $empresa->nome,
-            'next' => $estado ? app(CompanyJourney::class)->next($estado['progress']) : null,
-            'checks' => app(CompanyJourney::class)->checks($empresa),
             'ativa'  => $conversas->firstWhere('telefone', $this->conversa),
             'leads'  => $empresa->leads()->orderByDesc('lead_score')->orderBy('id')->limit(50)->get(['id', 'nome']),
         ]);

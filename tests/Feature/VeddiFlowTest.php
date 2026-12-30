@@ -8,7 +8,6 @@ use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\HandoffCase;
 use App\Models\Lead;
-use App\Models\Meeting;
 use App\Models\Message;
 use App\Models\OpportunityTask;
 use App\Models\OutreachDraft;
@@ -338,13 +337,12 @@ class VeddiFlowTest extends TestCase
     public function test_ana_never_offers_a_time_nor_books_a_meeting(): void
     {
         $this->start();
-        $booking = ['mensagem' => 'Marquei sua demonstração amanhã.', 'etapa' => 'agendada', 'reuniao_inicio' => '2027-01-05 10:00', 'reuniao_quando' => 'terça 10h'];
+        $booking = ['mensagem' => 'Marquei sua demonstração amanhã.', 'etapa' => 'agendada', 'reuniao_quando' => 'terça 10h'];
         $this->replies = [$booking, $booking];
 
         $sent = $this->say('Fechado então');
 
         $this->assertStringNotContainsString('Marquei', implode(' ', $sent));
-        $this->assertSame(0, $this->inside(fn () => Meeting::count()));
         $this->assertNull($this->sim()->snapshot($this->empresaId)['lead']['reuniao_quando']);
         $this->assertStringNotContainsString('HORARIOS_LIVRES:', implode("\n", $this->systems));
     }
@@ -574,7 +572,6 @@ class VeddiFlowTest extends TestCase
         foreach ([...array_values(InviteExperiment::VARIANTS), 'Reuniões realizadas', 'Sem conclusão automática'] as $piece) {
             $this->assertStringContainsString($piece, $output);
         }
-        $this->assertSame(0, Meeting::count());
     }
 
     #[DataProvider('notAnAcceptance')]
@@ -956,7 +953,6 @@ class VeddiFlowTest extends TestCase
         $this->assertStringContainsString('wa.me/' . ltrim($phone, '+'), $sent[0]);
         $this->assertStringNotContainsStringIgnoringCase('histórico', $sent[0]);
         $this->assertTrue($this->sim()->snapshot($this->empresaId)['conversations'][0]['awaiting_human']);
-        $this->assertSame(0, $this->inside(fn () => Meeting::count()));
         // Ana is paused: the next message gets no answer and no second task.
         $this->assertSame([], $this->say('ok'));
         $this->assertCount(1, $this->cases());

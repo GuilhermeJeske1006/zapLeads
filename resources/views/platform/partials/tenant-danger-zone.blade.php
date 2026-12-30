@@ -11,7 +11,7 @@
 
     <div class="space-y-2">
         @if ($empresa->ativo)
-            <p class="ui-hint">Desativar tira o catálogo do ar, desliga bot, piloto automático e envio automático e para o motor de agentes, ferramentas e workflows. Os dados ficam guardados.</p>
+            <p class="ui-hint">Desativar tira a página de autorização do ar, desliga bot, piloto automático e envio automático e para o motor de agentes. Os dados ficam guardados.</p>
             <form method="POST" action="{{ route('admin.tenants.status', $empresa) }}"
                   data-confirm="{{ 'Desativar ' . $empresa->nome . '? Bots e automações param na hora.' }}"
                   data-confirm-title="Desativar empresa"
@@ -24,7 +24,7 @@
                 </button>
             </form>
         @else
-            <p class="ui-hint">Reativar volta o catálogo e o motor de IA. Bot, piloto automático e envio automático continuam desligados até alguém ligar de novo.</p>
+            <p class="ui-hint">Reativar volta a página de autorização e o motor de IA. Bot, piloto automático e envio automático continuam desligados até alguém ligar de novo.</p>
             <form method="POST" action="{{ route('admin.tenants.status', $empresa) }}">
                 @csrf
                 <input type="hidden" name="action" value="reactivate">
@@ -36,7 +36,7 @@
     <div class="space-y-3 border-t border-gray-800 pt-5">
         <h3 class="text-base font-semibold text-white">Excluir empresa</h3>
         <p class="ui-hint">
-            Apaga a empresa e todos os dados dela (leads, conversas, agentes, workflows, integrações, bases de conhecimento, membros) e desativa os domínios próprios. Não dá para desfazer. A conta do proprietário continua existindo.
+            Apaga a empresa e todos os dados dela (leads, conversas, agentes, bases de conhecimento, membros). Não dá para desfazer. A conta do proprietário continua existindo.
         </p>
 
         @if ($empresa->ativo)

@@ -5,13 +5,11 @@ namespace Tests\Feature;
 use Anthropic\Client as AnthropicClient;
 use App\Livewire\Leads\LeadDossier;
 use App\Livewire\Leads\OutreachQueue;
-use App\Livewire\Store\ProdutoManager;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\EmpresaUser;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
-use App\Models\Produto;
 use App\Models\User;
 use App\Services\AIService;
 use App\Services\Tenancy\TenantContext;
@@ -22,7 +20,6 @@ use GuzzleHttp\Psr7\Response;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Broadcast;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use InvalidArgumentException;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
@@ -144,7 +141,6 @@ class TenantIsolationTest extends TestCase
         $foreignDraft = OutreachDraft::create([
             'empresa_id' => $empresaB->id, 'lead_id' => $foreignLead->id, 'status' => 'draft', 'etapa' => 0, 'texto_final' => 'Oi B',
         ]);
-        $foreignProduto = Produto::create(['empresa_id' => $empresaB->id, 'nome' => 'Produto B', 'preco' => 99.90, 'ativo' => true]);
 
         // LeadDossier ignores foreign lead id.
         Livewire::actingAs($userA)->test(LeadDossier::class, ['empresa' => $empresaA])
@@ -160,18 +156,9 @@ class TenantIsolationTest extends TestCase
             $this->assertSame('Oi B', $foreignDraft->fresh()->texto_final);
         }
 
-        // ProdutoManager throws ModelNotFoundException on foreign product.
-        try {
-            Livewire::actingAs($userA)->test(ProdutoManager::class, ['empresa' => $empresaA])
-                ->call('delete', $foreignProduto->id);
-            $this->fail('Expected ModelNotFoundException for foreign product.');
-        } catch (ModelNotFoundException) {
-            $this->assertDatabaseHas('produtos', ['id' => $foreignProduto->id]);
-        }
-
         // #[Locked] prevents replacing empresa from the browser.
         $this->expectException(CannotUpdateLockedPropertyException::class);
-        Livewire::actingAs($userA)->test(ProdutoManager::class, ['empresa' => $empresaA])
+        Livewire::actingAs($userA)->test(OutreachQueue::class, ['empresa' => $empresaA])
             ->set('empresa', $empresaB);
     }
 

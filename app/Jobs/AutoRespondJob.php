@@ -7,8 +7,6 @@ use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\HandoffCase;
 use App\Models\Message;
-use App\Services\Agency\ProjectDeployment;
-use App\Services\Agents\AgentEngine;
 use App\Services\Agents\ProspectingAgentAdapter;
 use App\Services\Agents\ReplyExecutionPolicy;
 use App\Services\Prospecting\ConversationActions;
@@ -16,9 +14,6 @@ use App\Services\Costs\BudgetExceeded;
 use App\Services\Autopilot\IncidentService;
 use App\Services\Autopilot\OwnerWhatsAppNotifier;
 use App\Services\Tenancy\TenantContext;
-use App\Services\Workflows\WorkflowEngine;
-use App\Services\Agenda\AvailabilityService;
-use App\Services\Agenda\MeetingService;
 use App\Services\AIService;
 use App\Services\Handoff\HandoffService;
 use App\Services\Prospecting\OutreachService;
@@ -32,7 +27,6 @@ use App\Services\Prospecting\ReferralService;
 use App\Services\Prospecting\ReplyPlaybook;
 use App\Services\WhatsApp\ContactTypingTracker;
 use App\Services\WhatsAppService;
-use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -78,7 +72,7 @@ class AutoRespondJob implements ShouldQueue
         private int $typingDeferrals = 0,
     ) {}
 
-    public function handle(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability, TenantContext $tenants): void
+    public function handle(AIService $ai, WhatsAppService $whatsApp, OutreachService $outreach, TenantContext $tenants): void
     {
         $this->conversation->refresh()->unsetRelation('empresa');
         $empresa = $this->conversation->empresa;
@@ -88,7 +82,7 @@ class AutoRespondJob implements ShouldQueue
             return;
         }
 
-        $tenants->runAs($empresa, function () use ($outreach, $meetings, $availability, $empresa, $tenants): void {
+        $tenants->runAs($empresa, function () use ($outreach, $empresa, $tenants): void {
             $ttl = max(10, (int) config('agents.conversation_lock_seconds', 90));
             $wait = max(0, (int) config('agents.conversation_lock_wait_seconds', 10));
             $lock = Cache::lock($tenants->cacheKey("auto_respond:conv:{$this->conversation->id}"), $ttl);
@@ -107,7 +101,7 @@ class AutoRespondJob implements ShouldQueue
                 }
 
                 // One lead, one speaker: the front desk's and the owner's conversations are answered one at
-                // a time, so two bots never book the same meeting, ask the same question or contradict each other.
+                // a time, so two bots never ask the same question or contradict each other.
                 $leadLock = $this->conversation->lead_id
                     ? Cache::lock($tenants->cacheKey("auto_respond:lead:{$this->conversation->lead_id}"), $ttl)
                     : null;
@@ -120,7 +114,7 @@ class AutoRespondJob implements ShouldQueue
                 try {
                     $this->conversation->refresh()->unsetRelation('empresa');
                     if (!$this->conversation->empresa?->bot_ativo || !$this->conversation->botMayReply()
-                        || !app(ProjectDeployment::class)->permitsReply($this->conversation, $this->messageId)) {
+                        || app(ReplyExecutionPolicy::class)->haltReason($this->conversation->empresa)) {
                         return;
                     }
                     if ($this->shouldDeferForTyping()) {
@@ -132,7 +126,7 @@ class AutoRespondJob implements ShouldQueue
                         return;
                     }
 
-                    $this->respond($outreach, $meetings, $availability, $this->conversation->empresa);
+                    $this->respond($outreach, $this->conversation->empresa);
                     if ($this->messageId !== null) {
                         $this->conversation->messages()->whereKey($this->messageId)
                             ->where('automation_reply_state', self::PROCESSING)
@@ -221,11 +215,10 @@ class AutoRespondJob implements ShouldQueue
         }
     }
 
-    private function respond(OutreachService $outreach, MeetingService $meetings, AvailabilityService $availability, Empresa $empresa): void
+    private function respond(OutreachService $outreach, Empresa $empresa): void
     {
         $channel = $this->conversation->whatsappChannel;
-        $managed = app(ProjectDeployment::class)->hasProject($empresa);
-        $playbook = !$managed && (!$channel?->agent_id || $channel->agent?->tipo === Agent::TIPO_PROSPECCAO)
+        $playbook = !$channel?->agent_id || $channel->agent?->tipo === Agent::TIPO_PROSPECCAO
             ? ReplyPlaybook::for($this->conversation) : null;
         $replyTo = $this->messageId;
         // The empresa's own playbook: its handovers go to the configured people and it books nothing.
@@ -330,11 +323,11 @@ class AutoRespondJob implements ShouldQueue
                     return;
                 }
                 // An empty answer: the playbook's handover below tells the contact where to go.
-                $reply = ['mensagem' => '', 'etapa' => null, 'reuniao_inicio' => null, 'reuniao_quando' => null, 'reuniao_cancelada' => false];
+                $reply = ['mensagem' => '', 'etapa' => null, 'reuniao_quando' => null];
             }
             $aiResponse = $reply['mensagem'] ?? '';
             $lead = $playbook['lead'];
-            // The journey reads it: "convite" with the agenda on means the contact is choosing a time.
+            // The journey reads it.
             if (in_array($reply['etapa'] ?? null, ConversationSkill::STAGES, true)) {
                 $this->conversation->update(['etapa_bot' => $reply['etapa']]);
             }
@@ -355,34 +348,8 @@ class AutoRespondJob implements ShouldQueue
             }
 
             // Recorded even if no text goes out: the contact already said yes.
-            if (!$regras && !$callbackRequest && $reply && $reply['reuniao_inicio'] !== null && $playbook['agenda']) {
-                $locale = $empresa->locale ?: 'pt_BR';
-                $meeting = $meetings->book($lead, $reply['reuniao_inicio'], $this->conversation);
-                $others = $meeting ? null : $this->otherTimes($availability, $empresa, $reply['reuniao_inicio']);
-                if (!$meeting && $others !== null) {
-                    // Somebody else has it: say so and offer what is free.
-                    $aiResponse = __('sellers.time_taken', ['horarios' => $others], $locale);
-                } elseif (!$meeting) {
-                    // Nothing to offer: don't confirm what isn't booked.
-                    $aiResponse = __('messages.meeting_time_unavailable', [], $locale);
-                    $outreach->askForHuman($this->conversation, $lead, 'Sem horário livre para marcar a reunião aceita.', 'outro');
-                    $handingOver = true;
-                } elseif ($aiResponse === '') {
-                    // Booked, but the AI's text broke a rule: the contact still gets the confirmation.
-                    $aiResponse = __('messages.meeting_confirmed', ['quando' => $availability->label($empresa, $meeting->starts_at)], $locale);
-                }
-            } elseif (!$regras && !$callbackRequest && $reply && $reply['reuniao_cancelada'] && $playbook['agenda']) {
-                $meetings->cancelAll($lead);
-            } elseif (!$regras && !$callbackRequest && $reply && ($reply['etapa'] ?? null) === 'agendada' && !$meetings->upcoming($lead)) {
-                if (!$playbook['agenda'] && $reply['reuniao_quando'] !== null) {
-                    $outreach->bookMeeting($lead, $reply['reuniao_quando']);
-                }
-                // With the agenda on, "agreed" without a bookable time must not read as confirmed.
-                if ($playbook['agenda']) {
-                    $aiResponse = __('messages.meeting_time_unavailable', [], $empresa->locale ?: 'pt_BR');
-                    $outreach->askForHuman($this->conversation, $lead, 'Reunião aceita sem horário marcável.', 'outro');
-                    $handingOver = true;
-                }
+            if (!$regras && !$callbackRequest && ($reply['etapa'] ?? null) === 'agendada' && $reply['reuniao_quando'] !== null) {
+                $outreach->bookMeeting($lead, $reply['reuniao_quando']);
             }
 
             // Asked for a person, or the contact is left unanswered (failed or rejected reply).
@@ -426,40 +393,14 @@ class AutoRespondJob implements ShouldQueue
                 $handingOver = true;
             }
         } else {
-            // Opt-in workflow dispatch for non-prospect conversations (prospection stays untouched).
-            $workflowResult = app(ReplyExecutionPolicy::class)->blockedReason($empresa) ? ['handoff' => false] : app(WorkflowEngine::class)->dispatchForMessage(
-                $empresa,
-                $this->conversation,
-                $this->incomingText,
-                $this->conversation->lead,
-                $this->messageId,
-            );
-            if ($workflowResult['handoff']) {
-                $handoffCase = $this->escalateNonProspectToHuman($empresa, $outreach, $workflowResult['handoff_motivo'] ?: 'Triagem automática encaminhou para humano.',
-                    HandoffCase::classify(($workflowResult['handoff_motivo'] ?? '') . ' ' . $this->incomingText));
-                $handoffMsg = trim((string) ($workflowResult['handoff_message'] ?? ''));
-                if ($handoffMsg === '') {
-                    return;
-                }
-                $aiResponse = $handoffMsg;
-                $handingOver = true;
-            } elseif ($action) {
-                $handoffCase = $this->escalateNonProspectToHuman($empresa, $outreach, $this->incomingText, $action['reason']);
-                $handingOver = true;
-                $aiResponse = $handoffCase ? $action['message'] : __('conversation.failed', [], $empresa->locale ?: 'pt_BR');
-            } else {
-                // The empresa's configurable agent when switched on; otherwise (and on failure) the legacy bot.
-                $answer = app(AgentEngine::class)->reply($this->conversation, $this->incomingText, $this->messageId);
-                $aiResponse = $answer['mensagem'];
-                if ($answer['handoff']) {
-                    $handoffCase = $this->escalateNonProspectToHuman($empresa, $outreach, 'Agente de atendimento solicitou intervenção humana.',
-                        $this->contactRequestedHuman($this->incomingText) ? 'pedido_humano' : 'duvida_sem_fonte');
-                    $handingOver = true;
-                }
-                if ($answer['engine'] === 'blocked') {
-                    return;
-                }
+            // The bot only talks to prospects: anyone else goes to a person.
+            $handoffCase = $this->escalateNonProspectToHuman($empresa, $outreach,
+                $action ? $this->incomingText : 'Contato fora da prospecção aguarda resposta.', $action['reason'] ?? 'outro');
+            if (!$action) {
+                return;
             }
+            $handingOver = true;
+            $aiResponse = $handoffCase ? $action['message'] : __('conversation.failed', [], $empresa->locale ?: 'pt_BR');
         }
 
         // A concrete promise needs a committed case, even under full AI automation.
@@ -476,8 +417,7 @@ class AutoRespondJob implements ShouldQueue
 
         $this->conversation->refresh()->unsetRelation('empresa');
         if (empty($aiResponse) || !$this->conversation->botMayReply($handingOver) || !$this->conversation->empresa?->bot_ativo
-            || app(ReplyExecutionPolicy::class)->haltReason($this->conversation->empresa)
-            || !app(ProjectDeployment::class)->permitsReply($this->conversation, $this->messageId)) {
+            || app(ReplyExecutionPolicy::class)->haltReason($this->conversation->empresa)) {
             return;
         }
 
@@ -525,32 +465,6 @@ class AutoRespondJob implements ShouldQueue
         if ($message->wasRecentlyCreated) {
             DeliverAutomatedReplyJob::dispatch($message->id)->afterCommit();
         }
-    }
-
-    /**
-     * Up to three free times to offer instead of $taken, the ones closest to it first, written for
-     * the contact. Null when $taken is itself free (the booking failed for another reason) or
-     * nothing is.
-     */
-    private function otherTimes(AvailabilityService $availability, Empresa $empresa, string $taken): ?string
-    {
-        $slots = $availability->freeSlots($empresa);
-        $tz = $empresa->timezone ?: config('app.timezone');
-        try {
-            $wanted = CarbonImmutable::createFromFormat('!Y-m-d H:i', trim($taken), $tz);
-        } catch (\InvalidArgumentException) {
-            return null;
-        }
-        if (!$slots || $availability->find($empresa, $taken)) {
-            return null;
-        }
-
-        $distance = fn (CarbonImmutable $slot) => abs($slot->getTimestamp() - $wanted->getTimestamp());
-        usort($slots, fn (CarbonImmutable $a, CarbonImmutable $b) => $distance($a) <=> $distance($b));
-        $chosen = array_slice($slots, 0, 3);
-        sort($chosen);
-
-        return implode('; ', array_map(fn (CarbonImmutable $slot) => $availability->label($empresa, $slot), $chosen));
     }
 
     /**

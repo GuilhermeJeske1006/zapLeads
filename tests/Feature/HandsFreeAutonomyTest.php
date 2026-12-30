@@ -8,14 +8,11 @@ use App\Jobs\SendOutreachDraftJob;
 use App\Livewire\Autopilot\AutopilotPanel;
 use App\Models\AutomationIncident;
 use App\Models\Conversation;
-use App\Models\Meeting;
 use App\Models\Message;
 use App\Models\OutreachDraft;
-use App\Models\Seller;
 use App\Models\WhatsAppChannel;
 use App\Notifications\OperationAlert;
 use App\Notifications\OperationDigest;
-use App\Services\Agenda\MeetingService;
 use App\Services\Autopilot\AutopilotSupervisor;
 use App\Services\Autopilot\OperationControl;
 use App\Services\Autopilot\OwnerWhatsAppNotifier;
@@ -37,7 +34,7 @@ class HandsFreeAutonomyTest extends TestCase
 {
     use MakesProspects, RefreshDatabase;
 
-    public function test_full_auto_activation_enables_all_hands_free_switches_and_owner_calendar(): void
+    public function test_full_auto_activation_enables_all_hands_free_switches(): void
     {
         Queue::fake();
         config(['services.anthropic.key' => 'test', 'places.provider' => 'overture']);
@@ -46,25 +43,15 @@ class HandsFreeAutonomyTest extends TestCase
         $empresa = $this->empresa(['whatsapp' => '+5547999990000']);
         $this->channel($empresa);
 
-        app(OperationControl::class)->activate(
-            $empresa,
-            fullAuto: true,
-            ownerCalendarUrl: 'https://calendar.example.com/owner.ics',
-        );
+        app(OperationControl::class)->activate($empresa, fullAuto: true);
 
         $empresa->refresh();
         $this->assertTrue($empresa->piloto_ativo);
         $this->assertTrue((bool) $empresa->bot_ativo);
-        $this->assertTrue($empresa->agenda_ativa);
         $this->assertTrue($empresa->prospeccao_envio_automatico);
         $this->assertTrue($empresa->indicacao_envio_automatico);
         $this->assertSame(24, $empresa->piloto_retorno_bot_horas);
-        $this->assertSame(4, $empresa->reuniao_auto_encerrar_horas);
         $this->assertTrue($empresa->notificar_dono_whatsapp);
-
-        $seller = Seller::where('empresa_id', $empresa->id)->sole();
-        $this->assertTrue($seller->ativo);
-        $this->assertSame('https://calendar.example.com/owner.ics', $seller->calendar_url);
     }
 
     public function test_panel_activates_full_auto_and_saves_hands_free_settings(): void
@@ -80,7 +67,6 @@ class HandsFreeAutonomyTest extends TestCase
         Livewire::test(AutopilotPanel::class, ['empresa' => $empresa])
             ->call('ativarModoAutonomoTotal')->assertHasNoErrors()
             ->set('retornoBotHoras', 12)
-            ->set('autoEncerrarReuniaoHoras', 6)
             ->set('notificarDonoWhatsapp', true)
             ->set('notificarDonoTelefone', '+55 47 98888-7777')
             ->call('salvarSupervisao')->assertHasNoErrors();
@@ -89,7 +75,6 @@ class HandsFreeAutonomyTest extends TestCase
         $this->assertTrue($empresa->prospeccao_envio_automatico);
         $this->assertTrue($empresa->indicacao_envio_automatico);
         $this->assertSame(12, $empresa->piloto_retorno_bot_horas);
-        $this->assertSame(6, $empresa->reuniao_auto_encerrar_horas);
         $this->assertTrue($empresa->notificar_dono_whatsapp);
         $this->assertSame('+55 47 98888-7777', $empresa->notificar_dono_telefone);
     }
@@ -187,7 +172,7 @@ class HandsFreeAutonomyTest extends TestCase
         });
     }
 
-    public function test_supervisor_returns_stale_human_conversations_and_auto_closes_past_meetings(): void
+    public function test_supervisor_returns_stale_human_conversations(): void
     {
         Queue::fake();
         Notification::fake();
@@ -195,7 +180,6 @@ class HandsFreeAutonomyTest extends TestCase
         $empresa = $this->empresa([
             'piloto_ativo' => true,
             'piloto_retorno_bot_horas' => 12,
-            'reuniao_auto_encerrar_horas' => 4,
         ]);
 
         $staleHuman = Conversation::create(['empresa_id' => $empresa->id, 'telefone' => '+5547991111111', 'status' => 'active']);
@@ -208,32 +192,10 @@ class HandsFreeAutonomyTest extends TestCase
         $freshHuman = Conversation::create(['empresa_id' => $empresa->id, 'telefone' => '+5547992222222', 'status' => 'active']);
         $freshHuman->takeOver();
 
-        $leadOld = $this->lead($empresa, ['telefone' => '+5547993333333']);
-        $oldMeeting = Meeting::create([
-            'empresa_id' => $empresa->id,
-            'lead_id' => $leadOld->id,
-            'starts_at' => now()->subHours(6),
-            'ends_at' => now()->subHours(5),
-            'slot_key' => 'old-slot',
-            'status' => Meeting::SCHEDULED,
-        ]);
-
-        $leadRecent = $this->lead($empresa, ['telefone' => '+5547994444444']);
-        $recentMeeting = Meeting::create([
-            'empresa_id' => $empresa->id,
-            'lead_id' => $leadRecent->id,
-            'starts_at' => now()->subHours(2),
-            'ends_at' => now()->subHour(),
-            'slot_key' => 'recent-slot',
-            'status' => Meeting::SCHEDULED,
-        ]);
-
         app(AutopilotSupervisor::class)->supervise($empresa);
 
         $this->assertSame('bot', $staleHuman->fresh()->automation_mode);
         $this->assertSame('human', $freshHuman->fresh()->automation_mode);
-        $this->assertSame(Meeting::DONE, $oldMeeting->fresh()->status);
-        $this->assertSame(Meeting::SCHEDULED, $recentMeeting->fresh()->status);
     }
 
     public function test_wuzapi_auto_reconnects_transient_drops_and_alerts_immediately_on_logged_out(): void
@@ -276,14 +238,13 @@ class HandsFreeAutonomyTest extends TestCase
         $this->assertNotNull($incident->fresh()->resolved_at);
     }
 
-    public function test_owner_whatsapp_notifier_delivers_digest_and_meetings_with_cooldown(): void
+    public function test_owner_whatsapp_notifier_delivers_digest_with_cooldown(): void
     {
         Notification::fake();
         $this->travelTo(CarbonImmutable::parse('2026-12-15 11:00', 'America/Sao_Paulo'));
 
         $empresa = $this->empresa([
             'piloto_ativo' => true,
-            'agenda_ativa' => true,
             'notificar_dono_whatsapp' => true,
             'notificar_dono_telefone' => '+5547988881111',
         ]);
@@ -299,18 +260,12 @@ class HandsFreeAutonomyTest extends TestCase
                 return ['success' => true, 'data' => ['id' => 'wa_1', 'status' => 'sent']];
             });
 
-        // Digest triggers email + WhatsApp
+        // Digest triggers email + WhatsApp.
         $this->artisan('operations:digest')->assertSuccessful();
         Notification::assertSentTo($empresa->user, OperationDigest::class);
         $this->assertCount(1, $sentMessages);
         $this->assertSame('+5547988881111', $sentMessages[0]['phone']);
         $this->assertStringContainsString($empresa->nome, $sentMessages[0]['text']);
-
-        // Meeting booking triggers owner WhatsApp notification too
-        $meeting = app(MeetingService::class)->book($lead, '2026-12-16 10:00');
-        $this->assertNotNull($meeting);
-        $this->assertCount(2, $sentMessages);
-        $this->assertStringContainsString($lead->nome, $sentMessages[1]['text']);
 
         // Dedupe cooldown prevents repeated identical alerts within window
         $notifier = app(OwnerWhatsAppNotifier::class);

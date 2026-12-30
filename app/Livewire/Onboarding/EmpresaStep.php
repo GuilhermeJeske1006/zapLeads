@@ -2,7 +2,6 @@
 
 namespace App\Livewire\Onboarding;
 
-use App\Services\WhiteLabel\BrandContext;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -126,15 +125,9 @@ class EmpresaStep extends Component
             'longitude' => $this->longitude,
         ]);
 
-        // The public catalog is addressed by slug.
+        // The public opt-in page (/autorizar/{slug}) is addressed by slug.
         if (blank($empresa->slug)) {
             $empresa->update(['slug' => (Str::slug($this->nome) ?: 'loja').'-'.Str::random(4)]);
-        }
-
-        // Signing up on a brand's domain makes the empresa that brand's customer.
-        $domain = app(BrandContext::class)->domain();
-        if ($domain !== null && $domain->empresa_id === null && $empresa->brand_id === null) {
-            $empresa->update(['brand_id' => $domain->brand_id]);
         }
 
         if ($user->onboarding_completed_at === null) {

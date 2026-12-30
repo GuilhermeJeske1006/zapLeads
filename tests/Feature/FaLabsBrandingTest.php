@@ -7,7 +7,7 @@ use App\Models\Empresa;
 use App\Models\User;
 use App\Notifications\OperationAlert;
 use App\Notifications\OperationDigest;
-use App\Services\WhiteLabel\BrandContext;
+use App\Support\Branding;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -15,20 +15,10 @@ class FaLabsBrandingTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_default_brand_context_and_public_config_use_fa_labs(): void
+    public function test_platform_name_and_logo_are_fa_labs(): void
     {
-        $brand = app(BrandContext::class);
-
-        $this->assertSame('FA labs', $brand->name());
-        $this->assertStringEndsWith('/brand/logo.svg', $brand->logoUrl());
-        $this->assertStringEndsWith('/favicon/favicon.ico', $brand->faviconUrl());
-
-        $this->getJson('/brand-config')
-            ->assertOk()
-            ->assertJson([
-                'name' => 'FA labs',
-                'login_title' => 'FA labs',
-            ]);
+        $this->assertSame('FA labs', Branding::name());
+        $this->assertStringEndsWith('/brand/logo.svg', Branding::logoUrl());
     }
 
     public function test_login_and_onboarding_render_fa_labs_branding_and_favicons(): void

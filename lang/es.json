@@ -8,7 +8,7 @@
     "Conecte o WhatsApp": "Conecta WhatsApp",
     "Configurar canal": "Configurar canal",
     "Conte o que vende e quem deseja atender.": "Describe lo que vendes y a quién quieres atender.",
-    "Deixe os dois horários vazios para atender o dia todo. A agenda de reuniões é independente.": "Deja ambos horarios vacíos para atender todo el día. El calendario de reuniones es independiente.",
+    "Deixe os dois horários vazios para atender o dia todo.": "Deja ambos horarios vacíos para atender todo el día.",
     "Distância": "Distancia",
     "Editar perfil comercial": "Editar perfil comercial",
     "Fim": "Fin",
@@ -390,7 +390,7 @@
     "Estas ações afetam todos os leads da empresa ativa, incluindo os ocultos pelos filtros.": "Estas acciones afectan a todos los leads de la empresa activa, incluidos los ocultos por los filtros.",
     "Mapa indisponível. Use a lista e os filtros para consultar os leads.": "Mapa no disponible. Use la lista y los filtros para consultar los leads.",
     "Ativação e pausa de toda a operação": "Activación y pausa de toda la operación",
-    "Ativar operação liga prospecção, atendimento e agenda. O modo autônomo também habilita envios automáticos e supervisão.": "Activar la operación inicia prospección, atención y agenda. El modo autónomo también habilita envíos automáticos y supervisión.",
+    "Ativar operação liga a prospecção e as respostas automáticas. O modo autônomo também habilita envios automáticos e supervisão.": "Activar la operación enciende la prospección y las respuestas automáticas. El modo autónomo también habilita los envíos automáticos y la supervisión.",
     "Abrir sistema": "Abrir sistema",
     "Abrir prévia local": "Abrir vista previa local",
     "Documento de preço precisa de data de validade.": "Un documento de precios necesita fecha de validez.",
@@ -418,5 +418,13 @@
     "O bot para de responder este contato até você devolver a conversa.": "El bot deja de responder a este contacto hasta que devuelvas la conversación.",
     "Este número está desativado: a mensagem não sai. Ative o número em Canais ou escolha outro número para enviar.": "Este número está desactivado: el mensaje no sale. Activa el número en Canales o elige otro número para enviar.",
     "Este número está desconectado do celular: a mensagem só sai depois de conectar de novo em Canais.": "Este número está desconectado del celular: el mensaje solo sale después de conectarlo de nuevo en Canales.",
-    "Escolha o número": "Elige el número"
+    "Escolha o número": "Elige el número",
+    "Busca de clientes, WhatsApp e atendimento com IA num só lugar.": "Búsqueda de clientes, WhatsApp y atención con IA en un solo lugar.",
+    "Sobre a empresa": "Sobre la empresa",
+    "Esses dados são usados nas mensagens e na página de autorização.": "Estos datos se usan en los mensajes y en la página de autorización.",
+    "O nome da empresa aparece nas mensagens": "El nombre de la empresa aparece en los mensajes",
+    "WhatsApp de contato da empresa": "WhatsApp de contacto de la empresa",
+    "Conhecimento": "Conocimiento",
+    "Retomar a automação desta empresa?": "¿Reanudar la automatización de esta empresa?",
+    "Pausar a automação desta empresa agora?": "¿Pausar la automatización de esta empresa ahora?"
 }

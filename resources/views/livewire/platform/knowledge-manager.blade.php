@@ -49,17 +49,6 @@
             </div>
 
             @if ($canAdmin)
-                @if (auth()->user()?->isMasterAdmin())
-                    @if ($editingBaseId)
-                        <x-studio-ai-briefing id="knowledge-ai-edit" label="O que mudar nesta base?" model="aiEditBriefing" audioModel="aiEditAudio"
-                            placeholder="Ex.: Amplie o escopo para incluir garantia e assistência técnica."
-                            busy="Ajustando…" :actions="['reviseBaseWithAi' => 'Ajustar base']" />
-                    @else
-                        <x-studio-ai-briefing id="knowledge-ai-briefing" label="Descreva a base de conhecimento"
-                            placeholder="Ex.: Crie uma base para orientar a equipe sobre trocas, prazos e devoluções."
-                            :actions="['generateKnowledgeDraft' => 'Gerar prévia da base']" />
-                    @endif
-                @endif
                 <form wire:submit="createBase" class="pt-4 border-t border-gray-800 space-y-3">
                     <div class="flex items-center justify-between gap-2">
                         <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ $editingBaseId ? 'Editar base' : __('Nova Base') }}</h3>

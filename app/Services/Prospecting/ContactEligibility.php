@@ -4,7 +4,6 @@ namespace App\Services\Prospecting;
 
 use App\Models\Conversation;
 use App\Models\Lead;
-use App\Services\Agency\ProjectDeployment;
 use App\Services\Operations\KillSwitchService;
 
 /** A recipient's current eligibility, checked both when scheduling and immediately before sending. */
@@ -27,7 +26,7 @@ class ContactEligibility
             if ($lead->empresa()->value('operacao_pausada_at')) {
                 return 'operation_paused';
             }
-            if (!app(ProjectDeployment::class)->permitsAutomation($lead->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+            if (!app(KillSwitchService::class)->permitsAutomation($lead->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
                 return 'project_operation_blocked';
             }
         }

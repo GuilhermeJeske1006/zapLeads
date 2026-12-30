@@ -1,15 +1,12 @@
-@php
-    $brand = app(\App\Services\WhiteLabel\BrandContext::class);
-@endphp
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="{{ $brand->theme() }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="dark">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>{{ $brand->name() }} — {{ __('messages.setup') }}</title>
+    <title>{{ \App\Support\Branding::name() }} — {{ __('messages.setup') }}</title>
     <x-brand-favicon />
-    <meta name="theme-color" content="{{ $brand->backgroundColor() }}">
+    <meta name="theme-color" content="{{ \App\Support\Branding::BACKGROUND }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -25,8 +22,8 @@
     <header class="border-b border-gray-800 bg-gray-900/50 backdrop-blur-sm">
         <div class="max-w-6xl mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-3">
             <div class="flex min-w-0 items-center gap-3">
-                <img src="{{ $brand->logoUrl() }}" alt="{{ $brand->name() }}" class="h-8 max-w-12 object-contain shrink-0">
-                <x-brand-wordmark :name="$brand->name()" class="text-base text-white truncate" />
+                <img src="{{ \App\Support\Branding::logoUrl() }}" alt="{{ \App\Support\Branding::name() }}" class="h-8 max-w-12 object-contain shrink-0">
+                <x-brand-wordmark :name="\App\Support\Branding::name()" class="text-base text-white truncate" />
             </div>
 
             <div class="flex min-w-0 max-w-full flex-wrap items-center gap-3 text-sm text-gray-400">

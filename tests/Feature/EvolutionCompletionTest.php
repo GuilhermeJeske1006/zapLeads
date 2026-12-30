@@ -2,13 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Livewire\Platform\TemplatesAndFieldsManager;
 use App\Models\Agent;
 use App\Models\AgentRun;
-use App\Models\AuditLog;
 use App\Models\Conversation;
-use App\Models\CustomFieldDefinition;
-use App\Models\Document;
 use App\Models\Empresa;
 use App\Models\EmpresaUser;
 use App\Models\Message;
@@ -16,7 +12,6 @@ use App\Models\TenantQuota;
 use App\Models\UsageRecord;
 use App\Models\User;
 use App\Models\WhatsAppChannel;
-use App\Models\WorkflowRun;
 use App\Services\AIService;
 use App\Services\Agents\AgentService;
 use App\Services\Agents\ProspectingAgentAdapter;
@@ -24,12 +19,9 @@ use App\Services\Knowledge\KnowledgeService;
 use App\Services\Operations\KillSwitchService;
 use App\Services\WhatsApp\Contracts\WhatsAppProvider;
 use App\Services\WhatsAppService;
-use App\Services\Workflows\WorkflowEngine;
-use App\Services\Workflows\WorkflowService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
-use Livewire\Livewire;
 use Tests\TestCase;
 
 class EvolutionCompletionTest extends TestCase
@@ -321,144 +313,6 @@ class EvolutionCompletionTest extends TestCase
         $this->assertSame(1, AgentRun::count());
     }
 
-    public function test_scheduled_commands_resume_due_workflows_and_purge_expired_knowledge(): void
-    {
-        [, $empresa] = $this->createTenant('Scheduler Tenant');
-
-        $wfService = app(WorkflowService::class);
-        $workflow = $wfService->create($empresa, 'Follow-up Esperado', [
-            'entry_step' => 'esperar',
-            'max_steps' => 5,
-            'max_duration_minutes' => 60,
-            'steps' => [
-                'esperar' => ['type' => 'wait', 'delay_minutes' => 10, 'next' => 'finalizar'],
-                'finalizar' => ['type' => 'end'],
-            ],
-        ]);
-        $wfService->publish($workflow);
-
-        $run = app(WorkflowEngine::class)->start($empresa, $workflow);
-        $this->assertSame(WorkflowRun::STATUS_WAITING, $run->status);
-
-        // Make due now
-        $run->update(['resume_at' => now()->subMinute()]);
-
-        $this->artisan('workflows:resume-due', ['--empresa' => $empresa->id])
-            ->expectsOutputToContain('Workflows retomados: 1')
-            ->assertExitCode(0);
-
-        $this->assertSame(WorkflowRun::STATUS_SUCCEEDED, $run->refresh()->status);
-
-        // Knowledge retention purge command
-        $knowledge = app(KnowledgeService::class);
-        $kb = $knowledge->createBase($empresa, 'Base Temporária', null, 7);
-        $expiredDoc = $knowledge->ingest($kb, 'Doc Vencido', 'Conteúdo expirado para limpeza.');
-        $activeDoc = $knowledge->ingest($kb, 'Doc Ativo', 'Conteúdo ainda válido.');
-        $expiredDoc->update(['expires_at' => now()->subDay()]);
-
-        $this->artisan('knowledge:purge-expired')
-            ->expectsOutputToContain('Documentos expirados expurgados: 1')
-            ->assertExitCode(0);
-
-        $this->assertSame(Document::STATUS_DELETED, $expiredDoc->refresh()->status);
-        $this->assertSame(0, $expiredDoc->chunks()->count());
-        $this->assertSame(Document::STATUS_INDEXED, $activeDoc->refresh()->status);
-    }
-
-    public function test_templates_and_custom_fields_studio_respects_rbac_and_never_overwrites_customizations(): void
-    {
-        [$owner, $empresa] = $this->createTenant('Studio Owner Co');
-        [, $otherEmpresa] = $this->createTenant('Other Studio Co');
-
-        $operator = User::factory()->create(['onboarding_completed_at' => now()]);
-        EmpresaUser::create([
-            'empresa_id' => $empresa->id,
-            'user_id' => $operator->id,
-            'role' => EmpresaUser::ROLE_OPERATOR,
-        ]);
-
-        // Pre-customize an existing field that exists in 'atendimento' template
-        $existingField = CustomFieldDefinition::create([
-            'empresa_id' => $empresa->id,
-            'entity_type' => 'lead',
-            'key' => 'assunto_principal',
-            'label' => 'Rótulo Customizado em Produção',
-            'field_type' => 'string',
-            'required' => true,
-            'ativo' => true,
-        ]);
-
-        $newClientOwner = User::factory()->create(['onboarding_completed_at' => now()]);
-        $superadmin = User::factory()->create(['onboarding_completed_at' => now()]);
-        $superadmin->forceFill(['is_master_admin' => true])->save();
-
-        // Tenant owner and operator are forbidden from templates/custom-fields configuration (superadmin only)
-        $this->actingAs($owner)
-            ->get('/plataforma?tab=templates')
-            ->assertForbidden();
-
-        Livewire::actingAs($owner)
-            ->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])
-            ->assertForbidden();
-
-        Livewire::actingAs($operator)
-            ->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])
-            ->assertForbidden();
-
-        // Superadmin accesses /admin/empresas/{empresa}/plataforma?tab=templates and applies template without overwriting existing field
-        $this->actingAs($superadmin)
-            ->get(route('admin.tenants.studio', ['empresa' => $empresa->id, 'tab' => 'templates']))
-            ->assertOk()
-            ->assertSee('Templates Comerciais Clonáveis');
-
-        Livewire::actingAs($superadmin)
-            ->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])
-            ->call('applyTemplate', 'atendimento')
-            ->assertSee('sem sobrescrever customizações')
-            ->set('entityType', 'lead')
-            ->set('fieldKey', 'tipo_imovel')
-            ->set('fieldLabel', 'Tipo de Imóvel')
-            ->set('fieldType', 'enum')
-            ->set('optionsCsv', 'compra, locacao')
-            ->call('saveCustomField')
-            ->assertHasNoErrors();
-
-        // Superadmin can provision new companies from templates
-        Livewire::actingAs($superadmin)
-            ->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])
-            ->set('templateSlug', 'qualificacao_imobiliaria')
-            ->set('novaEmpresaNome', 'Imobiliária Piloto')
-            ->set('ownerEmail', $newClientOwner->email)
-            ->call('provisionTenant')
-            ->assertHasNoErrors();
-
-        // Customized field label stayed untouched
-        $this->assertSame('Rótulo Customizado em Produção', $existingField->refresh()->label);
-        $this->assertDatabaseHas('custom_field_definitions', [
-            'empresa_id' => $empresa->id,
-            'entity_type' => 'lead',
-            'key' => 'tipo_imovel',
-            'field_type' => 'enum',
-        ]);
-        $this->assertDatabaseHas('empresas', ['nome' => 'Imobiliária Piloto']);
-        $this->assertTrue(AuditLog::where('action', 'template.applied')->where('empresa_id', $empresa->id)->exists());
-
-        // Cross-tenant field toggle blocked even for superadmin targeting another empresa's field id
-        $otherField = CustomFieldDefinition::create([
-            'empresa_id' => $otherEmpresa->id,
-            'entity_type' => 'lead',
-            'key' => 'campo_outro',
-            'label' => 'Campo Outro',
-            'field_type' => 'string',
-            'ativo' => true,
-        ]);
-
-        Livewire::actingAs($superadmin)
-            ->test(TemplatesAndFieldsManager::class, ['empresa' => $empresa])
-            ->call('toggleField', $otherField->id)
-            ->assertNotFound();
-    }
-
     public function test_auto_respond_job_respects_per_conversation_concurrency_lock(): void
     {
         config([
@@ -487,13 +341,9 @@ class EvolutionCompletionTest extends TestCase
             'message_type' => 'text',
         ]);
 
-        $aiMock = $this->createMock(AIService::class);
-        $aiMock->expects($this->once())->method('gerarMensagem')->willReturn('Olá! Como posso ajudar?');
-        $this->app->instance(AIService::class, $aiMock);
-
+        // Outside prospecting nobody is answered by the bot: the job hands the contact to a person.
         $waMock = $this->createMock(WhatsAppService::class);
-        $waMock->method('typing')->willReturn(false);
-        $waMock->expects($this->once())->method('sendTextMessage')->willReturn(['success' => true, 'data' => ['id' => 'msg_lock_1', 'status' => 'sent']]);
+        $waMock->expects($this->never())->method('sendTextMessage');
         $this->app->instance(WhatsAppService::class, $waMock);
 
         $tenants = app(\App\Services\Tenancy\TenantContext::class);
@@ -502,27 +352,26 @@ class EvolutionCompletionTest extends TestCase
         $this->assertTrue($heldLock->get());
 
         try {
-            // While lock is held, concurrent job must skip cleanly without calling AI or sending WhatsApp.
+            // While the lock is held, a concurrent job must skip cleanly.
             (new \App\Jobs\AutoRespondJob($conversation, 'Oi, tudo bem?', $message->id))->handle(
                 app(AIService::class),
                 app(WhatsAppService::class),
                 app(\App\Services\Prospecting\OutreachService::class),
-                app(\App\Services\Agenda\MeetingService::class),
-                app(\App\Services\Agenda\AvailabilityService::class),
                 $tenants,
             );
         } finally {
+            $this->assertSame(0, \App\Models\HandoffCase::count());
             $heldLock->release();
         }
 
-        // Once lock is released, job executes normally exactly once.
+        // Once the lock is released, the job runs.
         (new \App\Jobs\AutoRespondJob($conversation, 'Oi, tudo bem?', $message->id))->handle(
             app(AIService::class),
             app(WhatsAppService::class),
             app(\App\Services\Prospecting\OutreachService::class),
-            app(\App\Services\Agenda\MeetingService::class),
-            app(\App\Services\Agenda\AvailabilityService::class),
             $tenants,
         );
+
+        $this->assertSame(1, \App\Models\HandoffCase::count());
     }
 }

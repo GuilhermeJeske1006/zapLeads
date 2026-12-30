@@ -181,8 +181,7 @@ class AgentRouterTest extends TestCase
         $this->assertTrue($lock->get());
 
         (new AutoRespondJob($conversation, 'Oi'))->handle(
-            app(\App\Services\AIService::class), app(\App\Services\WhatsAppService::class), app(\App\Services\Prospecting\OutreachService::class),
-            app(\App\Services\Agenda\MeetingService::class), app(\App\Services\Agenda\AvailabilityService::class), $tenants,
+            app(\App\Services\AIService::class), app(\App\Services\WhatsAppService::class), app(\App\Services\Prospecting\OutreachService::class), $tenants,
         );
 
         Bus::assertDispatched(AutoRespondJob::class);

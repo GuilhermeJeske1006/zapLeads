@@ -8,14 +8,12 @@ use App\Models\Empresa;
 use App\Models\Message;
 use App\Models\ScheduledCallback;
 use App\Notifications\ContactWentSilent;
-use App\Services\Agenda\MeetingService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
 
 /**
  * The contact stopped answering in the middle of a conversation: after a few minutes the bot asks
- * whether they are still there, later the owner and the sellers are told by e-mail. Only a question
+ * whether they are still there, later the owner is told by e-mail. Only a question
  * of the bot is watched, and anything written afterwards (by either side) ends the watch.
  * Driven by the scheduler (conversations:silence), so it survives restarts.
  */
@@ -34,8 +32,6 @@ class SilenceFollowUp
     private const NUDGE_EVERY_HOURS = 24;
 
     private const ALERT_EVERY_HOURS = 12;
-
-    public function __construct(private readonly MeetingService $meetings) {}
 
     /** A reply of the bot went out: watched only when it asks something. */
     public function watch(Conversation $conversation, Message $reply): void
@@ -78,20 +74,17 @@ class SilenceFollowUp
         $minutes = (int) $conversation->silencio_desde->diffInMinutes(now());
         $done = 0;
 
-        // A prospect who goes quiet is not chased nor reported, except while choosing a time.
-        $commercial = !config('prospecting.silence_commercial') && $this->isProspect($conversation);
-        // A playbook's only take-ups are its cadence; it offers no times either.
-        if (($commercial && !$this->choosingTime($conversation))
-            || ($this->isProspect($conversation) && ProspectingPlaybook::forConversation($conversation))) {
+        // A prospect who goes quiet is not chased nor reported; a playbook's only take-ups are its cadence.
+        if ($this->isProspect($conversation)
+            && (!config('prospecting.silence_commercial') || ProspectingPlaybook::forConversation($conversation))) {
             $this->stop($conversation);
 
             return 0;
         }
 
-        $nudgeAfter = $commercial ? 60 * (int) config('prospecting.silence_choosing_time_hours') : $empresa->silencio_cutucar_min;
-        $nudgeExpires = $commercial ? 12 * 60 : self::NUDGE_EXPIRES_MIN;
+        $nudgeAfter = $empresa->silencio_cutucar_min;
         $nudged = $conversation->silencio_cutucado_em?->gt(now()->subHours(self::NUDGE_EVERY_HOURS)) ?? false;
-        $nudgePending = $nudgeAfter > 0 && !$nudged && $minutes < $nudgeAfter + $nudgeExpires;
+        $nudgePending = $nudgeAfter > 0 && !$nudged && $minutes < $nudgeAfter + self::NUDGE_EXPIRES_MIN;
 
         if ($nudgePending && $minutes >= $nudgeAfter && $this->mayNudge($conversation)) {
             $this->nudge($conversation);
@@ -99,7 +92,7 @@ class SilenceFollowUp
             $done++;
         }
 
-        $alertAfter = $commercial ? 0 : $empresa->silencio_avisar_min;
+        $alertAfter = $empresa->silencio_avisar_min;
         $alerted = $conversation->silencio_avisado_em?->gt(now()->subHours(self::ALERT_EVERY_HOURS)) ?? false;
         $alertPending = $alertAfter > 0 && !$alerted && $minutes < $alertAfter + self::ALERT_EXPIRES_MIN;
 
@@ -130,7 +123,7 @@ class SilenceFollowUp
         }
 
         $lead = $conversation->lead;
-        if ($lead && ($lead->isOptedOut() || $lead->status === 'descartado' || $this->meetings->upcoming($lead))) {
+        if ($lead && ($lead->isOptedOut() || $lead->status === 'descartado')) {
             return false;
         }
 
@@ -144,12 +137,6 @@ class SilenceFollowUp
     {
         return in_array($conversation->lead?->source, ['internet', 'manual'], true)
             && !$conversation->whatsappChannel?->isOfficial();
-    }
-
-    /** The bot offered times and is waiting for the contact to pick one. */
-    private function choosingTime(Conversation $conversation): bool
-    {
-        return $conversation->etapa_bot === 'convite' && (bool) $conversation->empresa?->agenda_ativa;
     }
 
     private function mayNudge(Conversation $conversation): bool
@@ -204,13 +191,6 @@ class SilenceFollowUp
             ->afterCommit();
 
         $empresa->user?->notify($notification);
-
-        $emails = $empresa->sellers()->active()->whereNotNull('email')->pluck('email')
-            ->reject(fn (string $email) => $email === '' || $email === $empresa->user?->email)
-            ->unique();
-        foreach ($emails as $email) {
-            Notification::route('mail', $email)->notify($notification);
-        }
 
         $conversation->update(['silencio_avisado_em' => now()]);
     }

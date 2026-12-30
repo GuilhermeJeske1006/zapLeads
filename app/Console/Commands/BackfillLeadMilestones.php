@@ -4,7 +4,6 @@ namespace App\Console\Commands;
 
 use App\Models\Lead;
 use App\Models\LeadMilestone;
-use App\Observers\MeetingMilestoneObserver;
 use Illuminate\Console\Command;
 
 class BackfillLeadMilestones extends Command
@@ -34,7 +33,6 @@ class BackfillLeadMilestones extends Command
                         LeadMilestone::record($lead, 'responderam', $attempt->responded_at);
                     }
                 });
-                $lead->meetings()->each(fn ($meeting) => (new MeetingMilestoneObserver)->saved($meeting));
             });
 
         return self::SUCCESS;

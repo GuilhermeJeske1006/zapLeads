@@ -7,8 +7,6 @@ use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\OutreachDraft;
 use App\Models\WhatsAppChannel;
-use App\Services\Agenda\AvailabilityService;
-use App\Services\Agenda\MeetingService;
 use App\Services\Autopilot\OperationControl;
 use App\Services\Autopilot\OperationHealth;
 use App\Services\Prospecting\OutreachException;
@@ -26,7 +24,7 @@ class OperationSelfTest extends Command
 {
     protected $signature = 'operations:self-test';
 
-    protected $description = 'Exercise send, agenda, human handoff and pause in an isolated simulator';
+    protected $description = 'Exercise send, human handoff and pause in an isolated simulator';
 
     public function handle(SimulatorSandbox $sandbox, OperationHealth $health): int
     {
@@ -41,7 +39,7 @@ class OperationSelfTest extends Command
                 // Any unexpected Laravel HTTP request fails instead of touching a provider.
                 Http::preventStrayRequests();
                 $id = DB::table('users')->insertGetId(['name' => 'Self test', 'email' => 'probe@sandbox.invalid', 'password' => Str::random(40)]);
-                $empresa = Empresa::create(['user_id' => $id, 'nome' => 'Sandbox', 'agenda_ativa' => true, 'bot_ativo' => true])->fresh();
+                $empresa = Empresa::create(['user_id' => $id, 'nome' => 'Sandbox', 'bot_ativo' => true])->fresh();
                 $channel = WhatsAppChannel::create([
                     'empresa_id' => $empresa->id, 'nome' => 'Sandbox', 'numero' => '+5547900000000',
                     'provider' => 'wuzapi', 'provider_account_id' => 'sandbox', 'provider_token' => 'sandbox',
@@ -66,9 +64,6 @@ class OperationSelfTest extends Command
                 $checks['human_handoff'] = ! $conversation->botMayReply();
                 $conversation->returnToBot();
                 $checks['human_resume'] = $conversation->botMayReply();
-                $slot = app(AvailabilityService::class)->freeSlots($empresa)[0] ?? null;
-                $meeting = $slot ? app(MeetingService::class)->book($lead->fresh(), $slot->format('Y-m-d H:i'), $conversation) : null;
-                $checks['meeting'] = $meeting !== null;
                 app(OperationControl::class)->pause($empresa);
                 $checks['pause'] = ! $conversation->fresh()->botMayReply();
             });
@@ -81,7 +76,7 @@ class OperationSelfTest extends Command
             config(['simulator.path' => $previous]);
             Http::swap($previousHttp);
         }
-        $passed = count($checks) === 6 && ! in_array(false, $checks, true);
+        $passed = count($checks) === 5 && ! in_array(false, $checks, true);
         $health->beat('self-test', ['passed' => $passed, 'checks' => $checks]);
         $this->line(json_encode(['passed' => $passed, 'checks' => $checks], JSON_THROW_ON_ERROR));
 

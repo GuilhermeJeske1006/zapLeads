@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use App\Services\WhiteLabel\BrandContext;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,8 +20,6 @@ class RegisteredUserController extends Controller
      */
     public function create(): View
     {
-        $this->refuseOnTenantDomain();
-
         return view('onboarding.register');
     }
 
@@ -33,8 +30,6 @@ class RegisteredUserController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
-        $this->refuseOnTenantDomain();
-
         $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:'.User::class],
@@ -52,11 +47,5 @@ class RegisteredUserController extends Controller
         Auth::login($user);
 
         return redirect(route('onboarding.empresa'));
-    }
-
-    /** One empresa's own domain is not a public sign-up for new empresas. */
-    private function refuseOnTenantDomain(): void
-    {
-        abort_if(app(BrandContext::class)->domain()?->empresa_id !== null, 404);
     }
 }

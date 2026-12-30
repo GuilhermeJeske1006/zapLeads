@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\AgendaFeedController;
 use App\Http\Controllers\AutopilotController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmpresaController;
@@ -8,13 +7,10 @@ use App\Http\Controllers\LangController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProspectingController;
-use App\Http\Controllers\PublicCatalogoController;
 use App\Http\Controllers\WebhookController;
-use App\Http\Controllers\ProdutosController;
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Admin\CostsController as AdminCostsController;
 use App\Http\Controllers\Admin\OperationsController as AdminOperationsController;
-use App\Http\Controllers\BrandPanelController;
 use App\Http\Controllers\TenantOperationsController;
 use App\Http\Controllers\TenantSwitchController;
 use App\Livewire\Onboarding\EmpresaStep;
@@ -24,21 +20,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/operations/health', \App\Http\Controllers\OperationHealthController::class)
     ->middleware('throttle:60,1')->name('operations.health');
 
-// Public minimal white-label configuration for the current verified hostname
-Route::get('/brand-config', fn (\App\Services\WhiteLabel\BrandContext $brand) => response()->json($brand->publicConfig()))
-    ->name('brand.config');
-
 Route::get('/lang/{locale}', [LangController::class, 'switch'])->name('lang.switch');
-
-// Calendar subscription (no auth: calendar apps can't log in; the token in the URL is the credential)
-Route::get('/agenda/{token}.ics', AgendaFeedController::class)
-    ->where('token', '[A-Za-z0-9]{40}')
-    ->middleware('throttle:60,1')
-    ->name('agenda.feed');
-
-// Public catalog
-Route::get('/loja/{slug}', [PublicCatalogoController::class, 'show'])->name('catalogo.show');
-Route::post('/loja/{slug}/lead', [PublicCatalogoController::class, 'capturarLead'])->name('catalogo.lead');
 
 // Opt-in page: the contact authorizes being approached on WhatsApp (permission source "landing")
 Route::get('/autorizar/{slug}', [\App\Http\Controllers\OptInController::class, 'show'])->name('optin.show');
@@ -64,12 +46,6 @@ Route::post('/webhook/whatsapp-cloud', [WebhookController::class, 'whatsappCloud
     ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
     ->name('webhook.whatsapp_cloud');
 
-// Veddi events for the post-sale journey (no CSRF, no auth — HMAC X-Veddi-Signature per empresa token)
-Route::post('/webhook/veddi/{token}', \App\Http\Controllers\VeddiWebhookController::class)
-    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
-    ->middleware('throttle:120,1')
-    ->name('webhook.veddi');
-
 // Breeze auth routes
 require __DIR__ . '/auth.php';
 
@@ -92,13 +68,12 @@ Route::middleware('auth')->group(function () {
 });
 
 // Authenticated app routes (com middleware onboarding)
-Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(function () {
+Route::middleware(['auth', 'set.locale', 'onboarding'])->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::get('/empresa', [EmpresaController::class, 'edit'])->name('empresa.edit');
     Route::put('/empresa', [EmpresaController::class, 'update'])->name('empresa.update');
 
-    Route::get('/produtos', [ProdutosController::class, 'index'])->name('produtos.index');
 
     Route::get('/chat', function (\Illuminate\Http\Request $request, \App\Services\Tenancy\TenantContext $tenants) {
         $user = $request->user();
@@ -111,18 +86,7 @@ Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(
     Route::get('/leads', [LeadController::class, 'index'])->name('leads.index');
     Route::get('/prospeccao', [ProspectingController::class, 'index'])->name('prospeccao.index');
     Route::get('/piloto', [AutopilotController::class, 'index'])->name('piloto.index');
-    Route::get('/calendario', function (\Illuminate\Http\Request $request, \App\Services\Tenancy\TenantContext $tenants) {
-        $user = $request->user();
-        if (!($tenants->empresa() ?? $user?->resolvedEmpresa()) && $user?->isMasterAdmin()) {
-            return redirect()->route('admin.operations.index');
-        }
-
-        return view('agenda.index');
-    })->name('agenda.index');
     Route::get('/atendimento/casos', fn () => view('handoff.index'))->name('handoff.index');
-    Route::get('/calendario/google/conectar', [\App\Http\Controllers\GoogleCalendarController::class, 'connect'])->name('agenda.google.connect');
-    Route::get('/calendario/google/retorno', [\App\Http\Controllers\GoogleCalendarController::class, 'callback'])->name('agenda.google.callback');
-
     Route::post('/tenant/switch', TenantSwitchController::class)->name('tenant.switch');
 
     Route::get('/operacoes', [TenantOperationsController::class, 'index'])->name('tenant.operations.index');
@@ -137,9 +101,6 @@ Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(
         abort_unless($empresa && $access->canOperateTenant($user, $empresa), 403);
 
         $requestedTab = $request->query('tab');
-        if (in_array($requestedTab, ['agentes', 'workflows', 'integracoes', 'templates'], true)) {
-            abort(403);
-        }
 
         $tab = in_array($requestedTab, ['conhecimento', 'membros', 'operacoes'], true)
             ? (string) $requestedTab
@@ -162,27 +123,18 @@ Route::middleware(['auth', 'set.locale', 'onboarding', 'domain.access'])->group(
     })->name('simulador.index');
 });
 
-// Brand Admin panel (strictly scoped to the authorized brand)
-Route::middleware(['auth', 'set.locale', 'domain.access'])->prefix('marca')->name('brand.')->group(function () {
-    Route::get('/{brand}/painel', [BrandPanelController::class, 'index'])->name('panel.index');
-});
-
 // Admin (superadmin / master admin only)
-Route::middleware(['auth', 'set.locale', 'master.admin', 'domain.access'])->prefix('admin')->name('admin.')->group(function () {
+Route::middleware(['auth', 'set.locale', 'master.admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/', fn () => redirect()->route('admin.operations.index'))->name('index');
     Route::get('/custos', [AdminCostsController::class, 'index'])->name('costs.index');
     Route::get('/custos/exportar', [AdminCostsController::class, 'exportCsv'])->name('costs.export');
     Route::get('/operacoes', [AdminOperationsController::class, 'index'])->name('operations.index');
-    Route::get('/agentes', [AdminOperationsController::class, 'agentsHub'])->name('agents.index');
     Route::post('/operacoes/kill-switch', [AdminOperationsController::class, 'toggleKillSwitch'])->name('operations.kill-switch');
     Route::post('/operacoes/fila/recuperar', [AdminOperationsController::class, 'recoverQueue'])->name('operations.queue-recover');
     Route::post('/operacoes/quotas', [AdminOperationsController::class, 'updateQuota'])->name('operations.quotas.update');
-    Route::post('/operacoes/empresas/provisionar', [AdminOperationsController::class, 'provisionTenant'])->name('operations.tenants.provision');
     Route::get('/empresas', [AdminOperationsController::class, 'tenants'])->name('tenants.index');
-    Route::get('/empresas/nova', [AdminOperationsController::class, 'createTenant'])->name('tenants.create');
     Route::put('/empresas/{empresa}', [EmpresaController::class, 'updateFromAdmin'])->name('tenants.update');
     Route::post('/empresas/{empresa}/status', [AdminOperationsController::class, 'toggleTenantActive'])->name('tenants.status');
     Route::delete('/empresas/{empresa}', [AdminOperationsController::class, 'destroyTenant'])->name('tenants.destroy');
     Route::get('/empresas/{empresa}/plataforma', [AdminOperationsController::class, 'tenantStudio'])->name('tenants.studio');
-    Route::get('/dominios', fn () => view('admin.domains.index'))->name('domains.index');
 });

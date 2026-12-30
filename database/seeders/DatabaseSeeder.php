@@ -6,7 +6,6 @@ use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\Message;
-use App\Models\Produto;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -40,20 +39,6 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
-        $produtos = [
-            ['nome' => 'Produto Premium A', 'preco' => 149.90, 'descricao' => 'Produto de alta qualidade.'],
-            ['nome' => 'Produto Essencial B', 'preco' => 79.90, 'descricao' => 'Perfeito para o dia a dia.'],
-            ['nome' => 'Kit Completo C', 'preco' => 299.00, 'descricao' => 'Kit com tudo que você precisa.'],
-            ['nome' => 'Produto Básico D', 'preco' => 39.90, 'descricao' => 'Ótima relação custo-benefício.'],
-        ];
-
-        foreach ($produtos as $i => $prod) {
-            Produto::firstOrCreate(
-                ['empresa_id' => $empresa->id, 'nome' => $prod['nome']],
-                [...$prod, 'empresa_id' => $empresa->id, 'ordem' => $i, 'ativo' => true]
-            );
-        }
-
         $leadData = [
             ['nome' => 'João Silva', 'telefone' => '11988880001', 'lat' => -23.5480, 'lon' => -46.6350, 'score' => 92],
             ['nome' => 'Maria Santos', 'telefone' => '11988880002', 'lat' => -23.5600, 'lon' => -46.6400, 'score' => 75],
@@ -81,7 +66,7 @@ class DatabaseSeeder extends Seeder
             );
 
             if ($conv->messages()->count() === 0) {
-                $msg = 'Olá! Vi o catálogo e quero saber mais.';
+                $msg = 'Olá! Quero saber mais.';
                 Message::create([
                     'conversation_id' => $conv->id,
                     'sender' => 'lead',
@@ -94,6 +79,5 @@ class DatabaseSeeder extends Seeder
 
         $this->command->info('Seed completo!');
         $this->command->info('Login: admin@catalogo.test / password');
-        $this->command->info('Catálogo público: /loja/loja-demo');
     }
 }

@@ -34,7 +34,7 @@ class LeadMessenger
      */
     public function send(Lead $lead, string $text, ?string $imageUrl = null, ?Conversation $conversation = null, ?\Closure $beforeDispatch = null, string $purpose = 'prospecting'): string
     {
-        if (!in_array($purpose, ['prospecting', 'callback', 'meeting_reminder', 'journey_follow_up'], true)) {
+        if (!in_array($purpose, ['prospecting', 'callback', 'journey_follow_up'], true)) {
             throw new \InvalidArgumentException('Unsupported automatic message purpose');
         }
         if ($lead->empresa()->value('operacao_pausada_at')) {

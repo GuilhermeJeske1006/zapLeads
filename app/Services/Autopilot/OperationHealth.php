@@ -61,14 +61,6 @@ class OperationHealth
             'stale_webhooks' => WhatsAppChannel::where('ativo', true)
                 ->where(fn ($q) => $q->whereNull('ultimo_webhook_em')->orWhere('ultimo_webhook_em', '<', $cutoff))
                 ->count(),
-            'calendar_sync_failed' => \App\Models\Meeting::scheduled()->where('ends_at', '>', now())
-                ->where('sync_status', \App\Models\Meeting::SYNC_FAILED)->count(),
-            'calendar_disconnected' => \App\Models\CalendarConnection::where('status', '!=', \App\Models\CalendarConnection::ATIVO)->count(),
-            'veddi_webhook_rejected' => \App\Http\Controllers\VeddiWebhookController::rejectedRecently(),
-            'integration_events_failed' => \App\Models\IntegrationEvent::where('status', \App\Models\IntegrationEvent::FAILED)
-                ->where('created_at', '>', now()->subDay())->count(),
-            'integration_events_stuck' => \App\Models\IntegrationEvent::where('status', \App\Models\IntegrationEvent::RECEIVED)
-                ->where('created_at', '<', now()->subMinutes(30))->count(),
         ];
     }
 }

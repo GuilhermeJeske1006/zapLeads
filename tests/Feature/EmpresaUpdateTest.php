@@ -92,10 +92,6 @@ class EmpresaUpdateTest extends TestCase
             ->assertSee('--panel-background: color-mix(in srgb, #f7c327 16%', false)
             ->assertSee('--font-inter: Georgia, ui-serif, serif', false);
 
-        $this->get('/brand-config')->assertOk()
-            ->assertJson(['primary_color' => '#16a34a'])
-            ->assertDontSee($empresa->logo);
-
         $other = Empresa::create(['user_id' => User::factory()->create()->id, 'nome' => 'Outra']);
         EmpresaUser::create([
             'empresa_id' => $other->id, 'user_id' => $this->user->id, 'role' => EmpresaUser::ROLE_OPERATOR,

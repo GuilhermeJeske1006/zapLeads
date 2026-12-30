@@ -16,8 +16,7 @@ class BootstrapOperations extends Command
 {
     protected $signature = 'operations:bootstrap
         {--empresa= : Empresa ID to activate right away}
-        {--full-auto : Enable full hands-free mode (auto-send, referral auto-send, bot return, meeting auto-close, owner WhatsApp)}
-        {--calendar-url= : Optional iCal URL to link the owner as an active seller calendar on full-auto}
+        {--full-auto : Enable full hands-free mode (auto-send, referral auto-send, bot return, owner WhatsApp)}
         {--skip-self-test : Skip the synthetic self-test run}
         {--strict : Return non-zero exit code if any runtime readiness check is unhealthy}';
 
@@ -69,11 +68,7 @@ class BootstrapOperations extends Command
             }
 
             try {
-                $control->activate(
-                    $empresa,
-                    fullAuto: (bool) $this->option('full-auto'),
-                    ownerCalendarUrl: $this->option('calendar-url') ? (string) $this->option('calendar-url') : null,
-                );
+                $control->activate($empresa, fullAuto: (bool) $this->option('full-auto'));
                 $mode = $this->option('full-auto') ? 'full-auto (hands-free)' : 'standard';
                 $this->info("Empresa #{$empresa->id} ({$empresa->nome}) activated in {$mode} mode.");
             } catch (ValidationException $e) {

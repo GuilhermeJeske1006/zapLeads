@@ -15,7 +15,6 @@ Schedule::command('whatsapp:check-channels')->hourly()->withoutOverlapping();
 // Autopilot: queues the day's first messages and searches for more leads (empresas that turned it on).
 Schedule::command('autopilot:run')->everyTenMinutes()->withoutOverlapping();
 
-Schedule::command('meetings:remind')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('messages:reconcile-unknown')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('callbacks:send')->everyMinute()->withoutOverlapping();
 Schedule::command('conversations:silence')->everyMinute()->withoutOverlapping();
@@ -39,17 +38,8 @@ Schedule::command('autopilot:supervise')->everyFiveMinutes()->withoutOverlapping
 Schedule::command('opportunities:reconcile')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('journey:run')->everyMinute()->withoutOverlapping();
 Schedule::command('handoff:escalate')->everyTenMinutes()->withoutOverlapping();
-Schedule::command('integration:retry')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('operations:digest')->hourly()->withoutOverlapping();
 Schedule::command('operations:self-test')->dailyAt('05:15')->withoutOverlapping();
 Schedule::command('operations:prune')->dailyAt('04:45')->withoutOverlapping();
 
-// White-label custom domains: checks DNS ownership drift and TLS renewal without takeover risk.
-Schedule::command('domains:refresh')->hourly()->withoutOverlapping()
-    ->when(fn () => (bool) config('domains.enabled'));
-
-// Versioned workflows (waiting resume_at) and knowledge document retention policy.
-Schedule::command('workflows:resume-due')->everyMinute()->withoutOverlapping();
-Schedule::call(fn () => app(\App\Services\Tools\ToolExecutor::class)->recoverInterrupted())
-    ->name('tools:recover-interrupted')->everyMinute()->withoutOverlapping();
 Schedule::command('knowledge:purge-expired')->dailyAt('04:40')->withoutOverlapping();

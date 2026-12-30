@@ -4,7 +4,6 @@ namespace App\Services\Agents;
 
 use App\Models\Agent;
 use App\Models\AgentRun;
-use App\Models\AgencyProject;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\UsageRecord;
@@ -77,12 +76,6 @@ class ProspectingAgentAdapter
 
             if ($conversation->whatsappChannel?->agent_id) {
                 $this->policy->auditBlock($conversation, 'channel_agent_required');
-
-                return null;
-            }
-
-            if (AgencyProject::where('empresa_id', $empresa->id)->where('status', AgencyProject::PILOT)->exists()) {
-                $this->policy->auditBlock($conversation, 'pilot_legacy_disabled');
 
                 return null;
             }

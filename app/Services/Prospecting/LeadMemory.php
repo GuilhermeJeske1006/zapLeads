@@ -4,7 +4,6 @@ namespace App\Services\Prospecting;
 
 use App\Models\Conversation;
 use App\Models\Lead;
-use App\Models\Meeting;
 use App\Models\Message;
 use App\Models\OutreachDraft;
 use App\Models\ScheduledCallback;
@@ -74,8 +73,6 @@ final class LeadMemory
 
         $events = array_filter([
             ...self::sentEvents($lead, $when),
-            ...$lead->meetings()->orderBy('starts_at')->limit(5)->get()->map(
-                fn (Meeting $m) => "reunião de {$when($m->starts_at)}: {$m->status}")->all(),
             ...ScheduledCallback::where('lead_id', $lead->id)->latest('id')->limit(3)->get()->map(
                 fn (ScheduledCallback $c) => 'retorno combinado' . ($c->due_at ? " para {$when($c->due_at)}" : '') . ": {$c->status}")->all(),
         ]);

@@ -6,7 +6,6 @@ use App\Models\ContactPermission;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Services\Prospecting\ContactPermissionService;
-use App\Services\WhiteLabel\BrandContext;
 use App\Support\Phone;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -95,18 +94,9 @@ class OptInController extends Controller
         return __('autonomy.optin_marketing', ['empresa' => $empresa->nome], $empresa->locale ?: 'pt_BR');
     }
 
-    /** Same rule as the catalog: active empresa, and a custom domain only serves its own. */
+    /** Only an active empresa has a public page. */
     private function empresa(string $slug): Empresa
     {
-        $empresa = Empresa::where('slug', $slug)->where('ativo', true)->firstOrFail();
-        $domain = app(BrandContext::class)->domain();
-
-        if ($domain !== null) {
-            abort_unless($domain->empresa_id !== null
-                ? (int) $domain->empresa_id === (int) $empresa->id
-                : (int) $domain->brand_id === (int) $empresa->brand_id, 404);
-        }
-
-        return $empresa;
+        return Empresa::where('slug', $slug)->where('ativo', true)->firstOrFail();
     }
 }

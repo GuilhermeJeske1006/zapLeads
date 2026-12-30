@@ -13,7 +13,6 @@ class AuditLog extends Model
 
     protected $fillable = [
         'empresa_id',
-        'brand_id',
         'actor_user_id',
         'actor_role',
         'action',
@@ -44,11 +43,6 @@ class AuditLog extends Model
     public function empresa(): BelongsTo
     {
         return $this->belongsTo(Empresa::class);
-    }
-
-    public function brand(): BelongsTo
-    {
-        return $this->belongsTo(Brand::class);
     }
 
     public function actor(): BelongsTo

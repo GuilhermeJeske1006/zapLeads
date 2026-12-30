@@ -30,7 +30,7 @@ final class VeddiQuote
         }
         $monthly = (int) $base[1] + ($count - 1) * (int) $base[2];
         $items = ["plano base para {$count} filiais"];
-        foreach (['PDV', 'Fiscal'] as $name) {
+        foreach (['PDV', 'Fiscal', 'Financeiro'] as $name) {
             $key = strtolower($name);
             if (!preg_match("/\\b{$key}\\b/", $input)) {
                 continue;
