@@ -22,6 +22,7 @@ use App\Notifications\ProspectNeedsYou;
 use App\Services\Costs\UsageMeter;
 use App\Services\Prospecting\ContactPermissionService;
 use App\Services\Prospecting\ContactRoleReader;
+use App\Services\Prospecting\ConversationActions;
 use App\Services\Prospecting\FollowUpCadence;
 use App\Services\Prospecting\LeadAssignmentService;
 use App\Services\Prospecting\OutreachService;
@@ -32,6 +33,7 @@ use App\Services\WhatsApp\WhatsAppCloudProvider;
 use App\Support\AutomaticReply;
 use App\Support\Phone;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -156,12 +158,13 @@ class InboundMessageService
         app(ContactTypingTracker::class)->clearForConversation($conversation);
         broadcast(new NewMessageReceived($message, $conversation));
 
-        // A hidden number can't be matched to a lead.
+        // Their WhatsApp answering by itself is not a reply: the follow-ups go on. A hidden number
+        // only answers for the lead its conversation already belongs to.
+        if (!$channel->isManual() && !AutomaticReply::is($text)) {
+            $this->outreach->markReplied($empresa->id, $conversation->telefone_e164, $conversation->lead_id);
+        }
+        // A hidden number can't be matched to a lead by phone.
         if (!$channel->isManual() && $conversation->telefone_e164) {
-            // Their WhatsApp answering by itself is not a reply: the follow-ups go on.
-            if (!AutomaticReply::is($text)) {
-                $this->outreach->markReplied($empresa->id, $conversation->telefone_e164, $conversation->lead_id);
-            }
             $this->claimLeads($channel, $conversation->telefone_e164);
             $this->recordInitiated($channel, $conversation);
         }
@@ -306,17 +309,16 @@ class InboundMessageService
             $this->learnWhoTheOwnerIs($message);
             $this->readWhoAnswers($conversation);
             $this->scheduleMemory($conversation);
+            $this->alertPurchaseIntent($message);
         }
 
         // Passed to a person and writing again: they are told once that the person knows.
         if ($dispatchAutoReply && !$optedOut && $conversation->automation_mode === 'awaiting_human' && $this->isBotActiveNow($empresa)) {
-            [$min, $max] = $empresa->replyDelayRangeSeconds();
-            AcknowledgeHandoverJob::dispatch($message->id)->delay(now()->addSeconds(random_int($min, $max)));
+            AcknowledgeHandoverJob::dispatch($message->id)->delay(now()->addSeconds($empresa->randomReplyDelaySeconds()));
         }
 
         if ($dispatchAutoReply && !$optedOut && $empresa->bot_ativo && $conversation->botMayReply()) {
-            [$min, $max] = $empresa->replyDelayRangeSeconds();
-            $delay = random_int($min, $max);
+            $delay = $empresa->randomReplyDelaySeconds();
 
             if ($this->isBotActiveNow($empresa)) {
                 AutoRespondJob::dispatch($conversation, (string) $message->message, $message->id)->delay(now()->addSeconds($delay));
@@ -347,6 +349,26 @@ class InboundMessageService
             $this->referrals->learnFrom($message);
         } catch (\Throwable $e) {
             Log::warning('Referral check of an inbound message failed', ['message_id' => $message->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** "Quero contratar" reaches the owner by e-mail, once a day per conversation. Never fails the job. */
+    private function alertPurchaseIntent(Message $message): void
+    {
+        try {
+            $conversation = $message->conversation;
+            $text = (string) $message->message;
+            if (AutomaticReply::is($text) || !ConversationActions::wantsToBuy($text)
+                || !($lead = ContactRoleReader::leadOf($conversation))) {
+                return;
+            }
+            $empresa = $conversation->empresa;
+            if ($empresa->user && Cache::add("prospect_purchase:{$conversation->id}", true, now()->addDay())) {
+                $empresa->user->notify((new ProspectNeedsYou($lead, ProspectNeedsYou::PURCHASE, conversationId: $conversation->id))
+                    ->locale($empresa->locale ?: 'pt_BR'));
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Purchase intent not notified', ['message_id' => $message->id, 'error' => $e->getMessage()]);
         }
     }
 

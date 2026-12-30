@@ -32,6 +32,17 @@ As integrações usam ferramentas associadas à empresa. Configure credenciais p
 
 No Estúdio do superadmin, descreva um agente, fluxo, integração, ferramenta, base de conhecimento ou campo personalizado. Digite, use o ditado quando disponível no navegador ou anexe um áudio. Revise a transcrição e gere a prévia para preencher o formulário. Salve o agente ou fluxo como rascunho. Integrações e ferramentas geradas são salvas pausadas, com credenciais preenchidas no formulário de integração. Anexos de áudio usam o provedor configurado em `TRANSCRIPTION_PROVIDER`.
 
+## Números de suporte e vendas sem bot
+
+1. Em **Minha Empresa**, abra **Conectar WhatsApp**. Cadastre cada número em um canal próprio.
+2. Antes de conectar, escolha **Suporte (manual)** ou **Vendas (manual)**. Use **Prospecção (bot)** no terceiro número. Vendas é o contato principal da empresa e recebe os encaminhamentos comerciais. Suporte recebe os casos técnicos.
+3. Em **Chat** (`/chat`), selecione o número e use **Não lidas** para ver as conversas pendentes de leitura. Abrir a conversa marca as mensagens como lidas.
+4. Responda pelo painel ou pelo celular vinculado via WuzAPI. Se o canal estiver desconectado, reconecte o mesmo número. O painel não troca o remetente por outro número.
+
+Cada canal manual mantém histórico separado, mesmo quando o contato escreve para vários números. A equipe pode deixar a mensagem sem resposta. O sistema não aciona agente, transcrição, prospecção nem confirmação automática nesses canais. Comandos explícitos de descadastro, como `SAIR`, mantêm o bloqueio da empresa. Para preservar o histórico, desative o canal quando deixar de usá-lo. Canais com histórico não podem alternar entre atendimento manual e automático.
+
+Para importar uma instância existente com `wuzapi:import`, informe `--funcao=suporte` ou `--funcao=vendas`. Sem a opção, o comando mantém a função de prospecção (`comercial`).
+
 ## Testes
 
 ```bash

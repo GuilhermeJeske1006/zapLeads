@@ -80,6 +80,28 @@ class PhoneTest extends TestCase
         $this->assertSame([], Phone::findIn('o cel dela é 99691-8841'), 'nobody to take it from');
     }
 
+    public function test_a_number_missing_a_digit_is_not_completed_into_a_strangers(): void
+    {
+        foreach (['47 99691-884', '4799691-884', '47 99691 884', '(47) 99691-884'] as $typo) {
+            $this->assertSame([], Phone::findIn("é {$typo}", 'BR', '+554733334444'), $typo);
+        }
+        // The old 8-digit form still gets its ninth digit.
+        foreach (['47 9691-8841', '(47) 9691 8841', '+55 47 9691-8841', '554796918841', '47 96918841'] as $old) {
+            $this->assertSame(['+5547996918841'], Phone::findIn("é {$old}", 'BR', '+554733334444'), $old);
+        }
+    }
+
+    public function test_a_run_of_digits_without_area_code_is_a_phone_only_when_written_as_one(): void
+    {
+        foreach (['pedido 20261230', 'protocolo 33221100', 'cep 30130000', 'pix 45999888', 'dia 2026-12-30'] as $text) {
+            $this->assertSame([], Phone::findIn($text, 'BR', '+554733334444'), $text);
+        }
+        foreach (['32221111', 'o fixo é 32221111', 'liga no 3222 1111'] as $text) {
+            $this->assertSame(['+554732221111'], Phone::findIn($text, 'BR', '+554733334444'), $text);
+        }
+        $this->assertSame(['+5547996918841'], Phone::findIn('é o 996918841', 'BR', '+554733334444'));
+    }
+
     public function test_documents_dates_and_prices_are_not_phones(): void
     {
         $text = 'CPF 123.456.789-09, CNPJ 12.345.678/0001-90, CEP 89010-000 ou 89010000, R$ 1.500,00, dia 03/10/2026, pedido 4521';

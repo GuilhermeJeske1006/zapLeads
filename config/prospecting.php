@@ -13,7 +13,7 @@ return [
         'cnpj_receita', 'cnpj_receita_mei', 'web_research', 'indicacao', 'ponte_dono', 'manual',
     ],
     // Version of the legitimate interest assessment the empresa confirms: change it with the text.
-    'legitimate_interest_version' => env('LEGITIMATE_INTEREST_VERSION', '2026-12-v1'),
+    'legitimate_interest_version' => env('LEGITIMATE_INTEREST_VERSION', '2026-12-v2'),
     // Version of the text shown on /autorizar/{slug}: change it whenever the text changes.
     'optin_text_version' => env('OPTIN_TEXT_VERSION', '2026-12-v1'),
     'human_response_hours' => 4,

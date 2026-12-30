@@ -201,6 +201,20 @@ class OutreachServiceTest extends TestCase
         $this->deliver($message, fn (Request $request) => $request['Body'] === 'Oi! Posso te mandar um vídeo de 1 minuto?');
     }
 
+    public function test_automatic_outreach_waits_before_first_send_and_between_contacts(): void
+    {
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-02 10:00', 'America/Sao_Paulo')->utc());
+        $channel = $this->channel($this->empresa);
+        $previous = now();
+        foreach (['+5547992801001', '+5547992801002'] as $phone) {
+            $draft = $this->outreach()->approve($this->draft($this->lead($phone), channel: $channel));
+            $seconds = $previous->diffInSeconds($draft->scheduled_for, false);
+            $this->assertGreaterThanOrEqual(120, $seconds);
+            $this->assertLessThanOrEqual(300, $seconds);
+            $previous = $draft->scheduled_for;
+        }
+    }
+
     public function test_new_contacts_are_distributed_in_proportion_to_daily_capacity(): void
     {
         $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-02 10:00', 'America/Sao_Paulo'));

@@ -10,8 +10,9 @@ use Illuminate\Notifications\Notification;
 use Illuminate\Support\Str;
 
 /**
- * Tells the empresa's owner the bot got a prospect to a point that needs a person: a meeting was
- * agreed (its time still to be confirmed) or the conversation has to be taken over.
+ * Tells the empresa's owner a prospect got to a point that needs a person: a meeting was agreed
+ * (its time still to be confirmed), the conversation has to be taken over, or the contact said they
+ * want to sign up (the bot goes on; someone should see the sign-up through).
  */
 class ProspectNeedsYou extends Notification implements ShouldQueue
 {
@@ -20,6 +21,8 @@ class ProspectNeedsYou extends Notification implements ShouldQueue
     public const MEETING = 'meeting';
 
     public const HUMAN = 'human';
+
+    public const PURCHASE = 'purchase';
 
     public function __construct(
         public readonly Lead $lead,

@@ -105,12 +105,24 @@ class Phone
      */
     public static function findIn(string $text, string $defaultRegion = 'BR', ?string $near = null): array
     {
+        return array_values(array_unique(array_column(self::mentionsIn($text, $defaultRegion, $near), 'e164')));
+    }
+
+    /**
+     * findIn(), with what was written around each number: since the number before it, and up to
+     * the next one.
+     *
+     * @return list<array{e164: string, before: string, after: string}>
+     */
+    public static function mentionsIn(string $text, string $defaultRegion = 'BR', ?string $near = null): array
+    {
         // Horizontal separators only: numbers on separate lines stay apart.
-        preg_match_all('/\+?\(?\d[\d \t().-]{6,20}\d/', $text, $matches);
+        preg_match_all('/\+?\(?\d[\d \t().-]{6,20}\d/', $text, $matches, PREG_OFFSET_CAPTURE);
 
         $home = self::util()->getCountryCodeForRegion(strtoupper($defaultRegion));
         $found = [];
-        foreach ($matches[0] as $raw) {
+        $end = 0;
+        foreach ($matches[0] as [$raw, $offset]) {
             $digits = preg_replace('/\D/', '', $raw);
             if (strlen($digits) < 8 || strlen($digits) > 15) {
                 continue;
@@ -120,14 +132,40 @@ class Phone
             if ($e164 !== null && !str_starts_with($raw, '+') && self::parse($e164, 'ZZ')?->getCountryCode() !== $home) {
                 $e164 = null;
             }
-
-            $e164 ??= strlen($digits) <= 9 ? self::inAreaOf($digits, $near) : null;
-            if ($e164 !== null) {
-                $found[] = $e164;
+            // A digit short ("99691-884") is a typo, not the old 8-digit form ("9691-8841"): adding
+            // the ninth digit would make it a stranger's number.
+            if ($e164 !== null && str_starts_with($e164, '+55') && strlen($e164) === 14
+                && !str_ends_with($digits, substr($e164, 3)) && !preg_match('/(?:\D\d{4}|\d{8,})$/', $raw)) {
+                continue;
             }
+
+            $before = substr($text, $end, $offset - $end);
+            $e164 ??= strlen($digits) <= 9 && self::writtenAsPhone($raw, $text, $before) ? self::inAreaOf($digits, $near) : null;
+            if ($e164 === null) {
+                continue;
+            }
+
+            if ($found !== []) {
+                $found[count($found) - 1]['after'] = $before;
+            }
+            $end = $offset + strlen($raw);
+            $found[] = ['e164' => $e164, 'before' => $before, 'after' => substr($text, $end)];
         }
 
-        return array_values(array_unique($found));
+        return $found;
+    }
+
+    /**
+     * Without an area code, a run of digits is only a phone when it looks like one: "3222-1111", a
+     * mobile, the whole message, or said to be one. "pedido 20261230" and "cep 30130000" are not.
+     */
+    private static function writtenAsPhone(string $raw, string $text, string $before): bool
+    {
+        return preg_match('/\d{4,5}[- .]\d{4}$/', $raw)
+            || preg_match('/^9\d{8}$/', $raw)
+            || trim($text) === $raw
+            || (preg_match('/(?:fone|\btel\b|fixo|celular|\bcel\b|whats|zap|n[uú]mero|contato|lig[ae]|cham[ae])[^\d]{0,20}$/iu', $before)
+                && !preg_match('/(?:pedido|protocolo|\bcep\b|\bpix\b|nota)[^\d]{0,15}$/iu', $before));
     }
 
     /** Opens a chat in the user's own WhatsApp, with $text ready to send. */

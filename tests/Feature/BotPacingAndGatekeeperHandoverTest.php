@@ -63,10 +63,12 @@ class BotPacingAndGatekeeperHandoverTest extends TestCase
         $this->actingAs($empresa->user);
 
         // Falls back to global config when columns are null.
-        $this->assertSame([
-            (int) config('services.bot.reply_delay_min', 8),
-            (int) config('services.bot.reply_delay_max', 25),
-        ], $empresa->replyDelayRangeSeconds());
+        $this->assertSame([120, 300], $empresa->replyDelayRangeSeconds());
+        $this->freezeSecond();
+        app(InboundMessageService::class)->store($channel, '+5547992801007', 'Oi!', 'msg-delay-default', 'Ana');
+        Queue::assertPushed(AutoRespondJob::class, fn ($job) =>
+            $job->delay->betweenIncluded(now()->addMinutes(2), now()->addMinutes(5))
+        );
 
         Livewire::test(AutopilotPanel::class, ['empresa' => $empresa])
             ->set('botEsperaMin', 90)

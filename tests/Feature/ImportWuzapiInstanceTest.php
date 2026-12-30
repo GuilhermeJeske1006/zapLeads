@@ -47,6 +47,18 @@ class ImportWuzapiInstanceTest extends TestCase
         Http::assertSent(fn (Request $request) => $request->url() === 'http://wuzapi.test/webhook');
     }
 
+    public function test_import_applies_the_manual_role_and_rejects_typos_before_connecting(): void
+    {
+        $this->artisan('wuzapi:import', ['empresa' => $this->empresa->id, '--funcao' => 'suport'])->assertFailed();
+        Http::assertNothingSent();
+        $this->artisan('wuzapi:import', ['empresa' => $this->empresa->id, '--funcao' => 'suporte'])->assertSuccessful();
+
+        $channel = WhatsAppChannel::sole();
+        $this->assertTrue($channel->isManual());
+        $this->assertFalse($channel->is_default);
+        $this->assertFalse($channel->mayProspect());
+    }
+
     public function test_an_unknown_token_or_an_instance_already_imported_is_refused(): void
     {
         $this->artisan('wuzapi:import', ['empresa' => $this->empresa->id, '--token' => 'nope'])->assertFailed();

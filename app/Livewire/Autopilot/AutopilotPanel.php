@@ -72,8 +72,8 @@ class AutopilotPanel extends Component
         $this->dispatch('toast', type: 'success', message: __('messages.saved'));
     }
 
-    public int $botEsperaMin = 8;
-    public int $botEsperaMax = 25;
+    public int $botEsperaMin = 120;
+    public int $botEsperaMax = 300;
 
     public function salvarEsperaResposta(): void
     {

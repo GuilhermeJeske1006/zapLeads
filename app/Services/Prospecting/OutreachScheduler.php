@@ -33,16 +33,16 @@ class OutreachScheduler
      * @param array{periods?: array}|null $openingHours the lead's leads.horario_funcionamento (Google regularOpeningHours)
      * @param list<array{0: string, 1: string}> $avoidWindows peak-hour blackout ranges ["HH:MM", "HH:MM"] to skip (e.g. restaurant lunch rush)
      */
-    public function nextSlot(WhatsAppChannel $channel, ?array $openingHours = null, ?int $excludeDraftId = null, array $avoidWindows = []): CarbonImmutable
+    public function nextSlot(WhatsAppChannel $channel, ?array $openingHours = null, ?int $excludeDraftId = null, array $avoidWindows = [], int $botDelaySeconds = 0): CarbonImmutable
     {
         $tz = $this->timezone($channel);
         $limit = max(1, (int) $channel->limite_diario_prospeccao);
         $windows = self::subtractWindows(self::windows($openingHours), $avoidWindows);
 
-        $slot = CarbonImmutable::now($tz);
+        $slot = CarbonImmutable::now($tz)->addSeconds($botDelaySeconds);
         $last = $this->scheduled($channel)->when($excludeDraftId, fn ($q) => $q->whereKeyNot($excludeDraftId))->max('scheduled_for');
         if ($last) {
-            $slot = $slot->max(CarbonImmutable::parse($last, config('app.timezone'))->setTimezone($tz)->addSeconds($this->gap()));
+            $slot = $slot->max(CarbonImmutable::parse($last, config('app.timezone'))->setTimezone($tz)->addSeconds(max($botDelaySeconds, $this->gap())));
         }
 
         // Each full day moves the slot to the next opening, so this ends within a few iterations.

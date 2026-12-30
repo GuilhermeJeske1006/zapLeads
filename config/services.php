@@ -38,8 +38,8 @@ return [
     // Seconds the bot waits before answering: an instant reply reads as a machine, and the wait
     // lets a burst of messages get one answer.
     'bot' => [
-        'reply_delay_min' => (int) env('BOT_REPLY_DELAY_MIN', 8),
-        'reply_delay_max' => (int) env('BOT_REPLY_DELAY_MAX', 25),
+        'reply_delay_min' => (int) env('BOT_REPLY_DELAY_MIN', 120),
+        'reply_delay_max' => (int) env('BOT_REPLY_DELAY_MAX', 300),
         // Ceiling of the "digitando…" shown before the answer goes out; 0 turns it off.
         'typing_max_seconds' => (int) env('BOT_TYPING_MAX_SECONDS', 12),
     ],

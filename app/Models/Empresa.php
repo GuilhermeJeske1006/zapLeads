@@ -164,12 +164,17 @@ class Empresa extends Model
     {
         $min = $this->bot_espera_min_seg !== null
             ? max(0, (int) $this->bot_espera_min_seg)
-            : max(0, (int) config('services.bot.reply_delay_min', 8));
+            : max(0, (int) config('services.bot.reply_delay_min', 120));
         $max = $this->bot_espera_max_seg !== null
             ? max(0, (int) $this->bot_espera_max_seg)
-            : max(0, (int) config('services.bot.reply_delay_max', 25));
+            : max(0, (int) config('services.bot.reply_delay_max', 300));
 
         return [$min, max($min, $max)];
+    }
+
+    public function randomReplyDelaySeconds(): int
+    {
+        return random_int(...$this->replyDelayRangeSeconds());
     }
 
     public function user(): BelongsTo

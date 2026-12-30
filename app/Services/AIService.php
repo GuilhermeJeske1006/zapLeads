@@ -14,6 +14,7 @@ use App\Services\Prospecting\ConversationSkill;
 use App\Services\Prospecting\CommercialContext;
 use App\Services\Prospecting\OutreachMessageValidator;
 use App\Services\Prospecting\OutreachWriter;
+use App\Services\Prospecting\ReplyCleanup;
 use App\Services\Prospecting\ReplyPlaybook;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -297,10 +298,21 @@ TASK;
             ? []
             : [
                 ...OutreachMessageValidator::violations(self::withoutBridgeLink(trim((string) ($reply['mensagem'] ?? '')), $playbook['bridge_link'] ?? null), $sources, false, $playbook['links'] ?? []),
-                ...($regras?->replyViolations(trim((string) ($reply['mensagem'] ?? '')), $lastInbound) ?? []),
+                ...($regras?->replyViolations(trim((string) ($reply['mensagem'] ?? '')), $lastInbound, $playbook['welcome'] ?? false) ?? []),
             ];
 
         $reply = $ask([]);
+        $locale = $empresa->locale ?: 'pt_BR';
+        $clean = function (?array $reply) use ($locale): ?array {
+            foreach (['mensagem', 'resposta'] as $field) {
+                if (filled($reply[$field] ?? null)) {
+                    $reply[$field] = ReplyCleanup::clean((string) $reply[$field], $locale);
+                }
+            }
+
+            return $reply;
+        };
+        $reply = $clean($reply);
         if ($regras && $reply !== null) {
             foreach (['mensagem', 'resposta'] as $field) {
                 if (filled($reply[$field] ?? null)) {
@@ -312,6 +324,7 @@ TASK;
             $reply = $ask(array_map(fn (string $code) => OutreachWriter::describe($code)
                 // Otherwise the retry argues with itself about the sum and is refused again.
                 . (str_starts_with($code, 'number:') ? ' (não calcule: cite cada valor separado, como está nos dados)' : ''), $broken)) ?? $reply;
+            $reply = $clean($reply);
         }
 
         if ($reply === null || !in_array($reply['etapa'] ?? null, ConversationSkill::STAGES, true)) {

@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /** Indicação pela conversa: the company passes the owner's number on, the owner confirmed by name. */
@@ -424,6 +425,77 @@ class ReferralTest extends TestCase
 
         $this->assertFalse(Conversation::where('telefone_e164', self::COMPANY)->sole()->botMayReply());
         $this->assertSame(0, $this->lead->fresh()->contact_confidence);
+    }
+
+    #[DataProvider('numbersThatAreNotTheOwners')]
+    public function test_a_number_said_to_be_someone_elses_is_not_a_referral(string $text): void
+    {
+        $this->receive(self::COMPANY, $text, 'Studio Bella');
+
+        $this->assertSame(self::COMPANY, $this->lead->fresh()->telefone_e164);
+        $this->assertSame(1, $this->lead->contacts()->count());
+        $this->assertSame(0, OutreachDraft::where('indicacao', true)->count());
+    }
+
+    public static function numbersThatAreNotTheOwners(): array
+    {
+        return [
+            ['o delivery é no 47 99691-8841'], ['quem vê isso é o contador, 47 99691-8841'],
+            ['não é aqui, o entregador é 47 99691-8841'], ['nosso fixo é 47 3222-1111'],
+            ['suporte do nosso sistema é 47 99691-8841'], ['não temos interesse, qualquer coisa 47 99691-8841'],
+            ['47 99691-8841 é o do delivery'], ['o whats da loja é 47 99691-8841'],
+        ];
+    }
+
+    #[DataProvider('numbersThatMayBeTheOwners')]
+    public function test_a_number_pointed_to_is_still_a_referral(string $text): void
+    {
+        $this->receive(self::COMPANY, $text, 'Studio Bella');
+
+        $this->assertSame(self::OWNER, $this->lead->fresh()->telefone_e164);
+    }
+
+    public static function numbersThatMayBeTheOwners(): array
+    {
+        return [
+            ['47 99691-8841'], ['fala com a Carla, ela cuida dos pedidos: 47 99691-8841'],
+            ['o dono da loja é 47 99691-8841'], ['quem cuida do delivery é a Maria, 47 99691-8841'],
+            ['47 99691-8841, é do dono'], ['o delivery é 47 3222-1111, a dona é 47 99691-8841'],
+        ];
+    }
+
+    public function test_who_said_to_be_the_owner_passes_a_number_on_only_by_pointing_at_somebody(): void
+    {
+        $conversation = Conversation::create([
+            'empresa_id' => $this->empresa->id, 'lead_id' => $this->lead->id, 'telefone' => self::COMPANY,
+            'status' => 'active', 'whatsapp_channel_id' => $this->channel->id, 'papel_declarado' => 'dono',
+        ]);
+
+        $this->receive(self::COMPANY, 'os clientes chamam no 47 99691-8841', 'Studio Bella');
+        $this->assertSame(1, $this->lead->contacts()->count());
+
+        $this->receive(self::COMPANY, 'quem cuida disso é minha sócia, 47 99691-8841', 'Studio Bella');
+        $this->assertSame(self::OWNER, $this->lead->fresh()->telefone_e164);
+        $this->assertSame('dono', $conversation->fresh()->papel_declarado);
+    }
+
+    public function test_a_hidden_number_passes_the_owners_contact_on_and_counts_as_a_reply(): void
+    {
+        $sequence = app(\App\Services\Prospecting\FollowUpCadence::class)->sequenceFor($this->empresa);
+        $enrollment = SequenceEnrollment::create([
+            'sequence_id' => $sequence->id, 'lead_id' => $this->lead->id, 'status' => 'active', 'next_send_at' => now(),
+        ]);
+        // Another lead's number-less contact must never be taken for the hidden one.
+        Conversation::create([
+            'empresa_id' => $this->empresa->id, 'lead_id' => $this->lead->id, 'telefone' => 'lid:201843727138927',
+            'status' => 'active', 'whatsapp_channel_id' => $this->channel->id,
+        ]);
+
+        $this->receive('lid:201843727138927', 'Fala com a Carla: 47 99691-8841', 'Studio Bella');
+
+        $lead = $this->lead->fresh();
+        $this->assertSame([self::OWNER, 'respondeu'], [$lead->telefone_e164, $lead->status]);
+        $this->assertSame('replied', $enrollment->fresh()->status);
     }
 
     private function receive(string $from, string $text, ?string $profileName): void

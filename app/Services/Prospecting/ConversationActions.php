@@ -60,6 +60,17 @@ final class ConversationActions
         return $this->registration($company, $input, $say);
     }
 
+    /** The contact saying they want to sign up, so a person can follow it through. */
+    public static function wantsToBuy(string $text): bool
+    {
+        $input = Str::lower(Str::ascii(Str::squish($text)));
+        $verb = '(?:contratar|assinar|(?:fechar|comprar) (?:o plano|a assinatura|o sistema|negocio|contrato|com voces|com vcs))';
+
+        return preg_match('/\b(?:nao|nem|se eu|se a gente|antes de)\b[^.!?,]{0,25}' . $verb . '\b/', $input) !== 1
+            && preg_match('/\b(?:quero|queremos|vou|vamos|bora|desejo|gostaria de|como (?:eu )?(?:faco|faz) (?:para|pra))(?: ja)? ' . $verb . '\b'
+                . '|\blink (?:pra |para |de )(?:contratar|assinar|assinatura|contratacao)\b/', $input) === 1;
+    }
+
     private function registration(Empresa $company, string $input, callable $say): ?array
     {
         if (preg_match('/\b(nao|cancel\w*|desist\w*|ja (?:sou|tenho)|humano|atendente|se eu|quanto custa)\b/', $input)) {

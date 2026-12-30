@@ -66,6 +66,10 @@ class ImprovementsTest extends TestCase
         $this->assertStringContainsString('fica R$ 1.001 por mês', $quote->estimate($empresa, 'tenho 3 lojas, quero plano base, pdv e fiscal em todas. quanto pago por mes?'));
         $this->assertStringContainsString('R$ 1.298 por mês', $quote->estimate($empresa, 'quanto para 3 lojas com pdv, fiscal e garcom em todas'));
         $this->assertNull($quote->estimate($empresa, 'quanto para 3 lojas com garcom em todas'));
+        // "Nas três" is all of them; another number there is not.
+        $this->assertStringContainsString('R$ 1.001 por mês', $quote->estimate($empresa, 'tenho 3 lojas, quero plano base, pdv e fiscal nas tres, quanto fica por mes?'));
+        $this->assertStringContainsString('R$ 1.001 por mês', $quote->estimate($empresa, 'tenho 3 lojas, quanto fica o pdv e fiscal nas 3 lojas'));
+        $this->assertNull($quote->estimate($empresa, 'tenho 3 lojas, quanto fica o pdv nas 2'));
 
         // The sheet changed and the profile didn't: no total from the old price.
         $empresa->contexto_comercial = ['condicoes_comerciais' => str_replace('Fiscal R$149', 'Fiscal R$129', $terms)];

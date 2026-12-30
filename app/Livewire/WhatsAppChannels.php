@@ -8,6 +8,7 @@ use App\Models\Empresa;
 use App\Models\Message;
 use App\Models\WhatsAppChannel;
 use App\Services\ChannelHealthService;
+use App\Services\WhatsApp\ChannelDirectory;
 use App\Services\WhatsApp\ChannelLinker;
 use App\Services\WhatsApp\WhatsAppCloudProvider;
 use App\Services\WhatsApp\WuzapiException;
@@ -64,11 +65,19 @@ class WhatsAppChannels extends Component
     #[Locked]
     public bool $pairingPending = false;
 
+    /** Only an existing legacy channel can keep its original role. */
+    private function roles(): array
+    {
+        return $this->editingId && $this->channel($this->editingId)->isOfficial()
+            ? [...WhatsAppChannel::FUNCOES, WhatsAppChannel::FUNCAO_OFICIAL]
+            : WhatsAppChannel::FUNCOES;
+    }
+
     protected function rules(): array
     {
         return [
             'nome'         => 'required|string|max:100',
-            'funcao'       => ['required', Rule::in(WhatsAppChannel::FUNCOES)],
+            'funcao'       => ['required', Rule::in($this->roles())],
             'assistenteNome' => 'nullable|string|max:40',
             'limiteDiario' => 'required|integer|min:1|max:1000',
             'isDefault'    => 'boolean',
@@ -422,6 +431,8 @@ class WhatsAppChannels extends Component
 
         return view('livewire.whatsapp-channels', [
             'channels'  => $channels,
+            'salesId'   => ChannelDirectory::manualByRole($channels)[WhatsAppChannel::FUNCAO_VENDAS]->id ?? null,
+            'roles'     => $this->roles(),
             'manual'    => $this->manualRole(),
             'agents'    => !$this->manualRole() && ($this->showForm || $this->showCloudForm) ? Agent::where('empresa_id', $this->empresaId)
                 ->whereIn('tipo', [Agent::TIPO_ATENDIMENTO, Agent::TIPO_PROSPECCAO])

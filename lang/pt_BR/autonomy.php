@@ -1,17 +1,17 @@
 <?php
 
 return [
-    'official_channel' => 'O número oficial não faz prospecção. Use um número comercial.',
+    'official_channel' => 'Somente o canal de prospecção pode enviar abordagens.',
     'channel_unavailable' => 'O número responsável por este lead está indisponível. A mensagem espera ele voltar.',
     'channel_role' => 'Função do número',
-    'channel_role_comercial' => 'Comercial (agente de prospecção)',
+    'channel_role_comercial' => 'Prospecção (bot)',
     'channel_role_oficial' => 'Oficial (atendimento, pós-venda e equipe)',
     'channel_role_suporte' => 'Suporte (manual)',
     'channel_role_vendas' => 'Vendas (manual)',
     'manual_role_hint' => 'A equipe responde pela caixa de entrada. Este número não usa bot nem envia prospecção automática.',
     'channel_role_history' => 'Este número já tem histórico. Para separar as conversas, use outro número ao mudar entre atendimento manual e automático.',
     'manual_remove_history' => 'Desative este número para preservar o histórico das conversas manuais.',
-    'channel_role_hint' => 'O número oficial nunca envia prospecção; ele recebe os encaminhamentos dos números comerciais.',
+    'channel_role_hint' => 'A prospecção usa o bot. Vendas é o contato principal da equipe. Suporte atende questões técnicas.',
     'official_objective' => 'Atendimento oficial: suporte, pós-venda, cobrança, reclamações e falar com a equipe.',
     'initiated_evidence' => 'O contato escreveu primeiro para o número :canal em :data. Vale só para responder, não para abordagem comercial.',
     'permission_by_purpose' => 'Autorizações por finalidade',

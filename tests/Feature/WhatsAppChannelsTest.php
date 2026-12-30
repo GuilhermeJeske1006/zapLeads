@@ -54,6 +54,17 @@ class WhatsAppChannelsTest extends TestCase
             ->assertDontSeeHtml($channel->webhook_hmac_key);
     }
 
+    public function test_new_channels_offer_only_the_three_current_roles(): void
+    {
+        foreach (['abrirConexao', 'abrirConexaoCloud'] as $form) {
+            $this->screen()->call($form)
+                ->assertSee(__('autonomy.channel_role_comercial'))
+                ->assertSee(__('autonomy.channel_role_vendas'))
+                ->assertSee(__('autonomy.channel_role_suporte'))
+                ->assertDontSeeHtml('value="oficial"');
+        }
+    }
+
     public function test_manual_link_is_never_default_and_hides_bot_settings(): void
     {
         $this->fakeLinking([$this->state(qr: 'data:image/png;base64,QR1')]);
@@ -85,6 +96,7 @@ class WhatsAppChannelsTest extends TestCase
 
         $channel = WhatsAppChannel::where('provider_account_id', '777')->sole();
         $this->assertSame('vendas', $channel->funcao);
+        $screen->assertSee(__('messages.whatsapp_main_contact'));
         $screen->call('editar', $channel->id)->set('funcao', 'suporte')->set('isDefault', true)
             ->call('salvar')->assertHasNoErrors()->call('setDefault', $channel->id);
         $this->assertTrue($default->refresh()->is_default);

@@ -5,6 +5,7 @@ namespace App\Services\Prospecting;
 use App\Models\Conversation;
 use App\Models\Empresa;
 use App\Models\WhatsAppChannel;
+use App\Services\WhatsApp\ChannelDirectory;
 use App\Support\Phone;
 
 /**
@@ -50,12 +51,17 @@ final class ProspectingPlaybook
             return null;
         }
         $region = $empresa->country ?: 'BR';
-        $phone = fn (string $key) => filled($config[$key] ?? null) ? Phone::canonical((string) $config[$key], $region) : null;
+        $manual = app(ChannelDirectory::class)->manualChannels($empresa);
+        $phone = static function (string $role) use ($manual, $config, $region): ?string {
+            $number = array_key_exists($role, $manual) ? $manual[$role]?->numero : ($config[$role.'_telefone'] ?? null);
+
+            return filled($number) ? Phone::canonical((string) $number, $region) : null;
+        };
 
         return new self(
             trim((string) ($config['assistente'] ?? '')) ?: 'Ana',
             trim((string) ($config['marca'] ?? '')) ?: 'Veddi',
-            [self::SALES => $phone('vendas_telefone'), self::SUPPORT => $phone('suporte_telefone')],
+            [self::SALES => $phone(self::SALES), self::SUPPORT => $phone(self::SUPPORT)],
             (bool) ($config['d10'] ?? true),
         );
     }
@@ -110,6 +116,7 @@ final class ProspectingPlaybook
             ...($this->introducesItself($message) ? ['apresentacao_repetida'] : []),
             ...($questions > 1 ? ['multiple_questions'] : []),
             ...($objetivo === 'encerramento' && $questions > 0 ? ['pergunta_no_encerramento'] : []),
+            ...($this->setsATime($message) || $this->proposesAnHour($message) ? ['horario'] : []),
             ...$this->phoneViolations($message),
         ];
     }
@@ -120,7 +127,7 @@ final class ProspectingPlaybook
      *
      * @return list<string>
      */
-    public function replyViolations(string $message, string $lastInbound): array
+    public function replyViolations(string $message, string $lastInbound, bool $firstContact = false): array
     {
         $violations = [];
         // "Tudo bem?" opening the message is a greeting, not the question of the turn.
@@ -131,7 +138,7 @@ final class ProspectingPlaybook
             $violations[] = 'multiple_questions';
         }
         $askedWho = '/\b(quem|rob[oô]|bot|ia|pessoa|humano|falando|(?:seu|teu) nome|de onde|(?:vc|voc[eê]|vcs|voc[eê]s) fala|conseguiu|que empresa|qual (?:a )?empresa)\b/iu';
-        if ($this->introducesItself($message) && !preg_match($askedWho, $lastInbound)) {
+        if (!$firstContact && $this->introducesItself($message) && !preg_match($askedWho, $lastInbound)) {
             $violations[] = 'apresentacao_repetida';
         }
         if ($this->setsATime($message)) {
@@ -139,6 +146,20 @@ final class ProspectingPlaybook
         }
 
         return [...$violations, ...$this->phoneViolations($message)];
+    }
+
+    /**
+     * The first answer to the owner who came through the front desk's link says who is writing: the
+     * model tends to jump straight to a question.
+     */
+    public function welcome(string $message): string
+    {
+        if ($message === '' || $this->introducesItself($message)) {
+            return $message;
+        }
+        $body = preg_replace('/^\s*(?:oi|olá|ola|bom dia|boa tarde|boa noite)\b[!,.\s]*/iu', '', $message);
+
+        return trim(__('conversation.bridge_welcome', ['quem' => $this->introduction()]) . ' ' . \Illuminate\Support\Str::ucfirst($body));
     }
 
     /**
@@ -154,6 +175,20 @@ final class ProspectingPlaybook
             || preg_match('/R\$|\d/', $s) || preg_match($stock, $s) !== 1);
 
         return $kept === [] || count($kept) === count($sentences) ? $message : implode(' ', $kept);
+    }
+
+    /** "Posso mostrar às 18h?": in a follow-up nobody asked for a time, with or without a day. */
+    private function proposesAnHour(string $message): bool
+    {
+        $contact = '/\b(posso|podemos|que tal|pode ser|fica bom|faz sentido|me chamar|me chama|te chamo|te ligo|mostrar|apresentar|ligar|conversar|falar)\b/iu';
+        $hour = '/(?<![\p{L}])(?:às|as|entre|depois das|a partir das|por volta das)\s*\d{1,2}\s*(?:h\b|:\d{2}| horas)/iu';
+        foreach (preg_split('/(?<=[.!?])\s+/u', $message) as $sentence) {
+            if (preg_match($contact, $sentence) && preg_match($hour, $sentence)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** A time offered or confirmed. Talking about the restaurant's own hours is not that. */

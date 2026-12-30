@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use Anthropic\Client as AnthropicClient;
+use App\Jobs\SendOutreachDraftJob;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Models\Message;
@@ -87,6 +88,14 @@ class AutonomousFlowTest extends TestCase
         $this->artisan('autopilot:run')->assertSuccessful();
 
         $draft = OutreachDraft::sole();
+        $this->assertSame('approved', $draft->status);
+        $this->assertTrue($draft->scheduled_for->betweenIncluded(now()->addMinutes(2), now()->addMinutes(5)));
+        Http::assertNotSent(fn ($request) => str_ends_with($request->url(), '/chat/send/text'));
+
+        // The synchronous test queue runs delayed jobs early. Run the job again at its reserved slot.
+        $this->travelTo($draft->scheduled_for);
+        SendOutreachDraftJob::dispatchSync($draft->id);
+        $draft->refresh();
         $this->assertSame('sent', $draft->status, (string) $draft->erro);
         $lead = $draft->lead->fresh();
         $this->assertSame('abordado', $lead->status);

@@ -71,9 +71,12 @@ final class ReplyPlaybook
         $bridgeLine = match (true) {
             $bridgeLink === null => null,
             $bridgeSent => "LINK_PARA_O_RESPONSAVEL já foi enviado nesta conversa: não repita, a não ser que peçam de novo (então escreva exatamente assim: {$bridgeLink}).",
-            $linkFirst => "LINK_PARA_O_RESPONSAVEL: {$bridgeLink}\nSó escrevemos para quem nos procurou ou autorizou: em vez de pedir o número de quem decide, peça em uma frase que a pessoa encaminhe este link para quem cuida do tema (ao tocar, essa pessoa fala direto com a gente). Se já passaram um número, agradeça e peça para encaminhar o link. Escreva o link exatamente assim, sem mudar nada.",
+            $linkFirst => "LINK_PARA_O_RESPONSAVEL: {$bridgeLink}\nAqui, em vez de pedir o número de quem decide, peça em uma frase que a pessoa encaminhe este link para quem cuida do tema (ao tocar, essa pessoa fala direto com a gente). Se já passaram um número, agradeça e peça para encaminhar o link. Não explique o motivo: nunca diga que não pode escrever ou ligar para um número, nem que só fala com quem procura. Escreva o link exatamente assim, sem mudar nada.",
             default => "LINK_PARA_O_RESPONSAVEL: {$bridgeLink}\nSe a pessoa preferir não passar o número de quem decide, ofereça que ela encaminhe este link para essa pessoa (ao tocar, ela fala direto com a gente). Escreva o link exatamente assim, sem mudar nada.",
         };
+        // The owner arriving by the front desk's link knows nothing yet: the first answer presents.
+        $welcome = OwnerBridge::cameThrough($conversation, $lead)
+            && !$conversation->messages()->where('sender', '!=', 'lead')->exists();
         // With the empresa's playbook on this number, its own rules and handovers apply.
         $regras = ProspectingPlaybook::for($conversation->empresa, $conversation->whatsappChannel);
 
@@ -126,6 +129,8 @@ final class ReplyPlaybook
             $gatekeeper ? 'Este número é da empresa (atendimento), não do decisor: o objetivo aqui é o contato de quem cuida do tema, não marcar reunião. Nunca use etapa "humano" só porque a pessoa não decide ou disse que vai passar o contato para a supervisora/gerente/dono: mantenha etapa "abertura" para continuar recebendo a indicação. Se já passaram o número de contato, agradeça em uma frase e não insista.' : null,
             $gatekeeper && !$referred ? 'Exceção: se a própria pessoa disser que é dona ou que decide sobre o tema, siga as etapas normalmente, até a reunião.' : null,
             $bridgeLine,
+            $welcome ? 'PRIMEIRA RESPOSTA A QUEM DECIDE (chegou agora pelo link que a equipe encaminhou e ainda não conhece você): cumprimente, apresente-se, diga em uma frase o que a empresa faz e só então, se quiser, faça uma pergunta. Nunca responda só com uma pergunta.' : null,
+            'Nunca diga que já falou ou conversou com a empresa, a não ser que o histórico mostre essa conversa; ter mandado uma mensagem não é ter conversado.',
             'Responda no idioma da última mensagem do cliente. Não repita horários já oferecidos sem pedido. Se quiser testar ou comprar, priorize o cadastro, sem exigir reunião. Só confirme retornos após agendamento. Não prometa contato com indicados. Oriente o encaminhamento do link com o código. Não invente prazos. Para proposta com módulos, detalhe o cálculo pelas condições cadastradas e sinalize os itens que exigem confirmação.',
             // The playbook's handovers are its own: "lead up to the booking" would contradict them.
             !$regras && $conversation->empresa->bot_fluxo_completo_ia ? 'FLUXO COMPLETO PELA IA ATIVO: conduza a conversa até o agendamento/próximo passo sem pausar para humano. Não use etapa "humano" por dúvidas comuns; se algum detalhe técnico ou comercial não estiver nos dados, diga com honestidade que isso é alinhado na conversa/demonstração e siga conduzindo. Só use etapa "humano" se a própria pessoa pedir explicitamente para falar com um atendente humano.' : null,
@@ -154,6 +159,7 @@ final class ReplyPlaybook
             'bridge_link' => $bridgeLink,
             'lead'       => $lead,
             'papel'      => $role,
+            'welcome'    => $welcome,
             'gatekeeper' => $gatekeeper,
             'materials' => $materials,
             'regras'    => $regras,

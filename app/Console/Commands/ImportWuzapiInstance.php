@@ -18,6 +18,7 @@ class ImportWuzapiInstance extends Command
         {empresa : id of the empresa that gets the channel}
         {--token= : the instance token (default: WUZAPI_USER_TOKEN)}
         {--nome=WhatsApp : channel name}
+        {--funcao=comercial : comercial, suporte or vendas}
         {--default : make it the empresa\'s default channel}';
 
     protected $description = 'Import an existing WuzAPI instance (by its token) as a WhatsApp channel of an empresa';
@@ -37,7 +38,7 @@ class ImportWuzapiInstance extends Command
         }
 
         try {
-            $channel = $linker->import($empresa, $token, (string) $this->option('nome'), (bool) $this->option('default'));
+            $channel = $linker->import($empresa, $token, (string) $this->option('nome'), (bool) $this->option('default'), (string) $this->option('funcao'));
         } catch (InvalidArgumentException $e) {
             $this->error($e->getMessage());
             return self::FAILURE;

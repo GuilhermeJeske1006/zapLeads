@@ -94,12 +94,15 @@ class HandoffService
     public function contactLine(HandoffCase $case, Conversation $conversation): string
     {
         $locale = $conversation->empresa?->locale ?: 'pt_BR';
+        $support = $case->destino === 'suporte' || (!$case->destino && in_array($case->motivo, [
+            'diagnostico_tecnico', 'operacao_parada', 'seguranca', 'erro_repetido', 'reclamacao',
+        ], true));
         $official = $conversation->empresa
-            ? app(ChannelDirectory::class)->official($conversation->empresa, (int) $conversation->whatsapp_channel_id)
+            ? app(ChannelDirectory::class)->official($conversation->empresa, (int) $conversation->whatsapp_channel_id, $support ? 'suporte' : 'vendas')
             : null;
 
         return $official
-            ? __('handoff.contact_line_official', ['protocolo' => $case->protocolo, 'link' => $official['link']], $locale)
+            ? __($support ? 'handoff.contact_line_official' : 'handoff.contact_line_sales', ['protocolo' => $case->protocolo, 'link' => $official['link']], $locale)
             : __('handoff.contact_line', ['protocolo' => $case->protocolo], $locale);
     }
 

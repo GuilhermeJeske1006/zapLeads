@@ -54,6 +54,38 @@ class OptOutTest extends TestCase
         ];
     }
 
+    #[DataProvider('hurriedRequests')]
+    public function test_a_hurried_request_to_stop_is_seen(string $text): void
+    {
+        // The classifier failing must not let any of them through.
+        $this->app->instance(AIService::class, Mockery::mock(AIService::class, fn (MockInterface $ai) => $ai
+            ->shouldReceive('classificarRespostaProspeccao')->andReturn(null)));
+
+        $this->assertSame(OptOutDetector::STOP_ALL, $this->detector()->kind($text));
+    }
+
+    public static function hurriedRequests(): array
+    {
+        return [
+            ['para de manda msg aqui por favor'], ['nao me manda msg'], ['Não me manda mensagem por favor'],
+            ['não mande mensagem'], ['n manda mais msg'], ['para com isso'], ['chega de mensagem'],
+            ['pare de envia mensagem aqui'], ['nao envia msg pra mim'],
+        ];
+    }
+
+    #[DataProvider('talkThatIsNotARequest')]
+    public function test_talk_about_orders_and_messages_needs_no_classifier(string $text): void
+    {
+        $this->classifierAnswers(null, times: 0);
+
+        $this->assertFalse($this->detector()->isOptOut($text));
+    }
+
+    public static function talkThatIsNotARequest(): array
+    {
+        return [['A gente não manda cardápio'], ['Chega muita mensagem no pico'], ['para o balcão a gente manda a comanda']];
+    }
+
     #[DataProvider('wordsContainingTerms')]
     public function test_terms_only_match_whole_words(string $text): void
     {

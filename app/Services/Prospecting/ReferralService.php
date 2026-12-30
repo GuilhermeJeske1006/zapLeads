@@ -37,6 +37,18 @@ class ReferralService
     /** Someone is being pointed to: even in a greeting, the number is meant for us. */
     private const POINTS_TO_SOMEONE = '/\b(?:(?:o|a) (?:dono|dona|responsavel|gerente|proprietari[oa]|soci[oa])|falar? com (?:o|a|ele|ela)|com (?:ele|ela)|(?:numero|contato|whats|whatsapp|zap) del[ea])\b/';
 
+    /** Words that say the number is the owner's (normalized text). */
+    private const OWNER_WORD = '/\b(?:don[oa]s?|proprietari[oa]|soci[oa]|patrao|patroa|chefe|duen[oa])\b/';
+
+    /** Someone who works for the business and doesn't decide for it. */
+    private const NOT_THE_OWNER = '/\b(?:contador(?:a)?|contabilidade|entregador(?:a|es)?|motoboy|motoqueiro|fornecedor(?:a)?|suporte)\b/';
+
+    /** Another line of the business, or a number that is no phone line at all. */
+    private const ANOTHER_LINE = '/\b(?:delivery|tele ?entrega|pedidos?|reservas?|fixo|sac|financeiro|pix|protocolo|cnpj|(?:da|do) (?:loja|pizzaria|restaurante|lanchonete|empresa)|sem interesse|nao (?:temos|tenho) interesse)\b/';
+
+    /** Who to talk to about it, when no owner word is used. */
+    private const HANDLES_IT = '/\b(?:cuida|decide|resolve|gerente|responsavel)\b/';
+
     public function __construct(
         private readonly LeadEnrichmentService $enrichment,
         private readonly ContactResolverStep $resolver,
@@ -49,13 +61,15 @@ class ReferralService
     {
         $conversation = $message->conversation;
         $e164 = $conversation?->telefone_e164;
-        if ($e164 === null || $message->sender !== 'lead') {
+        // A hidden number (lid:/bsuid:) passes the owner's on too: the conversation says whose lead it is.
+        if ($message->sender !== 'lead' || !$conversation || ($e164 === null && !$conversation->lead_id)) {
             return;
         }
 
         foreach ($this->leadsOf($conversation, $e164) as $lead) {
-            $contact = $lead->contacts()->where('valor_e164', $e164)->first();
-            if ($contact === null && $lead->telefone_e164 === $e164 && $lead->contacts()->doesntExist()) {
+            // Never query a null number: it would match every contact without one.
+            $contact = $e164 === null ? null : $lead->contacts()->where('valor_e164', $e164)->first();
+            if ($e164 !== null && $contact === null && $lead->telefone_e164 === $e164 && $lead->contacts()->doesntExist()) {
                 // Never enriched: its own phone becomes a contact first, so it can be confirmed.
                 $this->enrichment->addPhones($lead, [], $lead->phoneOrigin());
                 $contact = $lead->contacts()->where('valor_e164', $e164)->first();
@@ -64,6 +78,10 @@ class ReferralService
             // The owner wrote: a number they type is theirs to give, not a referral.
             if ($conversation->status !== 'blocked'
                 && ($contact?->dono_confirmado_em || $this->confirmOwner($lead, $contact, (string) $conversation->perfil_nome))) {
+                continue;
+            }
+            // Someone who said they are the owner passes a number on only by pointing at somebody.
+            if ($conversation->papel_declarado === ContactRoleReader::DONO && !$this->pointsToSomeone((string) $message->message, $lead)) {
                 continue;
             }
 
@@ -83,15 +101,17 @@ class ReferralService
     }
 
     /** Prospects of the empresa reached at this number (still in the funnel). */
-    private function leadsOf(Conversation $conversation, string $e164): Collection
+    private function leadsOf(Conversation $conversation, ?string $e164): Collection
     {
         return Lead::where('empresa_id', $conversation->empresa_id)
             ->whereIn('source', LeadScoringService::SOURCES)
             ->whereNull('opted_out_at')
             ->where(fn ($q) => $q->whereNull('status')->orWhere('status', '!=', 'descartado'))
-            ->where(fn ($q) => $q->where('telefone_e164', $e164)
-                ->orWhereHas('contacts', fn ($c) => $c->where('valor_e164', $e164))
-                ->when($conversation->lead_id, fn ($q) => $q->orWhere('id', $conversation->lead_id)))
+            ->where(fn ($q) => $e164 === null
+                ? $q->where('id', $conversation->lead_id)
+                : $q->where('telefone_e164', $e164)
+                    ->orWhereHas('contacts', fn ($c) => $c->where('valor_e164', $e164))
+                    ->when($conversation->lead_id, fn ($q) => $q->orWhere('id', $conversation->lead_id)))
             ->get();
     }
 
@@ -119,23 +139,69 @@ class ReferralService
         return true;
     }
 
-    private function readReferral(Lead $lead, string $e164, Message $message): void
+    private static function normalize(string $text): string
+    {
+        return trim((string) preg_replace('/[^a-z0-9]+/', ' ', Str::lower(Str::ascii($text))));
+    }
+
+    private function pointsToSomeone(string $text, Lead $lead): bool
+    {
+        $normalized = self::normalize($text);
+        if (preg_match(self::OWNER_WORD, $normalized) || preg_match(self::POINTS_TO_SOMEONE, $normalized)
+            || preg_match(self::HANDLES_IT, $normalized)) {
+            return true;
+        }
+
+        $names = collect(ContactRoleReader::ownerNames($lead))
+            ->map(fn (string $name) => Str::before(self::normalize($name).' ', ' '))
+            ->filter(fn (string $name) => strlen($name) > 2);
+
+        return $names->contains(fn (string $name) => (bool) preg_match('/\b'.$name.'\b/', $normalized));
+    }
+
+    /**
+     * Whether what was written around a number allows it to be the owner's: "o delivery é no ..." or
+     * "é o contador: ..." don't. The words before it count; without any that tell, the ones after.
+     */
+    private function mayBeTheOwners(array $mention, Lead $lead): bool
+    {
+        $tells = fn (string $words) => preg_match(self::NOT_THE_OWNER, self::normalize($words))
+            || preg_match(self::ANOTHER_LINE, self::normalize($words))
+            || $this->pointsToSomeone($words, $lead);
+        $context = $tells($mention['before']) ? $mention['before'] : $mention['after'];
+        $normalized = self::normalize($context);
+
+        if (preg_match(self::OWNER_WORD, $normalized)) {
+            return true;
+        }
+        if (preg_match(self::NOT_THE_OWNER, $normalized)) {
+            return false;
+        }
+
+        return !preg_match(self::ANOTHER_LINE, $normalized) || $this->pointsToSomeone($context, $lead);
+    }
+
+    private function readReferral(Lead $lead, ?string $e164, Message $message): void
     {
         $text = (string) $message->message;
-        $normalized = trim((string) preg_replace('/[^a-z0-9]+/', ' ', Str::lower(Str::ascii($text))));
+        $normalized = self::normalize($text);
         // "Faça seu pedido pelo ..." is the delivery line, not the owner.
         if (preg_match(self::AUTOMATIC, $normalized) && !preg_match(self::POINTS_TO_SOMEONE, $normalized)) {
             return;
         }
 
         $region = $lead->empresa?->country ?? 'BR';
-        $phones = array_values(array_diff(Phone::findIn($text, $region, near: $e164), [$e164, ...$this->ourNumbers($message->conversation, $region)]));
+        $mentioned = collect(Phone::mentionsIn($text, $region, near: $e164 ?? $lead->telefone_e164))
+            ->filter(fn (array $mention) => $this->mayBeTheOwners($mention, $lead))
+            ->pluck('e164')->unique()->all();
+        $phones = array_values(array_diff($mentioned, [$e164, ...$this->ourNumbers($message->conversation, $region)]));
         if ($phones === []) {
             return;
         }
 
         $previous = $lead->telefone_e164;
-        $evidencia = Phone::display($e164, $region) . ': "' . Str::limit(Str::squish($text), 200) . '"';
+        $author = Phone::display($e164, $region) ?? ($message->conversation->nome_contato ?: 'WhatsApp');
+        $evidencia = $author . ': "' . Str::limit(Str::squish($text), 200) . '"';
         $this->enrichment->addPhones($lead, $phones, 'indicacao', $evidencia, decisor: true);
 
         $context = [
@@ -158,7 +224,7 @@ class ReferralService
 
         // The number that answered passed someone else's on: it is the company's. A referred
         // number giving another one says nothing about its own source.
-        $from = $lead->contacts()->where('valor_e164', $e164)->first();
+        $from = $e164 === null ? null : $lead->contacts()->where('valor_e164', $e164)->first();
         if ($from && !in_array('indicacao', $from->origens ?? [], true)) {
             LeadContactOutcome::record($from, LeadContactOutcome::EMPRESA);
         }

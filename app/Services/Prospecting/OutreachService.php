@@ -266,7 +266,12 @@ class OutreachService
         $this->assertLinked($channel);
         $this->templateFor($draft, $channel);
 
-        $slot = $this->scheduler->nextSlot($channel, $draft->lead->horario_funcionamento, avoidWindows: ApproachProfile::avoidWindows($draft->lead));
+        $slot = $this->scheduler->nextSlot(
+            $channel,
+            $draft->lead->horario_funcionamento,
+            avoidWindows: ApproachProfile::avoidWindows($draft->lead),
+            botDelaySeconds: $isManual ? 0 : $draft->empresa->randomReplyDelaySeconds(),
+        );
 
         $draft->fill([
             'whatsapp_channel_id' => $channel->id,
@@ -548,10 +553,15 @@ class OutreachService
      * and moves the lead to "respondeu". $leadId is the conversation's lead: the answer counts for it
      * even when it comes from a number that is not, or no longer, its primary one.
      */
-    public function markReplied(int $empresaId, string $e164, ?int $leadId = null): void
+    public function markReplied(int $empresaId, ?string $e164, ?int $leadId = null): void
     {
-        $answering = fn ($q) => $q->where(fn ($q) => $q->where('telefone_e164', $e164)
-            ->when($leadId !== null, fn ($q) => $q->orWhere('id', $leadId)));
+        // A hidden number answers for the conversation's lead only: a null number matches none.
+        if ($e164 === null && $leadId === null) {
+            return;
+        }
+        $answering = fn ($q) => $q->where(fn ($q) => $e164 === null
+            ? $q->where('id', $leadId)
+            : $q->where('telefone_e164', $e164)->when($leadId !== null, fn ($q) => $q->orWhere('id', $leadId)));
 
         OutreachAttempt::where('empresa_id', $empresaId)
             ->whereNull('responded_at')

@@ -13,6 +13,7 @@ final class VeddiQuote
 {
     public function estimate(Empresa $company, string $input): ?string
     {
+        $input = $this->allBranches($input);
         $terms = Str::lower(Str::ascii($company->contexto_comercial['condicoes_comerciais'] ?? ''));
         if (substr_count($terms, 'plano veddi:') !== 1
             || preg_match('/\b(?:sem|nao|ou|uma|duas delas|metade|exceto)\b|[-+]\s*\d/', $input)
@@ -52,6 +53,19 @@ final class VeddiQuote
 
         return "Para as {$count} lojas, com ".($used === [] ? $what : "{$what} em todas")
             .", fica R\$ {$total} por mês. A ativação é R\$ {$base[3]}, cobrada uma vez só, depois do teste.";
+    }
+
+    /** "3 lojas, ... nas três" is all of them; a different number there stays and is left to the AI. */
+    private function allBranches(string $input): string
+    {
+        if (!preg_match('/\b(\d{1,3}|duas|tres) (?:lojas|filiais|unidades)\b/', $input, $m, PREG_OFFSET_CAPTURE)) {
+            return $input;
+        }
+        $end = $m[0][1] + strlen($m[0][0]);
+        $same = match ($m[1][0]) { '2', 'duas' => '(?:2|duas)', '3', 'tres' => '(?:3|tres)', default => $m[1][0] };
+
+        return substr($input, 0, $end) . preg_replace(
+            '/\b(?:em|nas|pras|para as) (?:as )?' . $same . '\b(?: (?:lojas|filiais|unidades)\b)?/', 'em todas', substr($input, $end));
     }
 
     /** A current price sheet rules: a total with a price it doesn't show is left to the AI. */

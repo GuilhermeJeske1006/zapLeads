@@ -75,8 +75,11 @@ class ChannelLinker
      * @throws WuzapiException
      * @throws InvalidArgumentException when no instance has the token, or a channel already uses it
      */
-    public function import(Empresa $empresa, string $token, string $nome, bool $isDefault): WhatsAppChannel
+    public function import(Empresa $empresa, string $token, string $nome, bool $isDefault, string $funcao = WhatsAppChannel::FUNCAO_COMERCIAL): WhatsAppChannel
     {
+        if (!in_array($funcao, WhatsAppChannel::FUNCOES, true)) {
+            throw new InvalidArgumentException('Unknown channel role. Use comercial, suporte or vendas.');
+        }
         $account = $this->provider instanceof WuzapiProvider ? $this->provider->findAccountByToken($token) : null;
         if (!$account || empty($account['id'])) {
             throw new InvalidArgumentException('No WuzAPI instance has this token');
@@ -87,6 +90,7 @@ class ChannelLinker
 
         $hmacKey = Str::random(64);
         $channel = $this->createChannel($empresa, $isDefault, [
+            'funcao'              => $funcao,
             'provider_account_id' => (string) $account['id'],
             'provider_token'      => $token,
             'webhook_hmac_key'    => $hmacKey,

@@ -14,8 +14,10 @@ use App\Models\OutreachDraft;
 use App\Models\ScheduledCallback;
 use App\Models\SequenceEnrollment;
 use App\Models\WhatsAppChannel;
+use App\Notifications\ProspectNeedsYou;
 use App\Services\AIService;
 use App\Services\InboundMessageService;
+use App\Services\Prospecting\ConversationActions;
 use App\Services\Prospecting\InviteExperiment;
 use App\Services\Prospecting\OpportunityFollowUp;
 use App\Services\Prospecting\OutreachException;
@@ -32,6 +34,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\RequestInterface;
 use Tests\Concerns\MakesProspects;
@@ -345,6 +348,108 @@ class VeddiFlowTest extends TestCase
         $this->assertStringNotContainsString('Marquei', implode(' ', $sent));
         $this->assertNull($this->sim()->snapshot($this->empresaId)['lead']['reuniao_quando']);
         $this->assertStringNotContainsString('HORARIOS_LIVRES:', implode("\n", $this->systems));
+    }
+
+    public function test_a_promise_to_call_the_owner_does_not_hand_the_front_desk_over(): void
+    {
+        $this->start(lead: ['nome' => 'Cantina Teste', 'estrategia' => 'pedir_indicacao']);
+        $this->replies = [['mensagem' => 'Obrigada! A equipe vai chamar ele por lá.', 'etapa' => 'abertura']];
+
+        $sent = $this->say('o dono é o Carlos, 47 98888-7777');
+
+        $this->assertSame([], $this->cases());
+        $this->assertSame(['Obrigada!'], $sent);
+        $this->assertFalse($this->sim()->snapshot($this->empresaId)['conversations'][0]['awaiting_human']);
+    }
+
+    public function test_a_front_desk_asking_to_be_called_is_still_handed_over(): void
+    {
+        $this->start(lead: ['nome' => 'Cantina Teste', 'estrategia' => 'pedir_indicacao']);
+        $this->replies = [['mensagem' => 'Claro! A equipe vai ligar.', 'etapa' => 'abertura']];
+
+        $this->say('pede pra alguém me ligar');
+
+        $this->assertCount(1, $this->cases());
+    }
+
+    public function test_a_text_to_forward_always_carries_the_owner_link(): void
+    {
+        $this->start(lead: ['nome' => 'Cantina Teste', 'estrategia' => 'pedir_indicacao']);
+        $this->replies = [['mensagem' => 'Claro, é sobre os pedidos pelo WhatsApp.', 'etapa' => 'abertura']];
+
+        $sent = $this->say('manda o texto q eu encaminho pra ele');
+
+        $code = $this->inside(fn () => Lead::firstOrFail()->ponte_codigo);
+        $this->assertNotNull($code);
+        $this->assertCount(1, $sent);
+        $this->assertStringContainsString('https://wa.me/', $sent[0]);
+        $this->assertStringContainsString($code, $sent[0]);
+    }
+
+    public function test_a_follow_up_never_proposes_an_hour(): void
+    {
+        $playbook = $this->playbook();
+
+        foreach (['Faz sentido mostrar isso por aqui às 18h?', 'Se quiser, pode me chamar por aqui, de preferência entre 18h e 23h.', 'Posso te ligar às 15:30?'] as $message) {
+            $this->assertContains('horario', $playbook->followUpViolations($message, 'valor'), $message);
+        }
+        foreach (['No pico das 19h o pedido costuma se perder?', 'O pedido que chega às 20h aparece no painel.'] as $message) {
+            $this->assertNotContains('horario', $playbook->followUpViolations($message, 'valor'), $message);
+        }
+    }
+
+    // Conversation quality
+
+    public function test_the_front_desk_never_reads_our_sending_rules(): void
+    {
+        $this->start(lead: ['nome' => 'Cantina Teste', 'estrategia' => 'pedir_indicacao']);
+        $this->replies = [['mensagem' => 'Valeu pela ajuda. Como só falamos com quem nos procura, pode pedir pro Carlos tocar no link?', 'etapa' => 'abertura']];
+
+        $this->assertSame(['Valeu pela ajuda. Pode pedir pro Carlos tocar no link?'], $this->say('fala com o carlos ele que é o dono'));
+    }
+
+    public function test_the_owner_arriving_by_the_link_is_greeted_and_told_who_writes(): void
+    {
+        [$empresa, $channel, $lead] = $this->real();
+        $this->replies = [['mensagem' => 'Como vocês conferem o comprovante do PIX?', 'etapa' => 'diagnostico']];
+        $code = app(\App\Services\Prospecting\OwnerBridge::class)->codeFor($lead);
+
+        $conversation = app(InboundMessageService::class)->store($channel, '+5547966665555',
+            "Olá! Sou responsável pela Cantina e quero saber mais. Código {$code}", 'ponte-1', 'Carlos')->conversation;
+
+        $this->assertStringStartsWith('Oi! Aqui é a Ana da Veddi. Como vocês conferem',
+            (string) $conversation->messages()->where('sender', '!=', 'lead')->value('message'));
+        $this->assertStringContainsString('PRIMEIRA RESPOSTA A QUEM DECIDE', implode("\n", $this->systems));
+    }
+
+    public function test_wanting_to_sign_up_is_e_mailed_to_the_owner_once(): void
+    {
+        Notification::fake();
+        [$empresa, $channel, $lead] = $this->real();
+
+        $this->inbound($channel, $lead, 'Quero contratar agora.', reply: false);
+        $this->inbound($channel, $lead, 'como faço pra assinar?', reply: false);
+
+        Notification::assertSentToTimes($empresa->user, ProspectNeedsYou::class, 1);
+        Notification::assertSentTo($empresa->user, ProspectNeedsYou::class,
+            fn (ProspectNeedsYou $n) => $n->motivo === ProspectNeedsYou::PURCHASE
+                && str_contains($n->toMail($empresa->user)->subject, 'quer contratar'));
+    }
+
+    #[DataProvider('purchaseTalk')]
+    public function test_what_counts_as_wanting_to_sign_up(string $text, bool $expected): void
+    {
+        $this->assertSame($expected, ConversationActions::wantsToBuy($text), $text);
+    }
+
+    public static function purchaseTalk(): array
+    {
+        return [
+            ['Quero contratar agora.', true], ['vamos fechar o plano', true], ['como faço pra assinar?', true],
+            ['me manda o link pra assinatura', true], ['gostaria de contratar', true],
+            ['não quero contratar', false], ['antes de assinar quero ver', false], ['vamos fechar a cozinha às 23h', false],
+            ['quero comprar uma pizza', false], ['quanto custa?', false],
+        ];
     }
 
     // Take-ups

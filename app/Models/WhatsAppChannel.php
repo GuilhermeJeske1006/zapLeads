@@ -22,7 +22,7 @@ class WhatsAppChannel extends Model
     public const FUNCAO_SUPORTE = 'suporte';
     public const FUNCAO_VENDAS = 'vendas';
     public const FUNCOES_MANUAIS = [self::FUNCAO_SUPORTE, self::FUNCAO_VENDAS];
-    public const FUNCOES = [self::FUNCAO_OFICIAL, self::FUNCAO_COMERCIAL, ...self::FUNCOES_MANUAIS];
+    public const FUNCOES = [self::FUNCAO_COMERCIAL, self::FUNCAO_VENDAS, self::FUNCAO_SUPORTE];
 
     protected $fillable = [
         'empresa_id', 'agent_id', 'provider', 'provider_account_id', 'provider_token', 'webhook_hmac_key',
@@ -41,7 +41,7 @@ class WhatsAppChannel extends Model
     {
         // The official number has no prospecting capacity in the database, not only on the screen.
         static::saving(function (WhatsAppChannel $channel) {
-            if (!in_array($channel->funcao, self::FUNCOES, true)) {
+            if (!$channel->isOfficial() && !in_array($channel->funcao, self::FUNCOES, true)) {
                 $channel->funcao = self::FUNCAO_COMERCIAL;
             }
             if ($channel->isManual()) {

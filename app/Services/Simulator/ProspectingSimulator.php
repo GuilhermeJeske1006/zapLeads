@@ -70,8 +70,10 @@ class ProspectingSimulator
         $agentBundle = $this->snapshotProspectingAgents($empresa);
 
         $assistant = $channelId ? $empresa->whatsappChannels()->prospecting()->findOrFail($channelId)->assistente_nome : null;
-        $official = $empresa->whatsappChannels()->sendable()->where('funcao', WhatsAppChannel::FUNCAO_OFICIAL)
-            ->orderByDesc('is_default')->orderBy('id')->value('assistente_nome');
+        $destinations = $empresa->whatsappChannels()->sendable()
+            ->whereIn('funcao', [...WhatsAppChannel::FUNCOES_MANUAIS, WhatsAppChannel::FUNCAO_OFICIAL])
+            ->orderBy('id')->get()->reject(fn ($channel) => $channel->isUnlinked() || !$channel->numero)
+            ->unique('funcao')->pluck('assistente_nome', 'funcao')->all();
 
         // The playbook is bound to a real channel's id; in the sandbox that channel is the fake one.
         $playbookChannel = $empresa->playbook_prospeccao['canal_id'] ?? null;
@@ -81,7 +83,7 @@ class ProspectingSimulator
         }
 
         $this->sandbox->create($empresa->id);
-        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $materials, $agentBundle, $assistant, $official, $remap) {
+        $this->sandbox->run($empresa->id, function () use ($attributes, $lead, $materials, $agentBundle, $assistant, $destinations, $remap) {
             $userId = DB::table('users')->insertGetId([
                 'name' => 'Simulador', 'email' => 'simulador@sandbox.invalid', 'password' => Str::random(40),
                 'created_at' => now(), 'updated_at' => now(),
@@ -106,7 +108,9 @@ class ProspectingSimulator
                 $empresa->forceFill(['playbook_prospeccao' => [...$empresa->playbook_prospeccao, 'canal_id' => $simulated->id]])->save();
             }
 
-            $this->officialChannel($empresa, $official);
+            foreach ($destinations as $role => $name) {
+                $this->destinationChannel($empresa, $role, $name);
+            }
 
             // Asking for a referral only makes sense from a public company number: a number given
             // in the conversation then outranks it, as in production. A typed number would not be.
@@ -132,11 +136,16 @@ class ProspectingSimulator
     }
 
     /** The empresa's official number, for the team the bot knows about. Sandbox only. */
-    private function officialChannel(Empresa $empresa, ?string $assistant): void
+    private function destinationChannel(Empresa $empresa, string $role, ?string $assistant): void
     {
-        WhatsAppChannel::firstOrCreate(['empresa_id' => $empresa->id, 'funcao' => WhatsAppChannel::FUNCAO_OFICIAL], [
-            'nome' => 'Oficial', 'assistente_nome' => $assistant, 'numero' => '+5547900000002', 'provider' => WhatsAppChannel::PROVIDER_WUZAPI,
-            'provider_account_id' => 'oficial', 'provider_token' => 'oficial', 'webhook_hmac_key' => 'oficial',
+        $number = match ($role) {
+            WhatsAppChannel::FUNCAO_VENDAS => '+5547900000003',
+            WhatsAppChannel::FUNCAO_SUPORTE => '+5547900000004',
+            default => '+5547900000002',
+        };
+        WhatsAppChannel::firstOrCreate(['empresa_id' => $empresa->id, 'funcao' => $role], [
+            'nome' => ucfirst($role), 'assistente_nome' => $assistant, 'numero' => $number, 'provider' => WhatsAppChannel::PROVIDER_WUZAPI,
+            'provider_account_id' => $role, 'provider_token' => $role, 'webhook_hmac_key' => $role,
             'status' => 'connected', 'ativo' => true, 'is_default' => false,
         ]);
     }

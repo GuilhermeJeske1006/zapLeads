@@ -105,7 +105,7 @@
                     <div>
                         <label for="channel-role" class="ui-label">{{ __('autonomy.channel_role') }}</label>
                         <select id="channel-role" wire:model.live="funcao" class="ui-control" aria-describedby="channel-role-hint">
-                            @foreach (\App\Models\WhatsAppChannel::FUNCOES as $role)
+                            @foreach ($roles as $role)
                                 <option value="{{ $role }}">{{ __('autonomy.channel_role_' . $role) }}</option>
                             @endforeach
                         </select>
@@ -218,7 +218,7 @@
                     <div>
                         <label for="cloud-role" class="ui-label">{{ __('autonomy.channel_role') }}</label>
                         <select id="cloud-role" wire:model.live="funcao" class="ui-control" aria-describedby="cloud-role-hint">
-                            @foreach (\App\Models\WhatsAppChannel::FUNCOES as $role)
+                            @foreach ($roles as $role)
                                 <option value="{{ $role }}">{{ __('autonomy.channel_role_' . $role) }}</option>
                             @endforeach
                         </select>
@@ -341,7 +341,9 @@
                                     @if ($channel->handoff_whatsapp)
                                         <span class="block text-xs text-gray-400">{{ __('messages.whatsapp_channel_handoff_short', ['phone' => \App\Support\Phone::display($channel->handoff_whatsapp, $country)]) }}</span>
                                     @endif
-                                    @if ($channel->is_default && !$legacy)
+                                    @if ($channel->id === $salesId)
+                                        <span class="text-xs text-sky-300">{{ __('messages.whatsapp_main_contact') }}</span>
+                                    @elseif ($channel->is_default && !$legacy)
                                         <span class="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-green-900/50 text-green-400 border border-green-800">{{ __('messages.whatsapp_default_badge') }}</span>
                                     @endif
                                 </td>

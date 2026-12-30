@@ -27,6 +27,7 @@ use App\Services\Prospecting\ReferralService;
 use App\Services\Prospecting\ReplyPlaybook;
 use App\Services\WhatsApp\ContactTypingTracker;
 use App\Services\WhatsAppService;
+use App\Support\Phone;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -49,6 +50,9 @@ class AutoRespondJob implements ShouldQueue
     public const DAILY_LIMIT = 15;
 
     private const AUDIO_NOT_HEARD = 'audio_not_heard';
+
+    /** A concrete promise that a person will follow up: it needs a committed case. */
+    private const HUMAN_PROMISE = '/\b(?:a equipe|algu[eé]m da equipe|uma pessoa|o time) (?:vai |te |vai te )?(?:mandar?|enviar?|ligar?|chamar?|retornar?|responder)\b|\b(?:j[aá] avisei|vou avisar|vou encaminhar para) (?:a |algu[eé]m da )?equipe\b/iu';
 
     public const PROCESSING = 'reply_processing';
     public const PROCESSED = 'reply_processed';
@@ -326,6 +330,9 @@ class AutoRespondJob implements ShouldQueue
                 $reply = ['mensagem' => '', 'etapa' => null, 'reuniao_quando' => null];
             }
             $aiResponse = $reply['mensagem'] ?? '';
+            if ($playbook['gatekeeper'] ?? false) {
+                $aiResponse = $this->withoutPromiseAboutOwner($aiResponse, $empresa);
+            }
             $lead = $playbook['lead'];
             // The journey reads it.
             if (in_array($reply['etapa'] ?? null, ConversationSkill::STAGES, true)) {
@@ -378,6 +385,9 @@ class AutoRespondJob implements ShouldQueue
                     $this->conversation->update(['etapa_bot' => 'humano']);
                 }
             } elseif ($regras) {
+                if (($playbook['welcome'] ?? false) && !$callbackRequest) {
+                    $aiResponse = $regras->welcome($aiResponse);
+                }
                 // With an image the caption is about it: inviting to "see an example" would contradict it.
                 if (!$callbackRequest && !$material) {
                     $aiResponse = app(InviteExperiment::class)->apply($this->conversation, $reply, $aiResponse);
@@ -406,8 +416,17 @@ class AutoRespondJob implements ShouldQueue
             $aiResponse = $handoffCase ? $action['message'] : __('conversation.failed', [], $empresa->locale ?: 'pt_BR');
         }
 
+        // The front desk asked for something to forward: without the link, whoever gets it can't be
+        // tied to the lead.
+        if (!$handingOver && !$callbackReplaced && $aiResponse !== '' && ($link = $playbook['bridge_link'] ?? null)
+            && $this->asksForTextToForward($this->incomingText) && !str_contains($aiResponse, (string) $playbook['lead']->ponte_codigo)) {
+            $line = __('conversation.forward_link', ['link' => $link], $empresa->locale ?: 'pt_BR');
+            // Two links would leave the wrong one to be forwarded.
+            $aiResponse = preg_match('~https?://|wa\.me/~i', $aiResponse) ? $line : rtrim($aiResponse) . "\n\n" . $line;
+        }
+
         // A concrete promise needs a committed case, even under full AI automation.
-        if (!$handingOver && !$callbackReplaced && !$decision && preg_match('/\b(?:a equipe|algu[eé]m da equipe|uma pessoa|o time) (?:vai |te |vai te )?(?:mandar?|enviar?|ligar?|chamar?|retornar?|responder)\b|\b(?:j[aá] avisei|vou avisar|vou encaminhar para) (?:a |algu[eé]m da )?equipe\b/iu', $aiResponse)) {
+        if (!$handingOver && !$callbackReplaced && !$decision && preg_match(self::HUMAN_PROMISE, $aiResponse)) {
             if ($regras) {
                 $result = $handOver(['motivo' => 'vendedor', 'preferencia' => null, 'resumo' => 'A resposta prometia retorno da equipe.']);
                 [$aiResponse, $handingOver] = [$result['message'], $result['handing_over']];
@@ -480,6 +499,39 @@ class AutoRespondJob implements ShouldQueue
             '/\b(humano|humana|atendente|falar com (uma )?pessoa|falar com algu[eé]m|rob[oô]|atendimento humano|persona real|hablar con alguien)\b/iu',
             $text,
         );
+    }
+
+    /**
+     * A front desk passing the owner's number on is not asking for a person: a sentence promising
+     * that someone will call the owner is dropped, instead of handing the front desk over to sales.
+     */
+    private function withoutPromiseAboutOwner(string $reply, Empresa $empresa): string
+    {
+        if ($this->contactRequestedHuman($this->incomingText)
+            || preg_match('/\b(me (?:liga|ligue|chama|chame|retorna|retorne)|algu[eé]m (?:me )?(?:liga|chama))\b/iu', $this->incomingText)) {
+            return $reply;
+        }
+
+        $passedANumber = Phone::findIn($this->incomingText, $empresa->country ?? 'BR', $this->conversation->telefone_e164) !== [];
+        $sentences = preg_split('/(?<=[.!?])\s+/u', trim($reply), -1, PREG_SPLIT_NO_EMPTY);
+        $kept = array_filter($sentences, fn (string $sentence) => !preg_match(self::HUMAN_PROMISE, $sentence)
+            || !($passedANumber || preg_match('/\b(ele|ela|o dono|a dona|o respons[aá]vel)\b/iu', $sentence)));
+        if (count($kept) === count($sentences)) {
+            return $reply;
+        }
+
+        return $kept === []
+            ? __('conversation.referral_thanks', [], $empresa->locale ?: 'pt_BR')
+            : implode(' ', $kept);
+    }
+
+    private function asksForTextToForward(string $text): bool
+    {
+        if (preg_match('/\b(n[aã]o|nem)\b[^.!?]{0,15}\b(encaminh|repass|posso)/iu', $text)) {
+            return false;
+        }
+
+        return (bool) preg_match('/\b(encaminh\w*|repass\w*)|\b(manda\w*|mande\w*|envia\w*|envie|passa|escreve\w*)\b[^.!?]{0,30}\b(texto|mensagem|msg|link)\b/iu', $text);
     }
 
     private function replyPromisesHuman(string $text): bool

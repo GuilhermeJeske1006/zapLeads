@@ -6,6 +6,7 @@ use App\Models\Empresa;
 use App\Models\HandoffCase;
 use App\Services\Prospecting\InviteExperiment;
 use App\Services\Prospecting\ProspectingPlaybook;
+use App\Services\WhatsApp\ChannelDirectory;
 use App\Support\Phone;
 use Illuminate\Console\Command;
 
@@ -46,7 +47,15 @@ class ProspectingPlaybookCommand extends Command
             if (filled($this->option('marca'))) {
                 $config['marca'] = trim((string) $this->option('marca'));
             }
+            $manual = app(ChannelDirectory::class)->manualChannels($empresa);
             foreach (['vendas' => 'vendas_telefone', 'suporte' => 'suporte_telefone'] as $option => $key) {
+                if (array_key_exists($option, $manual)) {
+                    if (!$manual[$option]) {
+                        $this->error("Conecte o número de {$option} antes de ativar.");
+                        return self::FAILURE;
+                    }
+                    continue;
+                }
                 $phone = Phone::canonical((string) $this->option($option), $empresa->country ?: 'BR');
                 if (!$phone) {
                     $this->error("Informe um telefone válido em --{$option}.");
