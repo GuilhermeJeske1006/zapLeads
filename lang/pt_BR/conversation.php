@@ -10,6 +10,8 @@ return [
     'no_link' => 'Já passei seu pedido de cadastro pra equipe.',
     'purchase' => 'O cadastro pra contratar é aqui. A assinatura precisa de confirmação.',
     'trial' => 'Pra testar, é só se cadastrar aqui.',
+    'handoff_waiting_sales' => 'Já avisei o vendedor, obrigada pela mensagem!',
+    'handoff_waiting_support' => 'Já avisei o suporte, obrigada pela mensagem!',
     'failed' => 'Não consegui registrar o pedido. Pode tentar de novo?',
     'handoff' => 'Já passei seu pedido pra equipe.',
     'watch' => 'Pós-venda para revisar · até 10 clientes recentes',

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Events\MessageStatusUpdated;
 use App\Events\NewMessageReceived;
+use App\Jobs\AcknowledgeHandoverJob;
 use App\Jobs\AutoRespondJob;
 use App\Jobs\ProcessInboundMessageJob;
 use App\Jobs\UpdateLeadMemoryJob;
@@ -68,6 +69,8 @@ class InboundMessageService
     {
         $empresa = $channel->empresa;
         $hidden = Phone::isLid($contact);
+        // Cloud and Twilio send profile names as long as they are; Postgres refuses more than 255.
+        $profileName = $profileName === null ? null : mb_substr($profileName, 0, 255);
         $channel->touchWebhook();
 
         $identity = $hidden ? ['telefone' => $contact] : ['telefone_e164' => $contact];
@@ -153,7 +156,7 @@ class InboundMessageService
 
         // A hidden number can't be matched to a lead.
         if ($conversation->telefone_e164) {
-            $this->outreach->markReplied($empresa->id, $conversation->telefone_e164);
+            $this->outreach->markReplied($empresa->id, $conversation->telefone_e164, $conversation->lead_id);
             $this->claimLeads($channel, $conversation->telefone_e164);
             $this->recordInitiated($channel, $conversation);
         }
@@ -290,6 +293,12 @@ class InboundMessageService
             $this->learnWhoTheOwnerIs($message);
             $this->readWhoAnswers($conversation);
             $this->scheduleMemory($conversation);
+        }
+
+        // Passed to a person and writing again: they are told once that the person knows.
+        if ($dispatchAutoReply && !$optedOut && $conversation->automation_mode === 'awaiting_human' && $this->isBotActiveNow($empresa)) {
+            [$min, $max] = $empresa->replyDelayRangeSeconds();
+            AcknowledgeHandoverJob::dispatch($message->id)->delay(now()->addSeconds(random_int($min, $max)));
         }
 
         if ($dispatchAutoReply && !$optedOut && $empresa->bot_ativo && $conversation->botMayReply()) {

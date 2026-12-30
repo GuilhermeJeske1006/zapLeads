@@ -10,6 +10,8 @@ return [
     'no_link' => 'Derivé tu solicitud de registro al equipo.',
     'purchase' => 'Para iniciar la contratación, regístrate aquí. La suscripción requiere confirmación.',
     'trial' => 'Para iniciar la prueba, regístrate aquí.',
+    'handoff_waiting_sales' => 'Ya avisé al vendedor, ¡gracias por tu mensaje!',
+    'handoff_waiting_support' => 'Ya avisé a soporte, ¡gracias por tu mensaje!',
     'failed' => 'No pude registrar la solicitud. Inténtalo de nuevo.',
     'handoff' => 'Derivé tu solicitud al equipo.',
     'watch' => 'Posventa por revisar · hasta 10 clientes recientes',

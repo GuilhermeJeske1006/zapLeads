@@ -9,6 +9,7 @@ use App\Services\Operations\AuditLogger;
 use App\Services\Autopilot\OwnerWhatsAppNotifier;
 use App\Services\WhatsApp\ChannelDirectory;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -159,6 +160,8 @@ class HandoffService
                     'motivo'    => __("handoff.motivo_{$case->motivo}", [], $empresa->locale ?: 'pt_BR'),
                     'minutos'   => (int) $case->created_at->diffInMinutes(now()),
                 ], $empresa->locale ?: 'pt_BR');
+                // The alert sent when the case was opened holds the same key for 30 min, longer than a grave case waits.
+                Cache::forget("owner_wa_notify:{$empresa->id}:handoff:conv:{$case->conversation_id}");
                 app(OwnerWhatsAppNotifier::class)->notifyHumanNeeded($empresa, $case->conversation, $case->lead, $reason);
                 $escalated++;
             });

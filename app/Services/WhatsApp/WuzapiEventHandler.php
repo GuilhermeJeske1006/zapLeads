@@ -34,12 +34,34 @@ class WuzapiEventHandler
     private const MEDIA = [
         'imageMessage'         => 'image',
         'videoMessage'         => 'video',
+        'ptvMessage'           => 'video',
         'audioMessage'         => 'audio',
         'documentMessage'      => 'document',
         'stickerMessage'       => 'sticker',
         'locationMessage'      => 'location',
+        'liveLocationMessage'  => 'location',
         'contactMessage'       => 'contact',
         'contactsArrayMessage' => 'contacts',
+    ];
+
+    /**
+     * Where the text is in what business accounts send (automatic menus and greetings) and in the
+     * answers tapped on a button or a list: without it the reply would be dropped.
+     */
+    private const INTERACTIVE_TEXT = [
+        'buttonsResponseMessage.Response.SelectedDisplayText',
+        'buttonsResponseMessage.selectedDisplayText',
+        'listResponseMessage.title',
+        'templateButtonReplyMessage.selectedDisplayText',
+        'interactiveResponseMessage.body.text',
+        'buttonsMessage.contentText',
+        'templateMessage.hydratedTemplate.hydratedContentText',
+        'templateMessage.hydratedFourRowTemplate.hydratedContentText',
+        'templateMessage.Format.HydratedFourRowTemplate.hydratedContentText',
+        'templateMessage.Format.InteractiveMessageTemplate.body.text',
+        'listMessage.description',
+        'listMessage.title',
+        'interactiveMessage.body.text',
     ];
 
     public function __construct(
@@ -297,6 +319,9 @@ class WuzapiEventHandler
         }
 
         $text = $message['conversation'] ?? $message['extendedTextMessage']['text'] ?? null;
+        foreach (self::INTERACTIVE_TEXT as $path) {
+            $text ??= is_string($found = data_get($message, $path)) && $found !== '' ? $found : null;
+        }
         $media = null;
 
         foreach (self::MEDIA as $part => $kind) {

@@ -43,7 +43,14 @@ class ContactIdentityService
         if (preg_match('/\b(?:nao (?:e |foi )?(?:um |o )?numero (?:errado|equivocado)|no es (?:un |el )?numero (?:equivocado|incorrecto))\b/', $text)) {
             $wrong = false;
         }
-        foreach ($leads as $lead) {
+        // "passei o número errado, o certo é ..." corrects a number they gave, not ours.
+        if (preg_match('/\b(?:passei|mandei|digitei|escrevi|enviei|dei) (?:o |um )?numero (?:errado|equivocado)\b/', $text)) {
+            $wrong = false;
+        }
+        // "não sou o João, sou a atendente": someone at the same business, who knows the person.
+        $colleague = preg_match('/\b(?:(?:sou|aqui e) (?:a |o )?(?:atendente|recepcionista|caixa|gerente|garcom|garconete|funcionari[oa]|soci[oa])|(?:do|da|no|na) (?:caixa|recepcao|balcao|atendimento)|vou (?:passar|chamar|avisar)|(?:ele|ela) (?:nao )?(?:ta|esta|chega|volta|saiu|foi)|trabalho (?:com|para|pro|pra) (?:ele|ela))\b/', $text) === 1
+            && !preg_match('/\b(?:nao conheco|nao existe|nunca ouvi|engano|numero errado)\b/', $text);
+        foreach ($colleague ? [] : $leads as $lead) {
             $names = array_filter([$lead->decisor_nome, ...$lead->socios()->pluck('nome')->all()]);
             foreach ($names as $name) {
                 $first = explode(' ', self::normalize($name))[0];

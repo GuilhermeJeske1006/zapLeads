@@ -61,7 +61,7 @@ class PipelineBoard extends Component
     {
         $base = $this->empresa->leads()
             ->when(isset(self::ORIGENS[$this->origem]), fn ($q) => $q->whereIn('source', self::ORIGENS[$this->origem]))
-            ->when(trim($this->busca) !== '', fn ($q) => $q->where('nome', 'like', '%' . trim($this->busca) . '%'));
+            ->when(trim($this->busca) !== '', fn ($q) => $q->whereLike('nome', '%' . trim($this->busca) . '%'));
 
         $counts = (clone $base)->toBase()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
 

@@ -198,6 +198,9 @@ class LeadEnrichmentService
     {
         $leads = Lead::where('empresa_id', $search->empresa_id)
             ->where('prospecting_search_id', $search->id)
+            // Found again by a later search: what LGPD purged stays purged, and nothing is paid for them.
+            ->where('status', '!=', 'descartado')
+            ->whereNull('opted_out_at')
             ->where(fn ($q) => $q->whereNull('enriched_at')->orWhere('enriched_at', '<', now()->subDays(self::FRESH_DAYS))
                 ->orWhere(fn ($retry) => $retry->whereIn('enrichment_status', ['partial', 'failed'])
                     ->where('enriched_at', '<', now()->subHours(6))))

@@ -56,7 +56,7 @@ class CasesPanel extends Component
             ->when($this->filtro === 'abertos', fn ($q) => $q->open())
             ->when($term !== '', fn ($q) => $q->where(fn ($w) => $w
                 ->where('protocolo', strtoupper($term))
-                ->orWhereHas('lead', fn ($l) => $l->where('nome', 'like', '%' . str_replace(['%', '_'], ['\%', '\_'], $term) . '%'))
+                ->orWhereHas('lead', fn ($l) => $l->whereLike('nome', '%' . str_replace(['%', '_'], ['\%', '\_'], $term) . '%'))
                 ->when(strlen($digits) >= 4 && !str_contains(strtoupper($term), '-'), fn ($w) => $w->orWhereHas('conversation', fn ($c) => $c->where('telefone_e164', 'like', "%{$digits}%")))))
             ->with(['lead:id,nome', 'conversation:id,telefone,telefone_e164,perfil_nome', 'atendente:id,name', 'channel:id,nome'])
             ->orderByRaw("case gravidade when 'alta' then 0 when 'media' then 1 else 2 end")

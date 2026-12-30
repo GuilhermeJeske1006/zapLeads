@@ -17,10 +17,11 @@ class ConversationRepository
             ->when($channelId !== null, fn ($q) => $q->where('whatsapp_channel_id', $channelId))
             ->when($modeFilter === 'awaiting_human', fn ($q) => $q->where('automation_mode', 'awaiting_human'))
             ->when($search, fn ($q) => $q->where(function ($q) use ($search) {
-                $q->where('nome_contato', 'like', "%{$search}%")
-                  ->orWhere('telefone', 'like', "%{$search}%")
-                  ->orWhere('telefone_e164', 'like', "%{$search}%")
-                  ->orWhere('last_message', 'like', "%{$search}%");
+                // whereLike ignores case on Postgres too, where LIKE doesn't.
+                $q->whereLike('nome_contato', "%{$search}%")
+                  ->orWhereLike('telefone', "%{$search}%")
+                  ->orWhereLike('telefone_e164', "%{$search}%")
+                  ->orWhereLike('last_message', "%{$search}%");
             }))
             ->orderByDesc('last_message_at')
             ->with(['lead', 'whatsappChannel'])

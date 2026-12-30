@@ -33,7 +33,9 @@ class ContactEligibility
         if (!$phone) {
             return 'invalid_phone';
         }
-        if ($lead->isOptedOut() || $conversation?->status === 'blocked') {
+        // Each number has its own thread with the contact: a block on any of them counts.
+        if ($lead->isOptedOut() || $conversation?->status === 'blocked'
+            || Conversation::where('empresa_id', $lead->empresa_id)->where('telefone_e164', $phone)->where('status', 'blocked')->exists()) {
             return 'opted_out';
         }
         if ($conversation && ($manual ? $conversation->automation_mode !== 'bot' : !$conversation->botMayReply())) {

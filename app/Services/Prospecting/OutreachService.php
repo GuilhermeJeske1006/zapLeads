@@ -17,6 +17,7 @@ use App\Models\WhatsAppTemplate;
 use App\Notifications\ProspectNeedsYou;
 use App\Services\Costs\UsageMeter;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +32,9 @@ class OutreachService
 {
     /** One "needs you" e-mail per conversation in this window. */
     private const HUMAN_ALERT_HOURS = 12;
+
+    /** A send job later than this after its slot books a new one instead of sending. */
+    private const LATE_GRACE_MINUTES = 10;
 
     /** The variant of a first message to a referred contact. */
     public const REFERRAL_ANGLE = 'indicacao';
@@ -148,6 +152,7 @@ class OutreachService
             throw new OutreachException('duplicate_phone');
         }
 
+        $this->releaseFirstContactKey((int) $empresa->id, $lead->telefone_e164);
         try {
             $draft = OutreachDraft::create([
                 'empresa_id'          => $empresa->id,
@@ -256,6 +261,7 @@ class OutreachService
 
         $isManual = $manual || (bool) $draft->manual;
         $this->assertReachableByApi($draft->lead, $isManual);
+        $this->assertNumberNotReached($draft);
         $channel = $this->channelFor($draft);
         $this->assertLinked($channel);
         $this->templateFor($draft, $channel);
@@ -291,9 +297,8 @@ class OutreachService
             }
 
             $channel = $this->channelFor($draft);
-            $tz = $draft->empresa->timezone ?: config('app.timezone');
-            $today = CarbonImmutable::now($tz)->toDateString();
-            if ($draft->scheduled_for?->copy()->setTimezone($tz)->toDateString() === $today
+            // Only a job on time may send: a worker that was down would otherwise send at night, or all at once.
+            if ($draft->scheduled_for?->gt(now()->subMinutes(self::LATE_GRACE_MINUTES))
                 && $this->scheduler->usedToday($channel) <= $channel->limite_diario_prospeccao) {
                 return false;
             }
@@ -402,9 +407,7 @@ class OutreachService
     public function markAssisted(OutreachDraft $draft, string $texto): OutreachAttempt
     {
         $this->assertStatus($draft, 'draft');
-        $this->assertReachable($draft->lead, manual: true);
-
-        app(ContactEligibility::class)->assert($draft->lead, manual: true);
+        $this->assertAssisted($draft);
 
         $draft->update(['texto_final' => trim($texto), 'status' => 'sent', 'sent_at' => now(), 'manual' => true]);
 
@@ -417,13 +420,73 @@ class OutreachService
         return $attempt;
     }
 
+    /** Why the draft can't go from the user's own WhatsApp either (message key), or null. */
+    public function assistedBlock(OutreachDraft $draft): ?string
+    {
+        try {
+            $this->assertAssisted($draft);
+        } catch (OutreachException $e) {
+            return $e->messageKey();
+        }
+
+        return null;
+    }
+
+    /** @throws OutreachException */
+    private function assertAssisted(OutreachDraft $draft): void
+    {
+        $this->assertReachable($draft->lead, manual: true);
+        app(ContactEligibility::class)->assert($draft->lead, manual: true);
+        $this->assertNumberNotReached($draft);
+    }
+
+    /**
+     * One number gets one first message, also when the draft was queued before another lead with that
+     * number got its own (a failed one tried again).
+     *
+     * @throws OutreachException
+     */
+    private function assertNumberNotReached(OutreachDraft $draft): void
+    {
+        if ($draft->isFollowUp() || $draft->indicacao) {
+            return;
+        }
+
+        $reached = OutreachDraft::where('empresa_id', $draft->empresa_id)
+            ->where('lead_id', '!=', $draft->lead_id)
+            ->where('etapa', 0)
+            ->whereIn('status', ['approved', 'sent'])
+            ->whereHas('lead', fn ($q) => $q->where('telefone_e164', $draft->lead->telefone_e164))
+            ->exists();
+
+        if ($reached) {
+            throw new OutreachException('duplicate_phone');
+        }
+    }
+
+    /** Bulk status updates (pause, failed job) skip the model hook that frees the key: free it before it is needed. */
+    private function releaseFirstContactKey(int $empresaId, ?string $phone): void
+    {
+        if ($phone === null) {
+            return;
+        }
+
+        OutreachDraft::where('primeiro_contato_chave', OutreachDraft::firstContactKey($empresaId, $phone))
+            ->whereNotIn('status', OutreachDraft::PENDING)
+            ->update(['primeiro_contato_chave' => null]);
+    }
+
     /** Takes the draft out of the queue; an approved one is not sent. A skipped follow-up moves the cadence on. */
     public function skip(OutreachDraft $draft): void
     {
-        if (in_array($draft->status, ['draft', 'approved', 'failed'], true)) {
-            $draft->update(['status' => 'skipped']);
-            $this->cadence->onSkipped($draft);
-        }
+        // Same lock as send(): a message leaving right now is not rewritten as skipped.
+        Cache::lock("outreach:send:{$draft->id}", 180)->block(5, function () use ($draft) {
+            $draft->refresh();
+            if (in_array($draft->status, ['draft', 'approved', 'failed'], true)) {
+                $draft->update(['status' => 'skipped']);
+                $this->cadence->onSkipped($draft);
+            }
+        });
     }
 
     /**
@@ -466,6 +529,7 @@ class OutreachService
         $isManual = $manual || (bool) $draft->manual;
 
         $regenerate = $draft->erro === 'generation_failed' || trim((string) $draft->texto_final) === '';
+        $this->releaseFirstContactKey((int) $draft->empresa_id, $draft->lead?->telefone_e164);
         try {
             $draft->update($regenerate
                 ? ['status' => 'generating', 'erro' => null, 'manual' => $isManual]
@@ -479,20 +543,28 @@ class OutreachService
         }
     }
 
-    /** An inbound message from the number credits the last attempt to reach it, ends the cold cadence and moves the lead to "respondeu". */
-    public function markReplied(int $empresaId, string $e164): void
+    /**
+     * An inbound message from the number credits the last attempt to reach it, ends the cold cadence
+     * and moves the lead to "respondeu". $leadId is the conversation's lead: the answer counts for it
+     * even when it comes from a number that is not, or no longer, its primary one.
+     */
+    public function markReplied(int $empresaId, string $e164, ?int $leadId = null): void
     {
+        $answering = fn ($q) => $q->where(fn ($q) => $q->where('telefone_e164', $e164)
+            ->when($leadId !== null, fn ($q) => $q->orWhere('id', $leadId)));
+
         OutreachAttempt::where('empresa_id', $empresaId)
             ->whereNull('responded_at')
-            ->whereHas('lead', fn ($q) => $q->where('telefone_e164', $e164))
+            ->whereHas('lead', $answering)
             ->latest('id')
             ->first()
             ?->update(['responded_at' => now()]);
 
-        Lead::where('empresa_id', $empresaId)->where('telefone_e164', $e164)->get()
+        Lead::where('empresa_id', $empresaId)->where($answering)->get()
             ->each(function (Lead $lead) {
                 $this->cadence->stop($lead);
                 $lead->markReplied();
+                $this->cancelColdFirstMessage($lead);
             });
     }
 
@@ -502,6 +574,7 @@ class OutreachService
         $lead->outreachAttempts()->whereNull('responded_at')->latest('id')->first()?->update(['responded_at' => now()]);
         $this->cadence->stop($lead);
         $lead->markReplied();
+        $this->cancelColdFirstMessage($lead);
     }
 
     /** Moves the lead in the funnel (pipeline, lists). Past "abordado" the cold cadence has nothing left to do. */
@@ -509,6 +582,33 @@ class OutreachService
     {
         $this->funnel->move($lead, $status);
 
+        if (in_array($status, FollowUpCadence::FINAL_STATUSES, true)) {
+            $this->cancelColdFirstMessage($lead);
+        }
+    }
+
+    /**
+     * A lead that moved on gets no cold introduction: its first message still in the queue is taken
+     * out, approved or not. A message to a referred contact is someone else's first and stays.
+     */
+    private function cancelColdFirstMessage(Lead $lead): void
+    {
+        OutreachDraft::where('lead_id', $lead->id)->where('etapa', 0)->where('indicacao', false)
+            ->whereIn('status', [...OutreachDraft::PENDING, 'failed'])
+            ->get()
+            ->each(function (OutreachDraft $draft) {
+                try {
+                    // Same lock as send(): a message leaving right now is not rewritten as skipped.
+                    Cache::lock("outreach:send:{$draft->id}", 180)->block(5, function () use ($draft) {
+                        $draft->refresh();
+                        if (in_array($draft->status, [...OutreachDraft::PENDING, 'failed'], true)) {
+                            $draft->update(['status' => 'skipped', 'erro' => 'lead_moved']);
+                        }
+                    });
+                } catch (LockTimeoutException $e) {
+                    report($e);
+                }
+            });
     }
 
     /**
@@ -566,6 +666,7 @@ class OutreachService
     {
         try {
             $this->assertReachableByApi($draft->lead, $manual || (bool) $draft->manual);
+            $this->assertNumberNotReached($draft);
             $channel = $this->channelFor($draft, claim: false);
             $this->assertLinked($channel);
             $template = $this->templateFor($draft, $channel);

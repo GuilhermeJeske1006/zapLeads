@@ -123,11 +123,15 @@ final class ProspectingPlaybook
     public function replyViolations(string $message, string $lastInbound): array
     {
         $violations = [];
-        $body = preg_replace('/^\s*(?:(?:oi|olá|bom dia|boa tarde|boa noite)[!,.\s]+)?tudo (?:bem|certo|bom)\?\s*/iu', '', $message);
-        if (preg_match('/\?[^?]+\?/u', $body)) {
+        // "Tudo bem?" opening the message is a greeting, not the question of the turn.
+        $body = preg_replace('/^\s*(?:(?:oi|olá|bom dia|boa tarde|boa noite)[!,.\s]+)?(?:e aí[,!]?\s+)?tudo (?:bem|certo|bom|joia|j[oó]ia|tranquilo)'
+            . '(?:\s+(?:com (?:voc[eê]s?|vcs?)|contigo|por a[ií]|a[ií]))?\s*\?\s*/iu', '', $message);
+        // The "?" of a link's query string (the owner bridge) asks nothing.
+        if (preg_match('/\?[^?]+\?/u', $this->withoutLinks($body))) {
             $violations[] = 'multiple_questions';
         }
-        if ($this->introducesItself($message) && !preg_match('/\b(quem|rob[oô]|bot|ia|pessoa|humano|falando)\b/iu', $lastInbound)) {
+        $askedWho = '/\b(quem|rob[oô]|bot|ia|pessoa|humano|falando|(?:seu|teu) nome|de onde|(?:vc|voc[eê]|vcs|voc[eê]s) fala|conseguiu|que empresa|qual (?:a )?empresa)\b/iu';
+        if ($this->introducesItself($message) && !preg_match($askedWho, $lastInbound)) {
             $violations[] = 'apresentacao_repetida';
         }
         if ($this->setsATime($message)) {
@@ -140,12 +144,14 @@ final class ProspectingPlaybook
     /** A time offered or confirmed. Talking about the restaurant's own hours is not that. */
     private function setsATime(string $message): bool
     {
-        if (preg_match('/\b(agendei|marquei|reservei|confirmei)\b|\b(demonstra[cç][aã]o|reuni[aã]o)\b[^.!?]{0,40}\b(confirmad[oa]|agendad[oa]|marcad[oa]|reservad[oa])\b|\bhor[aá]rio\s+(?:(?:est[aá]|ficou|foi)\s+)?(confirmado|agendado|marcado|reservado)\b|\b(pode ser|tenho|que tal|fica bom)\b[^.!?]{0,30}\b(às|as)\s*\d{1,2}\s*(h\b|:\d{2})/iu', $message)) {
+        if (preg_match('/\b(agendei|marquei|reservei|confirmei)\b|\bdeixei (?:reservado|marcado|agendado)\b|^\s*(?:agendado|marcado|reservado|confirmado)\s*[!.,:]|\b(demonstra[cç][aã]o|reuni[aã]o)\b[^.!?]{0,40}\b(confirmad[oa]|agendad[oa]|marcad[oa]|reservad[oa])\b|\bhor[aá]rio\s+(?:(?:est[aá]|ficou|foi)\s+)?(confirmado|agendado|marcado|reservado)\b|\b(pode ser|tenho|que tal|fica bom)\b[^.!?]{0,30}\b(às|as)\s*\d{1,2}\s*(h\b|:\d{2})/iu', $message)) {
             return true;
         }
         $day = '/\b(hoje|amanh[ãa]|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo|semana que vem|pr[oó]xima semana)\b/iu';
         $hour = '/\d{1,2}\s*h\b|\d{1,2}:\d{2}|\b(de manh[ãa]|pela manh[ãa]|[àa] tarde|de tarde|[àa] noite)\b/iu';
-        $scheduling = '/funciona (?:pra|para) voc[eê]|\b(pode ser|fica bom|serve (?:pra|para)|que tal)\b|\btenho (?:um )?(?:hor[aá]rio|vaga)|\bposso (?:te )?(?:mostrar|ligar|chamar|apresentar)\b|\bvendedor (?:te |vai te )?(?:chama|liga|chamar|ligar)\b|\bte (?:chamo|ligo)\b|\b(combinado|fechado)[,!]|\b(?:est[aá]|fica|ficou|ent[aã]o) (?:marcado|agendado|confirmado|reservado|combinado)\b/iu';
+        $scheduling = '/funciona (?:pra|para) voc[eê]|\b(pode ser|fica bom|serve (?:pra|para)|que tal)\b|\btenho (?:um )?(?:hor[aá]rio|vaga)|\bposso (?:te )?(?:mostrar|ligar|chamar|apresentar)\b|\bvendedor (?:te |vai te )?(?:chama|liga|chamar|ligar)\b|\bte (?:chamo|ligo)\b|\b(combinado|fechado)[,!]|\b(?:est[aá]|fica|ficou|ent[aã]o) (?:marcado|agendado|confirmado|reservado|combinado)\b'
+            . '|\b(?:voc[eê] prefere|prefere|consegue) (?:na |no )?(?:hoje|amanh[ãa]|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado)\b'
+            . '|^\s*(?:ent[aã]o )?(?:ficou|fica) (?:para|pra)\b|\bent[aã]o[.!]$|,\s*confirmad[oa][.!]*$|\bvamos (?:fazer|marcar|agendar|deixar)\b/iu';
         foreach (preg_split('/(?<=[.!?])\s+/u', $message) as $sentence) {
             if (preg_match($day, $sentence) && preg_match($hour, $sentence) && preg_match($scheduling, $sentence)) {
                 return true;
@@ -158,9 +164,14 @@ final class ProspectingPlaybook
     /** Who to call is the system's to say: a written number may be anyone's. Links aside. @return list<string> */
     private function phoneViolations(string $message): array
     {
-        $text = preg_replace('~https?://\S+|\bwa\.me/\S+~iu', '', $message);
+        $text = $this->withoutLinks($message);
 
         return preg_match('/\d(?:[\s().\-]*\d){7,}/', $text) ? ['telefone'] : [];
+    }
+
+    private function withoutLinks(string $message): string
+    {
+        return preg_replace('~https?://\S+|\bwa\.me/\S+~iu', '', $message);
     }
 
     private function introducesItself(string $message): bool

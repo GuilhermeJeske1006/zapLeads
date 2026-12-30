@@ -31,6 +31,12 @@ use Illuminate\Support\Str;
  */
 class ReferralService
 {
+    /** A business account's automatic greeting or away message (normalized text). */
+    private const AUTOMATIC = '/\b(?:bem vind[oa]s?|agradece(?:mos)?|obrigad[oa] (?:pelo|por) (?:seu |o )?contato|horario de (?:atendimento|funcionamento)|faca (?:ja )?(?:o )?seu pedido|pedidos? (?:pelo|pelos|apenas|somente)|nosso (?:cardapio|delivery)|(?:responderemos|retornaremos|atenderemos) (?:em breve|assim que)|mensagem automatica)\b/';
+
+    /** Someone is being pointed to: even in a greeting, the number is meant for us. */
+    private const POINTS_TO_SOMEONE = '/\b(?:(?:o|a) (?:dono|dona|responsavel|gerente|proprietari[oa]|soci[oa])|falar? com (?:o|a|ele|ela)|com (?:ele|ela)|(?:numero|contato|whats|whatsapp|zap) del[ea])\b/';
+
     public function __construct(
         private readonly LeadEnrichmentService $enrichment,
         private readonly ContactResolverStep $resolver,
@@ -116,11 +122,14 @@ class ReferralService
     private function readReferral(Lead $lead, string $e164, Message $message): void
     {
         $text = (string) $message->message;
-        $region = $lead->empresa?->country ?? 'BR';
-        $ours = WhatsAppChannel::where('empresa_id', $lead->empresa_id)->pluck('numero')
-            ->map(fn (?string $numero) => Phone::canonical($numero, $region))->filter()->all();
+        $normalized = trim((string) preg_replace('/[^a-z0-9]+/', ' ', Str::lower(Str::ascii($text))));
+        // "Faça seu pedido pelo ..." is the delivery line, not the owner.
+        if (preg_match(self::AUTOMATIC, $normalized) && !preg_match(self::POINTS_TO_SOMEONE, $normalized)) {
+            return;
+        }
 
-        $phones = array_values(array_diff(Phone::findIn($text, $region, near: $e164), [$e164, ...$ours]));
+        $region = $lead->empresa?->country ?? 'BR';
+        $phones = array_values(array_diff(Phone::findIn($text, $region, near: $e164), [$e164, ...$this->ourNumbers($message->conversation, $region)]));
         if ($phones === []) {
             return;
         }
@@ -166,5 +175,25 @@ class ReferralService
         } catch (OutreachException $e) {
             Log::info('No message to the referred contact', ['lead_id' => $lead->id, 'reason' => $e->reason]);
         }
+    }
+
+    /**
+     * The empresa's own numbers and any we wrote in this conversation (the sales or support number of
+     * a handover): quoted back by the contact, none is a referral.
+     *
+     * @return list<string>
+     */
+    private function ourNumbers(Conversation $conversation, string $region): array
+    {
+        $empresa = $conversation->empresa;
+
+        return WhatsAppChannel::where('empresa_id', $conversation->empresa_id)->pluck('numero')
+            ->push($empresa?->notificar_dono_telefone)
+            ->push($empresa?->playbook_prospeccao['vendas_telefone'] ?? null)
+            ->push($empresa?->playbook_prospeccao['suporte_telefone'] ?? null)
+            ->map(fn (?string $numero) => Phone::canonical($numero, $region))
+            ->merge($conversation->messages()->where('sender', '!=', 'lead')->latest('id')->limit(50)->pluck('message')
+                ->flatMap(fn (?string $sent) => Phone::findIn((string) $sent, $region)))
+            ->filter()->unique()->values()->all();
     }
 }

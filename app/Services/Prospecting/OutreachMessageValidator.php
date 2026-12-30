@@ -69,6 +69,7 @@ final class OutreachMessageValidator
         }
 
         $known = self::numbers($sources);
+        $known = [...$known, ...self::totals($message, $known)];
         foreach (array_unique(self::numbers($message)) as $number) {
             if (!in_array($number, $known, true)) {
                 $violations[] = "number:{$number}";
@@ -140,6 +141,33 @@ final class OutreachMessageValidator
         preg_match_all(self::NUMBER, $text, $matches);
 
         return array_map(fn (string $n) => str_replace(',', '.', $n), $matches[0]);
+    }
+
+    /**
+     * "R$99 + R$99, total R$198": a total that checks out against the known amounts written before
+     * it is not an invented number.
+     *
+     * @param  list<string>  $known
+     * @return list<string>
+     */
+    private static function totals(string $message, array $known): array
+    {
+        preg_match_all('/R\$\s?(\d{1,3}(?:\.\d{3})+|\d+)(,\d{2})?/u', $message, $amounts, PREG_SET_ORDER);
+
+        $totals = [];
+        $sum = $parts = 0;
+        foreach ($amounts as $amount) {
+            $written = self::numbers($amount[1] . ($amount[2] ?? ''));
+            $value = (float) (str_replace('.', '', $amount[1]) . str_replace(',', '.', $amount[2] ?? ''));
+            if (array_diff($written, $known) === []) {
+                $sum += $value;
+                $parts++;
+            } elseif ($parts > 1 && abs($value - $sum) < 0.01) {
+                array_push($totals, ...$written);
+            }
+        }
+
+        return $totals;
     }
 
     private static function normalize(string $text): string

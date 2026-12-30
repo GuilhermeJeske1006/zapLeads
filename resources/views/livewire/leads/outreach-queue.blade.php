@@ -8,11 +8,12 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
-            @if ($channel)
+            @foreach ($channels as $channel)
                 <span class="text-xs text-gray-400" title="{{ $channel->nome }} · {{ $channel->numero }}">
-                    {{ __('messages.daily_limit_usage', ['used' => $usedToday, 'limit' => $channel->limite_diario_prospeccao]) }}
+                    @if ($channels->count() > 1) {{ $channel->nome }}: @endif
+                    {{ __('messages.daily_limit_usage', ['used' => $usedToday[$channel->id], 'limit' => $channel->limite_diario_prospeccao]) }}
                 </span>
-            @endif
+            @endforeach
 
             @if (count($selecionados) > 0)
                 <button wire:click="aprovarSelecionados" wire:loading.attr="disabled"
@@ -23,18 +24,19 @@
         </div>
     </div>
 
-    @if ($channel?->isProspectingPaused())
+    @foreach ($channels->filter->isProspectingPaused() as $channel)
         <div role="alert" class="px-5 py-3 border-b border-gray-800 bg-amber-500/10 text-sm text-amber-200">
             {{ __('messages.channel_paused_banner', ['canal' => $channel->nome, 'motivo' => __('messages.channel_pause_reason_' . $channel->pausa_motivo)]) }}
             <a href="{{ route('empresa.edit') }}#whatsapp" class="underline hover:text-amber-100 rounded">{{ __('messages.channel_paused_manage') }}</a>
         </div>
-    @endif
+    @endforeach
 
     @forelse ($drafts as $draft)
         @php
             $lead = $draft->lead;
             $plan = $plans[$draft->id] ?? null;
-            $waBase = \App\Support\Phone::waMeLink($lead->telefone, $empresa->country);
+            $waBase = empty($assistedBlocks[$draft->id])
+                ? \App\Support\Phone::waMeLink($lead->telefone, $empresa->country) : null;
         @endphp
 
         <div wire:key="outreach-draft-{{ $draft->id }}" class="px-5 py-4 border-b border-gray-800/60 last:border-b-0">

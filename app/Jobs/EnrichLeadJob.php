@@ -49,15 +49,28 @@ class EnrichLeadJob implements ShouldQueue
     public function handle(LeadEnrichmentService $enrichment): void
     {
         if ($this->batch()?->cancelled()) {
+            $this->release();
+
             return;
         }
 
         if ($lead = Lead::find($this->leadId)) {
             $manual = $this->manual || ($this->searchId !== null && ProspectingSearch::find($this->searchId)?->isManual() === true);
             if (!$manual && !app(KillSwitchService::class)->permitsAutomation($lead->empresa, KillSwitchService::SCOPE_PROSPECTING)) {
+                $this->release();
+
                 return;
             }
             $enrichment->enrich($lead, $this->searchId, $this->companyOnly, $this->free, $manual);
+        }
+    }
+
+    /** A job that won't run leaves the lead as it was, not "pending" forever. */
+    private function release(): void
+    {
+        $lead = Lead::find($this->leadId);
+        if ($lead?->enrichment_status === 'pending') {
+            $lead->update(['enrichment_status' => $lead->enriched_at ? ($lead->dossie['enrichment']['status'] ?? 'done') : null]);
         }
     }
 

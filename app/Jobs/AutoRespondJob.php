@@ -371,12 +371,15 @@ class AutoRespondJob implements ShouldQueue
                 $result = $handOver($asked ?? ($unanswered
                     ? $failure('A resposta automática falhou ou foi recusada pela revisão.')
                     : ['motivo' => $contactAskedHuman ? 'vendedor' : 'sem_fonte', 'preferencia' => null, 'resumo' => null]));
-                [$aiResponse, $handingOver, $material] = [$result['message'], $result['handing_over'], null];
+                // What the data answers isn't lost because the rest goes to a person.
+                $answer = $asked && !$unanswered ? trim((string) ($reply['resposta'] ?? '')) : '';
+                [$aiResponse, $handingOver, $material] = [trim("{$answer}\n\n{$result['message']}"), $result['handing_over'], null];
                 if ($handingOver) {
                     $this->conversation->update(['etapa_bot' => 'humano']);
                 }
             } elseif ($regras) {
-                if (!$callbackRequest) {
+                // With an image the caption is about it: inviting to "see an example" would contradict it.
+                if (!$callbackRequest && !$material) {
                     $aiResponse = app(InviteExperiment::class)->apply($this->conversation, $reply, $aiResponse);
                 }
             } elseif ($unanswered || $soft) {
@@ -438,7 +441,7 @@ class AutoRespondJob implements ShouldQueue
         }
 
         // Support handovers tell the protocol (only one that was committed) and the official number.
-        if ($handingOver && !$regras && (!$playbook || $action) && ($handoffCase ?? null) !== null) {
+        if ($handingOver && (!$playbook || $action) && ($handoffCase ?? null) !== null) {
             $aiResponse = rtrim($aiResponse) . "\n\n" . app(HandoffService::class)->contactLine($handoffCase, $this->conversation);
         }
 

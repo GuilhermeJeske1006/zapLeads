@@ -122,7 +122,7 @@ class SilenceFollowUp
             return false;
         }
 
-        $lead = $conversation->lead;
+        $lead = ContactRoleReader::leadOf($conversation);
         if ($lead && ($lead->isOptedOut() || $lead->status === 'descartado')) {
             return false;
         }
@@ -135,7 +135,7 @@ class SilenceFollowUp
     /** A conversation with a prospect (searched or added by hand) on a commercial number. */
     private function isProspect(Conversation $conversation): bool
     {
-        return in_array($conversation->lead?->source, ['internet', 'manual'], true)
+        return in_array(ContactRoleReader::leadOf($conversation)?->source, ['internet', 'manual'], true)
             && !$conversation->whatsappChannel?->isOfficial();
     }
 

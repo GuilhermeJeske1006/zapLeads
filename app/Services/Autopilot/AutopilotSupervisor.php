@@ -127,7 +127,11 @@ class AutopilotSupervisor
                 }, fn () => $draft->update(['status' => 'failed', 'erro' => 'generation_failed']));
             });
 
+        // Waiting for its number to come back: SendOutreachDraftJob retries on its own, for days, and
+        // two recovery attempts here would give it up within hours.
         $empresa->outreachDrafts()->where('status', 'approved')->where('scheduled_for', '<', now()->subMinutes(10))
+            ->where(fn ($q) => $q->whereNull('erro')->orWhereNotIn('erro', OutreachException::TRANSIENT)
+                ->orWhere('updated_at', '<', now()->subDays(SendOutreachDraftJob::TRANSIENT_DAYS)))
             ->each(function (OutreachDraft $draft) use ($empresa) {
                 $this->recover($empresa, "scheduled:{$draft->id}", fn () => SendOutreachDraftJob::dispatch($draft->id),
                     fn () => $draft->update(['status' => 'failed', 'erro' => 'send_failed']));

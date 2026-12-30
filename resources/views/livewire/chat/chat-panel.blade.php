@@ -97,12 +97,13 @@
         {{-- List --}}
         <div class="flex-1 min-h-0 overflow-y-auto divide-y divide-gray-800/50">
             @forelse ($conversations as $conv)
+                @php $lastAt = $conv->last_message_at?->copy()->setTimezone($timezone); @endphp
                 <button wire:click="selectConversation({{ $conv->id }})"
                         class="w-full px-4 py-3 flex items-start gap-3 hover:bg-gray-800/50 transition-colors text-left
                                {{ $activeConversationId === $conv->id ? 'bg-gray-800' : '' }}">
                     <div class="relative shrink-0">
                         <div class="w-10 h-10 rounded-full bg-linear-to-br from-green-500 to-emerald-700 flex items-center justify-center text-sm font-bold text-white">
-                            {{ strtoupper(substr($conv->display_name, 0, 1)) }}
+                            {{ mb_strtoupper(mb_substr($conv->display_name, 0, 1)) }}
                         </div>
                     </div>
                     <div class="flex-1 min-w-0">
@@ -111,13 +112,13 @@
                                 {{ $conv->display_name }}
                             </span>
                             <span class="text-xs {{ $conv->unread_count > 0 ? 'text-green-400 font-medium' : 'text-gray-500' }} ml-2 shrink-0">
-                                @if ($conv->last_message_at)
-                                    @if ($conv->last_message_at->isToday())
-                                        {{ $conv->last_message_at->format('H:i') }}
-                                    @elseif ($conv->last_message_at->isYesterday())
+                                @if ($lastAt)
+                                    @if ($lastAt->isToday())
+                                        {{ $lastAt->format('H:i') }}
+                                    @elseif ($lastAt->isYesterday())
                                         ontem
                                     @else
-                                        {{ $conv->last_message_at->format('d/m') }}
+                                        {{ $lastAt->format('d/m') }}
                                     @endif
                                 @endif
                             </span>
@@ -168,7 +169,7 @@
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
                 </button>
                 <div class="w-10 h-10 rounded-full bg-linear-to-br from-green-500 to-emerald-700 flex items-center justify-center text-sm font-bold text-white shrink-0">
-                    {{ strtoupper(substr($activeConversation->display_name, 0, 1)) }}
+                    {{ mb_strtoupper(mb_substr($activeConversation->display_name, 0, 1)) }}
                 </div>
                 <div class="flex-1 min-w-0">
                     <h3 class="text-sm font-semibold text-white truncate">{{ $activeConversation->display_name }}</h3>
@@ -240,7 +241,8 @@
 
                 @foreach ($messages as $msg)
                     @php
-                        $msgDate = $msg->created_at->format('Y-m-d');
+                        $sentAt = $msg->created_at->copy()->setTimezone($timezone);
+                        $msgDate = $sentAt->format('Y-m-d');
                         $isNewDate = $msgDate !== $lastDate;
                         $isSameSender = $msg->sender === $lastSender && !$isNewDate;
                         $lastDate = $msgDate;
@@ -252,12 +254,12 @@
                         <div class="flex items-center gap-3 py-3">
                             <div class="flex-1 border-t border-gray-800"></div>
                             <span class="text-xs text-gray-500 bg-gray-950 px-2">
-                                @if ($msg->created_at->isToday())
+                                @if ($sentAt->isToday())
                                     Hoje
-                                @elseif ($msg->created_at->isYesterday())
+                                @elseif ($sentAt->isYesterday())
                                     Ontem
                                 @else
-                                    {{ $msg->created_at->format('d \d\e F \d\e Y') }}
+                                    {{ $sentAt->translatedFormat('d \d\e F \d\e Y') }}
                                 @endif
                             </span>
                             <div class="flex-1 border-t border-gray-800"></div>
@@ -276,7 +278,7 @@
                                 @if ($msg->type === 'audio' && $msg->transcribed_at)
                                     <span class="block text-xs opacity-60">🎤 {{ __('messages.audio_transcribed') }}</span>
                                 @endif
-                                <span>{{ $msg->message }}</span>
+                                <span class="whitespace-pre-wrap">{{ $msg->message }}</span>
                                 @if ($msg->ai_generated)
                                     <span class="ml-1 text-xs opacity-60">✨</span>
                                 @endif
@@ -285,7 +287,7 @@
                                 @if ($msg->isFromUser())
                                     <span class="text-xs text-gray-500">{{ $msg->authorLabel() }} ·</span>
                                 @endif
-                                <span class="text-xs text-gray-500">{{ $msg->created_at->format('H:i') }}</span>
+                                <span class="text-xs text-gray-500">{{ $sentAt->format('H:i') }}</span>
                                 @if ($msg->isFromUser())
                                     @if ($msg->status === 'sending')
                                         <svg class="w-3.5 h-3.5 text-gray-500 animate-pulse" fill="currentColor" viewBox="0 0 24 24">

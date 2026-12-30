@@ -7,6 +7,7 @@ use App\Models\Lead;
 use App\Models\WhatsAppChannel;
 use App\Services\WhatsApp\SenderIdentity;
 use App\Services\AIService;
+use App\Services\Receita\RegistryName;
 use App\Services\Scoring\LeadScoringService;
 
 /**
@@ -124,15 +125,16 @@ class OutreachWriter
      */
     public function callbackMessage(Lead $lead, bool $referred = false, ?WhatsAppChannel $channel = null): ?string
     {
-        [$empresa, $leadData, $sources, $idioma] = $this->inputs(
+        [$empresa, $leadData, $sources, $idioma, $playbook] = $this->inputs(
             $lead,
             array_filter(['contexto_indicacao' => self::referralContext($lead, $lead->telefone_e164), 'indicado_pela_equipe' => $referred ?: null]),
             without: $referred ? ['decisor_primeiro_nome'] : [],
             channel: $channel,
         );
-        $sources .= ' ' . (string) LeadMemory::timeline($lead);
+        $sources .= ' ' . LeadMemory::withoutSendTimes((string) LeadMemory::timeline($lead));
 
-        return $this->single(fn (array $correcoes) => $this->ai->gerarFollowUp($empresa, $leadData, 'retorno_combinado', [], $idioma, $correcoes), $sources, needsQuestion: true);
+        return $this->single(fn (array $correcoes) => $this->ai->gerarFollowUp($empresa, $leadData, 'retorno_combinado', [], $idioma, $correcoes), $sources, needsQuestion: true,
+            extra: $playbook ? fn (string $text) => $playbook->replyViolations($text, '') : null);
     }
 
     public static function referralContext(Lead $lead, ?string $phone): ?array
@@ -196,6 +198,8 @@ class OutreachWriter
     {
         $facts = LeadScoringService::facts($lead);
         unset($facts['id'], $facts['categorias']);
+        // Leads saved before the import cleaned names may still carry a MEI owner's CPF.
+        $facts['nome'] = RegistryName::clean($facts['nome'] ?? null);
         $insights = $lead->ai_insights ?? [];
 
         return array_filter([

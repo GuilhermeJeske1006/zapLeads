@@ -127,7 +127,8 @@ final class ReplyPlaybook
             $gatekeeper && !$referred ? 'Exceção: se a própria pessoa disser que é dona ou que decide sobre o tema, siga as etapas normalmente, até a reunião.' : null,
             $bridgeLine,
             'Responda no idioma da última mensagem do cliente. Não repita horários já oferecidos sem pedido. Se quiser testar ou comprar, priorize o cadastro, sem exigir reunião. Só confirme retornos após agendamento. Não prometa contato com indicados. Oriente o encaminhamento do link com o código. Não invente prazos. Para proposta com módulos, detalhe o cálculo pelas condições cadastradas e sinalize os itens que exigem confirmação.',
-            $conversation->empresa->bot_fluxo_completo_ia ? 'FLUXO COMPLETO PELA IA ATIVO: conduza a conversa até o agendamento/próximo passo sem pausar para humano. Não use etapa "humano" por dúvidas comuns; se algum detalhe técnico ou comercial não estiver nos dados, diga com honestidade que isso é alinhado na conversa/demonstração e siga conduzindo. Só use etapa "humano" se a própria pessoa pedir explicitamente para falar com um atendente humano.' : null,
+            // The playbook's handovers are its own: "lead up to the booking" would contradict them.
+            !$regras && $conversation->empresa->bot_fluxo_completo_ia ? 'FLUXO COMPLETO PELA IA ATIVO: conduza a conversa até o agendamento/próximo passo sem pausar para humano. Não use etapa "humano" por dúvidas comuns; se algum detalhe técnico ou comercial não estiver nos dados, diga com honestidade que isso é alinhado na conversa/demonstração e siga conduzindo. Só use etapa "humano" se a própria pessoa pedir explicitamente para falar com um atendente humano.' : null,
             $identity,
             \App\Services\WhatsApp\SenderIdentity::teamRule($conversation->empresa, $conversation->whatsappChannel),
             'QUALIFICAÇÃO: no máximo uma pergunta por mensagem; responda o que a pessoa perguntou antes de perguntar algo; separe o que ela disse (evidência) do que você supõe (hipótese) e nunca trate hipótese como fato dela.',
@@ -145,7 +146,10 @@ final class ReplyPlaybook
 
         return [
             'system'  => $system,
-            'sources' => "{$empresa}\n{$leadData}\n{$entrada}\n{$first->texto_final}\n{$origin}" . ($history ? "\n{$history}" : '') . ($prices !== null ? "\n{$prices}" : ''),
+            // Sources are what a reply may quote numbers from.
+            'sources' => "{$empresa}\n{$leadData}\n{$entrada}\n{$first->texto_final}\n{$origin}"
+                . ($history ? "\n" . LeadMemory::withoutSendTimes($history) : '')
+                . ($prices !== null ? "\n{$prices}" : ''),
             'links'   => $links,
             'bridge_link' => $bridgeLink,
             'lead'       => $lead,

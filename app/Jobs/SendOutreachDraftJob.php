@@ -19,7 +19,7 @@ class SendOutreachDraftJob implements ShouldQueue
 
     /** A responsible number that is down is tried again this often, for this long. */
     private const TRANSIENT_RETRY_MINUTES = 30;
-    private const TRANSIENT_DAYS = 3;
+    public const TRANSIENT_DAYS = 3;
 
     public function __construct(
         public readonly int $draftId,
@@ -41,7 +41,8 @@ class SendOutreachDraftJob implements ShouldQueue
         } catch (OutreachException $e) {
             // The lead's own number is down for now: wait for it instead of failing or switching numbers.
             if ($e->isTransient() && $draft->updated_at?->gt(now()->subDays(self::TRANSIENT_DAYS))) {
-                OutreachDraft::whereKey($draft->id)->where('status', 'approved')->update(['erro' => $e->reason]);
+                // toBase(): updated_at is the approval, which this limit and "did they write since?" read.
+                OutreachDraft::whereKey($draft->id)->where('status', 'approved')->toBase()->update(['erro' => $e->reason]);
                 self::dispatch($draft->id)->delay(now()->addMinutes(self::TRANSIENT_RETRY_MINUTES));
 
                 return;

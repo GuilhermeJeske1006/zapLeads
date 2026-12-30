@@ -143,7 +143,7 @@ class ReceitaImporter
                 return [
                     'cnpj'          => $r[0] . $r[1] . $r[2],
                     'cnpj_basico'   => $r[0],
-                    'nome_fantasia' => self::text($r[4]),
+                    'nome_fantasia' => RegistryName::clean(self::text($r[4])),
                     'nome_busca'    => NomeNormalizer::nome($r[4]),
                     'cnae'          => self::text($r[11]),
                     'data_inicio'   => self::date($r[10]),
@@ -168,7 +168,7 @@ class ReceitaImporter
         foreach ($this->parts('Empresas') as $file) {
             $this->load($target, 'empresas', $mes, $file, $download, fn (array $r) => isset($basicos[(int) $r[0]]) && count($r) >= 6 ? [
                 'cnpj_basico'       => $r[0],
-                'razao_social'      => self::text($r[1]),
+                'razao_social'      => RegistryName::clean(self::text($r[1])),
                 'razao_busca'       => NomeNormalizer::nome($r[1]),
                 'natureza_juridica' => self::text($r[2]),
                 'porte'             => self::text($r[5]),

@@ -138,15 +138,20 @@ class OutreachQueue extends Component
             ->get();
 
         $outreach = app(OutreachService::class);
-        $plans = $drafts->where('status', 'draft')->mapWithKeys(fn ($d) => [$d->id => $outreach->deliveryPlan($d, manual: true)]);
+        $pending = $drafts->where('status', 'draft');
+        $plans = $pending->mapWithKeys(fn ($d) => [$d->id => $outreach->deliveryPlan($d, manual: true)]);
+        $assistedBlocks = $pending->mapWithKeys(fn ($d) => [$d->id => $outreach->assistedBlock($d)]);
 
-        $channel = $this->empresa->defaultChannel();
-        $usedToday = $channel ? app(OutreachScheduler::class)->usedToday($channel) : null;
+        // The numbers that prospect: never the official one, even when it is the default.
+        $channels = $this->empresa->whatsappChannels()->prospecting()->orderByDesc('is_default')->orderBy('id')->get();
+        $scheduler = app(OutreachScheduler::class);
+        $usedToday = $channels->mapWithKeys(fn ($channel) => [$channel->id => $scheduler->usedToday($channel)]);
 
         return view('livewire.leads.outreach-queue', [
             'drafts'    => $drafts,
             'plans'     => $plans,
-            'channel'   => $channel,
+            'assistedBlocks' => $assistedBlocks,
+            'channels'  => $channels,
             'usedToday' => $usedToday,
             'timezone'  => $this->empresa->timezone ?: config('app.timezone'),
         ]);

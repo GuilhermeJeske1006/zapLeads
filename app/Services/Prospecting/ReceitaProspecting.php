@@ -4,10 +4,12 @@ namespace App\Services\Prospecting;
 
 use App\Models\ProspectingSearch;
 use App\Services\Receita\ReceitaImporter;
+use App\Services\Receita\RegistryName;
 use App\Support\NomeNormalizer;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 /** Discovers businesses directly in the imported registry, without buying map searches. */
@@ -72,6 +74,8 @@ class ReceitaProspecting
             });
         }
 
+        // The copy stores places folded ("sao jose"): the lead shows the city as the user wrote it.
+        $cidade = self::placeName($filters['municipio']);
         $leads = collect();
         // Keyset batches bound memory and check duplicates in the application's own database.
         $after = '';
@@ -88,7 +92,7 @@ class ReceitaProspecting
                 if (isset($known[$row->cnpj]) && ! empty($search->filtros['apenas_novos'])) {
                     continue;
                 }
-                $lead = DB::transaction(function () use ($search, $row, $coverage) {
+                $lead = DB::transaction(function () use ($search, $row, $coverage, $cidade) {
                     // Serialize discovery with other searches of this tenant, including job retries.
                     $search->empresa()->lockForUpdate()->firstOrFail();
                     $lead = $search->empresa->leads()->where('cnpj', $row->cnpj)->first();
@@ -104,11 +108,11 @@ class ReceitaProspecting
                     return $search->empresa->leads()->create([
                         'prospecting_search_id' => $search->id,
                         'source' => 'internet', 'external_source' => 'receita', 'external_id' => $row->cnpj,
-                        'nome' => $row->nome_fantasia ?: $row->razao_social ?: $row->cnpj,
+                        'nome' => RegistryName::clean($row->nome_fantasia) ?: RegistryName::clean($row->razao_social) ?: $row->cnpj,
                         'telefone' => $row->telefone1 ?: $row->telefone2 ?: '',
-                        'cidade' => $row->municipio,
+                        'cidade' => $cidade,
                         'endereco' => collect([$row->logradouro, $row->numero, $row->bairro,
-                            $row->municipio.' - '.$row->uf, $row->cep, 'Brasil'])->filter()->join(', '),
+                            $cidade.' - '.$row->uf, $row->cep, 'Brasil'])->filter()->join(', '),
                         'porte' => $row->opcao_mei ? 'MEI' : (['01' => 'ME', '03' => 'EPP', '05' => 'DEMAIS'][$row->porte] ?? null),
                         'is_mei' => (bool) $row->opcao_mei,
                         'cnpj' => $row->cnpj, 'cnpj_match_status' => 'encontrado',
@@ -129,5 +133,19 @@ class ReceitaProspecting
         }
 
         return $leads->values();
+    }
+
+    /** "SÃO JOSÉ DOS CAMPOS" → "São José dos Campos" */
+    private static function placeName(string $name): string
+    {
+        $words = explode(' ', Str::title(mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $name)))));
+
+        foreach ($words as $i => $word) {
+            if ($i > 0 && in_array(mb_strtolower($word), ['da', 'das', 'de', 'do', 'dos', 'e'], true)) {
+                $words[$i] = mb_strtolower($word);
+            }
+        }
+
+        return implode(' ', $words);
     }
 }

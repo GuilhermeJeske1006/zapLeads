@@ -67,6 +67,20 @@ final class EnrichmentContext
         }
     }
 
+    /**
+     * Forgets a number as found by these sources (an earlier step's, or the lead's own phone);
+     * what other sources found stays.
+     *
+     * @param  list<string>  $origens
+     */
+    public function dropPhone(string $e164, array $origens): void
+    {
+        $this->signals = array_values(array_filter(
+            $this->signals,
+            fn (ContactSignal $s) => $s->e164 !== $e164 || !in_array($s->origem, $origens, true),
+        ));
+    }
+
     /** Stops the pipeline: the business is closed or inactive. */
     public function discard(string $reason): void
     {

@@ -2,6 +2,7 @@
 
 namespace App\Services\Enrichment\Cnpj;
 
+use App\Services\Receita\RegistryName;
 use App\Support\Net\Throttle;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -40,8 +41,8 @@ class BrasilApiCnpjProvider implements CnpjProviderInterface
         $porteText = mb_strtoupper((string) ($data['porte'] ?? ''));
 
         return [
-            'razao_social'  => $data['razao_social'] ?? null,
-            'nome_fantasia' => ($data['nome_fantasia'] ?? '') ?: null,
+            'razao_social'  => RegistryName::clean($data['razao_social'] ?? null),
+            'nome_fantasia' => RegistryName::clean(($data['nome_fantasia'] ?? '') ?: null),
             'porte'         => match (true) {
                 !empty($data['opcao_pelo_mei'])          => 'MEI',
                 str_contains($porteText, 'MICRO')         => 'ME',

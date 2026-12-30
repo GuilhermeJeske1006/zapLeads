@@ -89,6 +89,15 @@ final class LeadMemory
         return Str::limit($text, self::TIMELINE_CHARS, "\n[...]");
     }
 
+    /**
+     * The timeline as something a reply may quote numbers from: when a message was sent is not one
+     * of them, or an invented "R$59" would pass in any minute 59.
+     */
+    public static function withoutSendTimes(string $timeline): string
+    {
+        return preg_replace('/(?<=enviada em |última mensagem em )\d{4}-\d{2}-\d{2} \d{2}:\d{2}/u', '', $timeline);
+    }
+
     /** Messages we sent on our own (first approach, follow-ups), by date. @return list<string> */
     private static function sentEvents(Lead $lead, \Closure $when): array
     {
@@ -122,10 +131,12 @@ final class LeadMemory
             return false;
         }
 
+        // What arrives while the model writes belongs to the next summary.
+        $readAt = now();
         $transcript = [];
         foreach (self::conversations($lead) as $conversation) {
             $news = $conversation->messages()->where('status', '!=', 'failed')
-                ->when($lead->memoria_atualizada_em, fn ($q) => $q->where('created_at', '>', $lead->memoria_atualizada_em))
+                ->when($lead->memoria_atualizada_em, fn ($q) => $q->where('created_at', '>=', $lead->memoria_atualizada_em))
                 ->orderBy('id')->limit(40)->get();
             foreach ($news as $message) {
                 $transcript[] = [$message->created_at, '[' . self::who($conversation) . '] ' . ($message->sender === 'lead' ? 'contato' : 'empresa') . ': ' . Str::limit(Str::squish($message->textForAi()), 400)];
@@ -145,7 +156,7 @@ final class LeadMemory
             return false;
         }
 
-        $lead->forceFill(['memoria' => self::clean($memory) ?: null, 'memoria_atualizada_em' => now()])->save();
+        $lead->forceFill(['memoria' => self::clean($memory) ?: null, 'memoria_atualizada_em' => $readAt])->save();
 
         return true;
     }
@@ -157,7 +168,13 @@ final class LeadMemory
      */
     public static function clean(array $memory): array
     {
-        $text = fn (mixed $value, int $max) => is_string($value) ? trim(mb_substr(preg_replace('/\+?\d[\d\s().\/-]{6,}\d/', '', Str::squish($value)), 0, $max)) : '';
+        // Eight digits or more is a phone or a document; dates and times ("05/01 14h") stay.
+        $strip = fn (string $value) => (string) preg_replace_callback('/\+?\d[\d\s().\/-]{6,}\d/', function (array $found) {
+            $rest = preg_replace('#\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}(?:/\d{2,4})?)\b#', ' ', $found[0]);
+
+            return preg_match_all('/\d/', $rest) >= 8 ? '' : $found[0];
+        }, $value);
+        $text = fn (mixed $value, int $max) => is_string($value) ? trim(mb_substr($strip(Str::squish($value)), 0, $max)) : '';
         $list = fn (mixed $items) => array_slice(array_values(array_filter(array_map(fn ($item) => $text($item, 160), (array) $items))), 0, self::LISTED);
 
         $people = [];

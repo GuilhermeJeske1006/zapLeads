@@ -186,12 +186,13 @@ class CnpjStep implements EnrichmentStep
             $area = self::areaCodes([Phone::canonical($phone, $ctx->region)]);
             if ($accountant || ($data['porte'] !== 'MEI' && $leadAreas !== [] && $area !== [] && array_intersect($area, $leadAreas) === [])) {
                 $skipped ??= 'outra_regiao';
+                $this->dropSeeded($ctx, $phone);
 
                 continue;
             }
             if (in_array($phone, $shared, true)) {
                 $skipped ??= 'compartilhado';
-                $e164 = Phone::canonical($phone, $ctx->region);
+                $e164 = $this->dropSeeded($ctx, $phone);
                 $this->dropOrigins($lead, ['cnpj_receita', 'cnpj_receita_mei'], fn (string $number) => $number === $e164);
 
                 continue;
@@ -212,6 +213,17 @@ class CnpjStep implements EnrichmentStep
         $lead->dossie = $dossie;
     }
 
+    /** A lead found in the registry starts with its phone: a number left out here goes from the run too. */
+    private function dropSeeded(EnrichmentContext $ctx, string $phone): ?string
+    {
+        $e164 = Phone::canonical($phone, $ctx->region);
+        if ($e164 !== null) {
+            $ctx->dropPhone($e164, ['cnpj_receita', 'cnpj_receita_mei']);
+        }
+
+        return $e164;
+    }
+
     /** Registry phones many unrelated companies registered; none without the local copy. */
     private function sharedPhones(Lead $lead, array $phones): array
     {
@@ -228,7 +240,8 @@ class CnpjStep implements EnrichmentStep
     private function forgetRegistryContacts(Lead $lead, ?string $email): void
     {
         $lead->contacts()->get()
-            ->filter(fn ($contact) => array_diff($contact->origens ?: [$contact->origem], ['cnpj_receita', 'cnpj_receita_mei']) === [])
+            ->filter(fn ($contact) => ! $contact->dono_confirmado_em
+                && array_diff($contact->origens ?: [$contact->origem], ['cnpj_receita', 'cnpj_receita_mei']) === [])
             ->each->delete();
 
         if ($email !== null && $lead->email === $email) {

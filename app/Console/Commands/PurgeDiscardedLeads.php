@@ -27,7 +27,8 @@ class PurgeDiscardedLeads extends Command
         $purged = 0;
         Lead::where('status', 'descartado')
             ->where('descartado_em', '<', now()->subDays($days))
-            ->where(fn ($q) => $q->has('socios')->orHas('contacts')->orWhereNotNull('decisor_nome')->orWhereNotNull('cnpj_candidatos')->orWhereNotNull('memoria'))
+            ->where(fn ($q) => $q->has('socios')->orHas('contacts')->orWhereNotNull('decisor_nome')->orWhereNotNull('cnpj_candidatos')->orWhereNotNull('memoria')
+                ->orWhereNotNull('dossie->outras_empresas')->orWhereNotNull('dossie->pesquisa_web')->orWhereNotNull('dossie->decisor_fonte'))
             ->chunkById(200, function ($leads) use (&$purged) {
                 foreach ($leads as $lead) {
                     $lead->socios()->delete();
@@ -37,8 +38,8 @@ class PurgeDiscardedLeads extends Command
                         'dono_confirmado_em' => null,
                         // What the contacts said about themselves and their business.
                         'memoria' => null, 'memoria_atualizada_em' => null,
-                        // The owners' names are in their other companies.
-                        'dossie' => array_diff_key($lead->dossie ?? [], ['outras_empresas' => true]) ?: null,
+                        // The owners' names are in their other companies and in what the web research found.
+                        'dossie' => array_diff_key($lead->dossie ?? [], ['outras_empresas' => true, 'pesquisa_web' => true, 'decisor_fonte' => true]) ?: null,
                     ])->save();
                     $purged++;
                 }

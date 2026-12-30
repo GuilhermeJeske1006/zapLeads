@@ -235,8 +235,8 @@ class OwnerCompanies
 
         return [
             'cnpj'         => $main->cnpj,
-            'nome'         => $main->nome_fantasia ?: $main->razao_social,
-            'razao_social' => $main->razao_social,
+            'nome'         => RegistryName::clean($main->nome_fantasia ?: $main->razao_social),
+            'razao_social' => RegistryName::clean($main->razao_social),
             'cnae'         => $main->cnae,
             'municipio'    => $main->municipio,
             'uf'           => $main->uf,

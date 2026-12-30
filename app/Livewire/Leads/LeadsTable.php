@@ -415,7 +415,7 @@ class LeadsTable extends Component
     {
         $query = $this->empresa->leads()
             ->with('primaryContact:id,lead_id,origem')
-            ->when($this->search, fn ($q) => $q->where('nome', 'like', '%' . $this->search . '%'))
+            ->when($this->search, fn ($q) => $q->whereLike('nome', '%' . $this->search . '%'))
             ->when(array_key_exists($this->filterStatus, Lead::STATUSES), fn ($q) => $q->where('status', $this->filterStatus))
             ->when(isset(self::ORIGENS[$this->filterSource]), fn ($q) => $q->whereIn('source', self::ORIGENS[$this->filterSource]))
             ->when($this->filterProspectingSearchId !== '', fn ($q) => $q->where('prospecting_search_id', (int) $this->filterProspectingSearchId))
@@ -430,54 +430,39 @@ class LeadsTable extends Component
             && $this->geoRadiusKm > 0;
 
         if ($geoActive) {
-            $driver = $query->getConnection()->getDriverName();
             $lat = (float) $this->geoLat;
             $lng = (float) $this->geoLng;
             $radius = (float) $this->geoRadiusKm;
+            $geo = app(GeoService::class);
+            $perPage = 20;
+            $page = Paginator::resolveCurrentPage('page');
 
-            if ($driver === 'sqlite') {
-                $geo = app(GeoService::class);
-                $perPage = 20;
-                $page = Paginator::resolveCurrentPage('page');
+            // Distance in PHP, the same on SQLite and Postgres; the latitude band keeps the load small.
+            $band = $radius / 110;
+            $filtered = (clone $query)
+                ->whereBetween('latitude', [$lat - $band, $lat + $band])
+                ->whereNotNull('longitude')
+                ->get()
+                ->map(function ($lead) use ($geo, $lat, $lng) {
+                    $dist = $geo->haversine($lat, $lng, (float) $lead->latitude, (float) $lead->longitude);
+                    $lead->setAttribute('geo_distance_km', $dist);
+                    return $lead;
+                })
+                ->filter(fn ($lead) => (float) $lead->geo_distance_km <= $radius)
+                ->sort(function ($a, $b) {
+                    $d = ($a->geo_distance_km <=> $b->geo_distance_km);
+                    return $d !== 0 ? $d : ($b->lead_score <=> $a->lead_score);
+                })
+                ->values();
 
-                $all = (clone $query)
-                    ->whereNotNull('latitude')
-                    ->whereNotNull('longitude')
-                    ->get();
-
-                $filtered = $all
-                    ->map(function ($lead) use ($geo, $lat, $lng) {
-                        $dist = $geo->haversine($lat, $lng, (float) $lead->latitude, (float) $lead->longitude);
-                        $lead->setAttribute('geo_distance_km', $dist);
-                        return $lead;
-                    })
-                    ->filter(fn ($lead) => (float) $lead->geo_distance_km <= $radius)
-                    ->sort(function ($a, $b) {
-                        $d = ($a->geo_distance_km <=> $b->geo_distance_km);
-                        return $d !== 0 ? $d : ($b->lead_score <=> $a->lead_score);
-                    })
-                    ->values();
-
-                $items = $filtered->slice(($page - 1) * $perPage, $perPage)->values();
-                $leads = new LengthAwarePaginator(
-                    $items,
-                    $filtered->count(),
-                    $perPage,
-                    $page,
-                    ['path' => Paginator::resolveCurrentPath(), 'pageName' => 'page']
-                );
-            } else {
-                $haversine = '(6371 * acos(cos(radians(?)) * cos(radians(latitude)) * cos(radians(longitude) - radians(?)) + sin(radians(?)) * sin(radians(latitude))))';
-
-                $leads = (clone $query)
-                    ->whereNotNull('latitude')
-                    ->whereNotNull('longitude')
-                    ->selectRaw("leads.*, {$haversine} as geo_distance_km", [$lat, $lng, $lat])
-                    ->having('geo_distance_km', '<=', $radius)
-                    ->orderBy('geo_distance_km')
-                    ->orderByDesc('lead_score')
-                    ->paginate(20);
-            }
+            $items = $filtered->slice(($page - 1) * $perPage, $perPage)->values();
+            $leads = new LengthAwarePaginator(
+                $items,
+                $filtered->count(),
+                $perPage,
+                $page,
+                ['path' => Paginator::resolveCurrentPath(), 'pageName' => 'page']
+            );
         } else {
             $leads = (clone $query)
                 ->orderByDesc('lead_score')

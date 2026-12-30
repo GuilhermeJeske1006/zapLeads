@@ -5,6 +5,7 @@ namespace App\Services\Enrichment;
 use App\Models\Lead;
 use App\Services\Enrichment\Cnpj\CnpjLookup;
 use App\Services\Receita\ReceitaImporter;
+use App\Services\Receita\RegistryName;
 use App\Support\Cnpj;
 use App\Support\Endereco;
 use App\Support\NomeNormalizer;
@@ -357,8 +358,8 @@ class CnpjMatcher
             'pontos' => $score,   // uncapped, to rank
             'telefone' => $telefone,
             'cnpj' => $row->cnpj,
-            'nome_fantasia' => $row->nome_fantasia,
-            'razao_social' => $row->razao_social,
+            'nome_fantasia' => RegistryName::clean($row->nome_fantasia),
+            'razao_social' => RegistryName::clean($row->razao_social),
             'endereco' => trim(implode(', ', array_filter([$row->logradouro, $row->numero])).($row->bairro ? " - {$row->bairro}" : '')) ?: null,
             'municipio' => $row->municipio,
             'uf' => $row->uf,

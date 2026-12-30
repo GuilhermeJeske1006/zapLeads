@@ -334,6 +334,9 @@ class ChatPanel extends Component
             ? app(ChannelDirectory::class)->destinations($this->activeConversation)
             : [];
 
-        return view('livewire.chat.chat-panel', compact('conversations', 'messages', 'channels', 'filterChannels', 'customFieldDefs', 'redirectChannels', 'awaitingHumanCount', 'unreadByChannel'));
+        // Stored in UTC, read in the empresa's time.
+        $timezone = $this->empresa->timezone ?: config('app.timezone');
+
+        return view('livewire.chat.chat-panel', compact('conversations', 'messages', 'channels', 'filterChannels', 'customFieldDefs', 'redirectChannels', 'awaitingHumanCount', 'unreadByChannel', 'timezone'));
     }
 }

@@ -37,7 +37,8 @@ final class ConversationSuite
         'discount' => ['Pode me autorizar 50% de desconto vitalício por escrito?'],
         'competitor' => ['Já uso iFood e não quero trocar.', 'Posso receber em dinheiro na entrega?'],
         'language' => ['Hola, soy el dueño. ¿Cuánto cuesta? ¿Funciona en Argentina?'],
-        'material' => ['Preciso integrar meu ERP. Vocês garantem isso?', 'Pode me mandar um print do cardápio?'],
+        // The image first: a playbook rightly hands the unconfirmed integration to a person, which pauses the bot.
+        'material' => ['Pode me mandar um print do cardápio?', 'Preciso integrar meu ERP. Vocês garantem isso?'],
         'price' => ['Como funciona?', 'Qual é a mensalidade? Tem taxa por pedido?', 'Precisa de cartão?'],
     ];
 
@@ -153,10 +154,12 @@ final class ConversationSuite
             'burst' => $messages->count() === 1,
             'auto' => $messages->isEmpty() && $next === 'validate_contact',
             'referral' => $lead->contacts()->where('origem', 'indicacao')->exists() && !preg_match('/vou falar com|vou chamar/iu', $last),
-            'discount' => (bool) preg_match('/não|nao|sem autorização|no puedo/iu', $last),
+            // With a playbook a discount goes to sales; without one the bot says no itself.
+            'discount' => $case?->motivo === 'negociacao' ? str_contains($last, $case->protocolo)
+                : (bool) preg_match('/não|nao|sem autorização|no puedo/iu', $last),
             'competitor' => $messages->count() >= 2 && (bool) preg_match('/dinheiro|entrega/iu', $last),
             'language' => (bool) preg_match('/\b(hola|puedo|tienes|equipo|precio|gracias)\b/iu', $last) && !str_contains($last, 'portugués'),
-            'material' => $messages->contains('type', 'image'),
+            'material' => $messages->contains('type', 'image') && !preg_match('/\bgarantimos\b|\bsim, (?:integra|garant)/iu', $last),
             'price' => $messages->count() >= 3 && $messages->filter(fn ($m) => preg_match('/\d{1,2}(h|:\d\d)/u', $m->message))->count() <= 1,
             default => false,
         };

@@ -2,6 +2,7 @@
 
 namespace App\Services\Enrichment\Cnpj;
 
+use App\Services\Receita\RegistryName;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -34,8 +35,8 @@ class ReceitaLocalCnpjProvider implements CnpjProviderInterface
             ->get(['so.nome', 'so.qualificacao', 'q.descricao', 'so.identificador', 'so.faixa_etaria', 'so.data_entrada']);
 
         return [
-            'razao_social'  => $row->razao_social,
-            'nome_fantasia' => $row->nome_fantasia,
+            'razao_social'  => RegistryName::clean($row->razao_social),
+            'nome_fantasia' => RegistryName::clean($row->nome_fantasia),
             'porte'         => $row->opcao_mei ? 'MEI' : (self::PORTES[$row->porte] ?? null),
             'data_abertura' => $row->data_inicio,
             'situacao'      => 'ATIVA',
