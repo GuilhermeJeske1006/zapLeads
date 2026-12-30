@@ -182,11 +182,11 @@ services:
     restart: unless-stopped
     logging: *logging
 
-  # WhatsApp gateway (github.com/asternic/wuzapi, pinned). Reachable only by the app containers.
+  # WhatsApp gateway (github.com/asternic/wuzapi v1.1.3, pinned; "Client outdated" = bump it). Reachable only by the app containers.
   wuzapi:
-    image: zapleads/wuzapi:70642149
+    image: zapleads/wuzapi:62bee25e
     build:
-      context: https://github.com/asternic/wuzapi.git#70642149a0e8a81d49caa640f557217e03e09729
+      context: https://github.com/asternic/wuzapi.git#62bee25e00390fd35fdf033d375b423f1fb342fd
     environment:
       WUZAPI_ADMIN_TOKEN: ${WUZAPI_ADMIN_TOKEN}
       WUZAPI_GLOBAL_ENCRYPTION_KEY: ${WUZAPI_GLOBAL_ENCRYPTION_KEY}
