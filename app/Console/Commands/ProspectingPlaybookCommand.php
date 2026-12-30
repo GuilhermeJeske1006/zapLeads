@@ -21,6 +21,7 @@ class ProspectingPlaybookCommand extends Command
         {--marca= : marca na apresentação (padrão: Veddi)}
         {--vendas= : WhatsApp do vendedor (vendas e pós-venda)}
         {--suporte= : WhatsApp do suporte}
+        {--sem-d10 : sem a despedida D10 (ficam D2 e D5)}
         {--realizada= : protocolo de uma demonstração que aconteceu (conta no teste do convite)}
         {--relatorio : resultados do teste A/B do convite}';
 
@@ -46,6 +47,9 @@ class ProspectingPlaybookCommand extends Command
             $config = ['chave' => ProspectingPlaybook::VEDDI, 'assistente' => trim((string) $this->option('assistente')) ?: 'Ana'];
             if (filled($this->option('marca'))) {
                 $config['marca'] = trim((string) $this->option('marca'));
+            }
+            if ($this->option('sem-d10')) {
+                $config['d10'] = false;
             }
             $manual = app(ChannelDirectory::class)->manualChannels($empresa);
             foreach (['vendas' => 'vendas_telefone', 'suporte' => 'suporte_telefone'] as $option => $key) {

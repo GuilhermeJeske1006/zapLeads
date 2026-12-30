@@ -8,6 +8,22 @@
 
                 @include('empresa.partials.form', ['empresa' => $empresa])
 
+                <fieldset class="min-w-0 border-t border-gray-800 pt-5 space-y-3" aria-labelledby="privacy-identity-heading">
+                    <h3 id="privacy-identity-heading" class="text-base font-semibold text-white">{{ __('messages.privacy_identity_title') }}</h3>
+                    <p class="text-sm text-gray-400">{{ __('messages.privacy_identity_help') }}
+                        <a href="{{ route('privacy.show', $empresa->slug) }}" target="_blank" rel="noopener" class="underline">{{ __('messages.privacy_identity_view') }}</a></p>
+                    <div class="grid gap-4 sm:grid-cols-2">
+                        @foreach (['razao_social' => ['text', 'privacy_identity_name'], 'cnpj' => ['text', 'privacy_identity_cnpj'], 'email_privacidade' => ['email', 'privacy_identity_email'], 'url_privacidade' => ['url', 'privacy_identity_url']] as $field => [$type, $label])
+                            <div>
+                                <label for="{{ $field }}" class="ui-label">{{ __("messages.$label") }}</label>
+                                <input id="{{ $field }}" name="{{ $field }}" type="{{ $type }}" value="{{ old($field, $empresa->{$field}) }}" class="ui-control"
+                                       @error($field) aria-invalid="true" aria-describedby="{{ $field }}-error" @enderror>
+                                @error($field) <p id="{{ $field }}-error" class="ui-error" role="alert">{{ $message }}</p> @enderror
+                            </div>
+                        @endforeach
+                    </div>
+                </fieldset>
+
                 <details class="min-w-0 border-t border-gray-800 pt-5" @if ($errors->hasAny(['painel_cor_primaria', 'painel_cor_fundo', 'painel_fonte'])) open @endif>
                     <summary id="panel-appearance" class="cursor-pointer text-base font-semibold text-white">{{ __('messages.panel_appearance') }}</summary>
                     <p class="mt-1 text-sm text-gray-400">{{ __('messages.panel_appearance_help') }}</p>

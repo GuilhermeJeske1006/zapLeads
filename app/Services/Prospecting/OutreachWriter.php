@@ -29,8 +29,10 @@ class OutreachWriter
      */
     public function firstMessage(Lead $lead, ?WhatsAppChannel $channel = null, bool $autoSelect = false, ?array $angleHint = null): ?array
     {
-        [$empresa, $leadData, $sources, $idioma, $playbook] = $this->inputs($lead, channel: $channel);
-        $extra = $playbook ? $playbook->openingViolations(...) : null;
+        // A cold number is told where it was found, as a person would say it.
+        $origin = ContactOrigin::forOpening($lead);
+        [$empresa, $leadData, $sources, $idioma, $playbook] = $this->inputs($lead, array_filter(['origem_do_numero' => $origin]), channel: $channel);
+        $extra = $playbook ? fn (string $text) => $playbook->openingViolations($text, $origin) : null;
 
         $first = $autoSelect
             ? $this->ai->gerarAbordagem($empresa, $leadData, $idioma, [], true, $angleHint)
@@ -277,6 +279,10 @@ class OutreachWriter
             'no_question' => 'não tem pergunta',
             'multiple_questions' => 'mantenha uma única pergunta na abordagem',
             'apresentacao' => 'não se apresentou exatamente como pedem as regras da empresa',
+            'origem'      => "não disse onde achou o número: diga que achou o número {$detail}, com essas palavras",
+            'origem_sem_fonte' => 'disse onde achou o número sem essa informação nos dados: não diga',
+            'rede_social' => 'disse que achou o contato ou viu a empresa em rede social, o que não aconteceu',
+            'pede_sair'   => 'pede para responder "sair" ou explica como parar de receber: tire isso',
             'apresentacao_repetida' => 'repetiu a apresentação, que já foi feita',
             'horario'     => 'ofereceu ou confirmou horário, o que só o vendedor faz',
             'pergunta_no_encerramento' => 'é uma mensagem de encerramento: não faça pergunta',

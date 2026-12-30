@@ -7,6 +7,7 @@
 #   deploy/oci/deploy.sh <host> all       # setup + code + data
 #   deploy/oci/deploy.sh <host> receita   # monthly on a small VM: swap in deploy/oci/backups/receita.dump
 #   deploy/oci/deploy.sh <host> places    # monthly on a small VM: send storage/app/places/places.sqlite
+#   deploy/oci/deploy.sh <host> backup    # copy the VM's daily dumps to this machine (~/zapleads-backups/vm)
 #   deploy/oci/deploy.sh <host> autodeploy  # once: the VM deploys every push to main by itself (autodeploy.sh)
 #
 # <host> is user@ip, or a bare ip for ubuntu@ip (OCI). Hostinger: root@<ip>.
@@ -14,7 +15,7 @@
 # (override with SSH_KEY). The images are built on the VM itself (arm64 or x86_64), nothing goes to a registry.
 set -euo pipefail
 
-TARGET=${1:?usage: deploy.sh <user@ip|ip> setup|code|data|all|receita|places|autodeploy}
+TARGET=${1:?usage: deploy.sh <user@ip|ip> setup|code|data|all|receita|places|backup|autodeploy}
 STEP=${2:-code}
 case "$TARGET" in
     *@*) REMOTE=$TARGET ;;
@@ -169,6 +170,17 @@ places() {
         echo 'places copy replaced'"
 }
 
+# The daily dumps (backup.sh) live on the VM's only disk: keep a copy here. They hold personal data,
+# so the folder is private to this user. Copies are kept 60 days.
+backup() {
+    local dest=${BACKUP_DIR:-$HOME/zapleads-backups/vm}
+    (umask 077; mkdir -p "$dest")
+    chmod 700 "$dest"
+    "${RSYNC[@]}" --partial --exclude='receita*' --exclude='*.log' "$REMOTE:/opt/zapleads/backups/" "$dest/"
+    find "$dest" -type f \( -name '*.dump' -o -name 'files-*.tgz' \) -mtime +60 -delete
+    echo "backups copied to $dest"
+}
+
 # The VM polls GitHub every minute and deploys the branch when it moves (deploy/oci/autodeploy.sh,
 # systemd timer zapleads-autodeploy). It starts from what GitHub has now: only the next push deploys.
 # Public repo: plain https. Private: REPO_URL=git@github.com:... plus a read-only deploy key on the VM.
@@ -226,6 +238,7 @@ case "$STEP" in
     all) setup; code; data ;;
     receita) receita ;;
     places) places ;;
+    backup) backup ;;
     autodeploy) autodeploy ;;
     *) echo "unknown step: $STEP"; exit 2 ;;
 esac

@@ -1066,4 +1066,11 @@ return [
     'tasks_dismiss_all' => 'Dispensar todas: :tipo (:count)',
     'tasks_dismiss_all_confirm' => 'Dispensar as :count pendências ":tipo"? Elas não voltam a aparecer.',
     'tasks_dismissed' => ':count pendência dispensada.|:count pendências dispensadas.',
+    'privacy_identity_title' => 'Privacidade (LGPD)',
+    'privacy_identity_help' => 'Quem responde pelos dados. Aparece na política de privacidade pública.',
+    'privacy_identity_view' => 'Ver a política',
+    'privacy_identity_name' => 'Razão social',
+    'privacy_identity_url' => 'Link da política completa',
+    'privacy_identity_cnpj' => 'CNPJ',
+    'privacy_identity_email' => 'E-mail para pedidos sobre dados',
 ];

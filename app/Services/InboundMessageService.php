@@ -330,6 +330,9 @@ class InboundMessageService
 
         if ($dispatchAutoReply && !$optedOut && $empresa->bot_ativo && $conversation->botMayReply()) {
             $delay = $empresa->randomReplyDelaySeconds();
+            if (ConversationActions::isBuyingSignal((string) $message->message)) {
+                $delay = min($delay, random_int(...config('prospecting.urgent_reply_seconds')));
+            }
 
             if ($this->isBotActiveNow($empresa)) {
                 AutoRespondJob::dispatch($conversation, (string) $message->message, $message->id)->delay(now()->addSeconds($delay));

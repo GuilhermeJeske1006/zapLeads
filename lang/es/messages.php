@@ -1064,4 +1064,11 @@ return [
     'tasks_dismiss_all' => 'Descartar todas: :tipo (:count)',
     'tasks_dismiss_all_confirm' => '¿Descartar los :count pendientes ":tipo"? No volverán a aparecer.',
     'tasks_dismissed' => ':count pendiente descartado.|:count pendientes descartados.',
+    'privacy_identity_title' => 'Privacidad',
+    'privacy_identity_help' => 'Quién responde por los datos. Aparece en la política de privacidad pública.',
+    'privacy_identity_view' => 'Ver la política',
+    'privacy_identity_name' => 'Razón social',
+    'privacy_identity_url' => 'Enlace a la política completa',
+    'privacy_identity_cnpj' => 'CNPJ (identificación fiscal)',
+    'privacy_identity_email' => 'Correo para solicitudes sobre datos',
 ];

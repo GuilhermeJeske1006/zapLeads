@@ -264,6 +264,11 @@ final class ReplyPlaybook
             return 'a própria equipe do lead passou este contato em uma conversa com a empresa.';
         }
 
+        // The same words the first message used, so the two never disagree.
+        if ($where = ContactOrigin::phrase($lead, $conversation->telefone_e164)) {
+            return "o número foi achado {$where} (informação pública da empresa). Diga isso, sem citar outra fonte.";
+        }
+
         return $lead->source === 'internet'
             ? 'informações públicas de empresas na internet (listagens, site ou cadastro do CNPJ).'
             : 'o contato está no cadastro comercial da empresa e a origem exata não está registrada. Diga em palavras de conversa que o número está no cadastro comercial e que você não tem a origem exata, sem inventar uma, e que para de escrever se a pessoa preferir; não passe para uma pessoa só por essa pergunta.';

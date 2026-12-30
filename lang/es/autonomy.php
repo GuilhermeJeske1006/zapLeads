@@ -49,6 +49,7 @@ return [
     'optin_done' => '¡Listo! Su autorización quedó registrada. Si cambia de idea, responda "parar" en WhatsApp.',
     'optin_invalid_phone' => 'Informe un número de WhatsApp válido, con código de área.',
     'optin_evidence' => ':nome autorizó por el formulario :url el :data (IP :ip).',
+    'optin_privacy_link' => 'Política de privacidad',
     'optin_privacy' => 'Usamos su número solo para las finalidades marcadas arriba.',
     'message_unknown' => 'Entrega sin confirmación',
     'message_unknown_hint' => 'WhatsApp no confirmó el envío. No reenviamos solos para no duplicar; verifique en el teléfono antes de reenviar.',

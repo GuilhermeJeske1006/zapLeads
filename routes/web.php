@@ -23,6 +23,7 @@ Route::get('/operations/health', \App\Http\Controllers\OperationHealthController
 Route::get('/lang/{locale}', [LangController::class, 'switch'])->name('lang.switch');
 
 // Opt-in page: the contact authorizes being approached on WhatsApp (permission source "landing")
+Route::get('/privacidade/{slug}', [\App\Http\Controllers\OptInController::class, 'privacy'])->name('privacy.show');
 Route::get('/autorizar/{slug}', [\App\Http\Controllers\OptInController::class, 'show'])->name('optin.show');
 Route::post('/autorizar/{slug}', [\App\Http\Controllers\OptInController::class, 'store'])
     ->middleware('throttle:10,1')->name('optin.store');

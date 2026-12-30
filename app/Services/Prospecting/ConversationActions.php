@@ -60,6 +60,21 @@ final class ConversationActions
         return $this->registration($company, $input, $say);
     }
 
+    /** Wants to sign up, see a demo or talk to the seller: not to be left waiting for the usual delay. */
+    public static function isBuyingSignal(string $text): bool
+    {
+        $input = Str::lower(Str::ascii(Str::squish($text)));
+        if (self::wantsToBuy($text)) {
+            return true;
+        }
+        if (preg_match('/\b(?:nao|nem|sem)\b/', $input)) {
+            return false;
+        }
+
+        return preg_match('/\b(?:quero|queria|gostaria|podemos|pode|vamos|da pra|marca\w*|agend\w*)\b.{0,30}\b(?:demonstracao|demo|vendedor[a]?|consultor[a]?)\b'
+            . '|^(?:uma )?(?:demonstracao|demo)\b/', $input) === 1;
+    }
+
     /** The contact saying they want to sign up, so a person can follow it through. */
     public static function wantsToBuy(string $text): bool
     {

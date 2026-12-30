@@ -55,7 +55,8 @@
                     </label>
 
                     <button type="submit" class="ui-btn ui-btn-primary w-full">{{ __('autonomy.optin_submit') }}</button>
-                    <p class="text-xs text-gray-500">{{ __('autonomy.optin_privacy') }}</p>
+                    <p class="text-xs text-gray-500">{{ __('autonomy.optin_privacy') }}
+                        <a href="{{ route('privacy.show', $empresa->slug) }}" class="underline">{{ __('autonomy.optin_privacy_link') }}</a></p>
                 </form>
             @endif
         </section>

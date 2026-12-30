@@ -6,6 +6,7 @@ use App\Models\ContactPermission;
 use App\Models\Empresa;
 use App\Models\Lead;
 use App\Services\Prospecting\ContactPermissionService;
+use App\Services\WhatsApp\ChannelDirectory;
 use App\Support\Phone;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -28,6 +29,18 @@ class OptInController extends Controller
             'empresa' => $empresa,
             'consentText' => self::consentText($empresa),
             'marketingText' => self::marketingText($empresa),
+        ]);
+    }
+
+    /** /privacidade/{slug}: what is kept about contacts and leads, why, and how to stop. */
+    public function privacy(string $slug): View
+    {
+        $empresa = $this->empresa($slug);
+
+        return view('public.privacy', [
+            'empresa' => $empresa,
+            'locale' => $empresa->locale ?: 'pt_BR',
+            'support' => app(ChannelDirectory::class)->manualChannels($empresa)['suporte'] ?? null,
         ]);
     }
 

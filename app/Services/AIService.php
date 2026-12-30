@@ -561,9 +561,15 @@ PROMPT;
                 . json_encode($historicoAngulos, JSON_UNESCAPED_UNICODE)
                 . '</historico_de_conversao_por_angulo>'
             : '';
+        // Saying where the number was found is what a person would do; it replaces any notice on how to stop.
+        $origem = trim((string) ($lead['origem_do_numero'] ?? ''));
+        $abertura = $origem === ''
+            ? 'Use até 25 palavras. Depois do nome da empresa, vá direto à pergunta.'
+            : "Use até 35 palavras. Depois de se apresentar, diga em poucas palavras que achou esse número {$origem} (com essas palavras) e emende a pergunta. Esse é o único fato da mensagem: não cite nota, avaliações, site nem outra observação, "
+                . "como em “Achei esse número {$origem} e gostaria de saber: como vocês anotam os pedidos hoje?”. Não peça para responder “sair” nem explique como parar.";
         $prompt = $task . $hint
             . "\n\nEscreva como uma mensagem curta de WhatsApp. Escolha só UM detalhe da rotina, sem listar recursos, dias de pico ou problemas. "
-            . "Use até 25 palavras. Depois do nome da empresa, vá direto à pergunta. Não introduza a pergunta com uma explicação genérica sobre o setor. Se nome_vendedor for o setor Atendimento seguido do nome da empresa, use apenas a empresa na apresentação, como em “Oi! Aqui é da [empresa].” Não escreva os colchetes. "
+            . "{$abertura} Não introduza a pergunta com uma explicação genérica sobre o setor. Se nome_vendedor for o setor Atendimento seguido do nome da empresa, use apenas a empresa na apresentação, como em “Oi! Aqui é da [empresa].” Não escreva os colchetes. "
             . "Se houver vários temas no foco_do_segmento, eles são alternativas. Escolha um só por variante. Não combine assuntos diferentes."
             . "\n\n" . self::leadBlock($lead) . self::corrections($correcoes);
         $maxTokens = $autoSelect ? 1500 : 3000;

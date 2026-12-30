@@ -125,7 +125,7 @@ deploy/oci/deploy.sh root@<ip> places
 - WhatsApp (WuzAPI): reconectar cada canal pelo QR em `/empresa`.
 - Twilio / Meta: apontar webhooks para `https://<domínio>/webhook/twilio` e `/webhook/whatsapp-cloud`.
 - Domínio próprio: DNS A → IP do VM, `make-env.py --domain novo`, `deploy.sh <ip> code`.
-- Backups ficam no mesmo disco: copie `/opt/zapleads/backups` para fora (outra máquina, Object Storage). Na Hostinger, os backups semanais do painel cobrem o disco inteiro.
+- Backups ficam no mesmo disco: `deploy.sh <host> backup` copia os dumps para `~/zapleads-backups/vm` nesta máquina (rode toda semana; guarda 60 dias). Na Hostinger, os backups semanais do painel cobrem o disco inteiro.
 
 ## Operação
 

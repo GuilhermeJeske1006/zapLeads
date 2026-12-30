@@ -91,14 +91,22 @@ final class ProspectingPlaybook
 
     /**
      * What a first message (also to a referred contact) must do beyond the general rules: introduce
-     * as "Ana da Veddi".
+     * as "Ana da Veddi", say where the number was found when that is known ($origin, ContactOrigin)
+     * and never invent it, nor sound like a mailing list asking to answer "sair".
      *
      * @return list<string>
      */
-    public function openingViolations(string $message): array
+    public function openingViolations(string $message, ?string $origin = null): array
     {
+        $lower = mb_strtolower($message);
+        $invented = $origin === null && preg_match('/\b(achei|encontrei|peguei|vi)\b[^.?!]{0,40}\b(n[uú]mero|contato|telefone)\b[^.?!]{0,30}\b(site|google|internet|cadastro|cnpj|p[aá]gina)\b/iu', $message);
+
         return [
-            ...(str_contains(mb_strtolower($message), mb_strtolower($this->introduction())) ? [] : ['apresentacao']),
+            ...(str_contains($lower, mb_strtolower($this->introduction())) ? [] : ['apresentacao']),
+            ...($origin !== null && !str_contains($lower, mb_strtolower($origin)) ? ["origem:{$origin}"] : []),
+            ...($invented ? ['origem_sem_fonte'] : []),
+            ...(preg_match('/\b(achei|encontrei|peguei|consegui|vi)\b[^.?!]{0,60}\b(instagram|insta|facebook)\b/iu', $message) ? ['rede_social'] : []),
+            ...(preg_match('/\b(respond\w*|digit\w*|envi\w*|mand\w*)\s+(com\s+)?["\'“]?(sair|parar|pare|baja|stop)\b|\bse n[ãa]o quiser (mais )?receber\b|\bsi no quiere recibir\b/iu', $message) ? ['pede_sair'] : []),
             ...$this->phoneViolations($message),
         ];
     }

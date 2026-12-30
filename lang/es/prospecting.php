@@ -136,4 +136,11 @@ return [
     'step_reason_research_unavailable' => 'Investigación no disponible',
     'step_reason_lookup_not_required' => 'Consulta no necesaria',
     'manual_active_while_paused' => 'La operación automática está pausada o restringida, pero la prospección manual en esta página sigue activa.',
+    'number_origin' => [
+        'site'     => 'en su sitio web',
+        'links'    => 'en su página de enlaces',
+        'google'   => 'en Google',
+        'internet' => 'en internet',
+        'cnpj'     => 'en el registro del CNPJ de su negocio',
+    ],
 ];

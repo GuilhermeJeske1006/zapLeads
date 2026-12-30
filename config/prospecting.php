@@ -16,6 +16,9 @@ return [
     'legitimate_interest_version' => env('LEGITIMATE_INTEREST_VERSION', '2026-12-v2'),
     // Version of the text shown on /autorizar/{slug}: change it whenever the text changes.
     'optin_text_version' => env('OPTIN_TEXT_VERSION', '2026-12-v1'),
+    // Seconds (min, max) before the bot answers someone asking to sign up, see a demo or talk to the
+    // seller; never slower than the empresa's usual delay.
+    'urgent_reply_seconds' => [20, 45],
     'human_response_hours' => 4,
     'proposal_follow_up_hours' => 48,
     'max_callback_lateness_hours' => 24,

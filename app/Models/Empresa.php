@@ -81,6 +81,10 @@ class Empresa extends Model
         'agent_engine_ativo',
         'agent_prospecting_ativo',
         'playbook_prospeccao',
+        'razao_social',
+        'cnpj',
+        'email_privacidade',
+        'url_privacidade',
     ];
 
     protected $hidden = [
